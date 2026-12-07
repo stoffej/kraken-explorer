@@ -31,7 +31,12 @@ set(ICON_SVGS # Lucide (ISC, src/assets/icons/LICENSE), same order as enum class
     icons/play.svg icons/square.svg icons/settings-2.svg icons/refresh-cw.svg
     icons/chart-line.svg icons/filter.svg icons/folder.svg icons/file.svg
     icons/arrow-up.svg icons/house.svg icons/circle-dot.svg icons/history.svg
-    icons/database.svg icons/arrow-right-left.svg icons/pause.svg icons/step-forward.svg)
+    icons/database.svg icons/arrow-right-left.svg icons/pause.svg icons/step-forward.svg
+    # Instrument panel widget icons (InstrumentPanel, ui/instrument_panel.cpp)
+    icons/thermometer.svg icons/fuel.svg icons/battery.svg icons/gauge.svg
+    icons/zap.svg icons/droplet.svg icons/fan.svg icons/wind.svg
+    icons/anchor.svg icons/compass.svg icons/waves.svg icons/timer.svg
+    icons/power.svg icons/lightbulb.svg icons/triangle-alert.svg icons/activity.svg)
 set(icon_inc "const char* const icon_svgs[] = {\n")
 foreach(svg IN LISTS ICON_SVGS)
     file(READ ${icon_dir}/${svg} svg_text)
@@ -46,7 +51,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/icons/kraken_svg.inc
      CONTENT "const char* const kraken_svg = R\"svg(${svg_text})svg\";\n" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${icon_dir}/kraken.svg)
 target_include_directories(kraken_ui PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/icons)
-target_link_libraries(kraken_ui PRIVATE nanosvg)
+target_link_libraries(kraken_ui PRIVATE nanosvg imgui_knobs)
 if(WIN32)
     target_link_libraries(kraken_ui PRIVATE dwmapi) # ui/theme.cpp: dark title bar
 endif()

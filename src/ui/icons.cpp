@@ -125,6 +125,14 @@ void icon_image(Icon icon, float size)
                        ImGui::GetStyleColorVec4(ImGuiCol_Text));
 }
 
+void icon_draw(ImDrawList* dl, Icon icon, const ImVec2& pos, float size, unsigned int col)
+{
+    ImVec2 uv0;
+    ImVec2 uv1;
+    icon_uv(icon, uv0, uv1);
+    dl->AddImage(static_cast<ImTextureID>(g_atlas.texture), pos, ImVec2(pos.x + size, pos.y + size), uv0, uv1, col);
+}
+
 bool icon_button(const char* id, Icon icon, float size)
 {
     ImVec2 uv0;

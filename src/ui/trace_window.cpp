@@ -1015,8 +1015,8 @@ void push_row_color(const Ctx& c, const BusMessage& m, float alpha)
 void append_signals(std::string& b, const App& app, const BusMessage& m);
 
 // Every column of a frame except Index. prev_ts: for Delta; prev: for changed bytes (or null).
-void frame_cells(Ctx& c, const BusMessage& m, int64_t prev_ts, const BusMessage* prev, float alpha,
-                 std::string_view name_override = {})
+bool frame_cells(Ctx& c, const BusMessage& m, int64_t prev_ts, const BusMessage* prev, float alpha,
+                 std::string_view name_override = {}, uint32_t tree_id = 0)
 {
     std::string& b = c.buf;
     b.clear();
@@ -1029,7 +1029,21 @@ void frame_cells(Ctx& c, const BusMessage& m, int64_t prev_ts, const BusMessage*
     cell(col_type, b);
     b.clear();
     trace_append_id(b, m, c.s.decimal);
-    cell(col_id, b);
+    bool open = false;
+    if (tree_id != 0)
+    {
+        const bool id_visible = ImGui::TableSetColumnIndex(col_id);
+        if (id_visible)
+        {
+            yank_cell(b);
+        }
+        open = ImGui::TreeNodeEx(reinterpret_cast<const void*>(static_cast<uintptr_t>(tree_id)),
+                                 ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", b.c_str());
+    }
+    else
+    {
+        cell(col_id, b);
+    }
     const DbText db = db_text(c.app, m);
     cell(col_sender, db.sender);
     cell(col_name, name_override.empty() ? db.name : name_override);
@@ -1058,6 +1072,7 @@ void frame_cells(Ctx& c, const BusMessage& m, int64_t prev_ts, const BusMessage*
     }
     std::string_view comment = db.comment;
     cell(col_comment, comment.substr(0, comment.find('\n')));
+    return open;
 }
 
 // Cycle min/max/mean/median in ms, 3 decimals like the Time column; blank before two frames.
@@ -1107,15 +1122,17 @@ void setup_columns(bool sortable, int count)
         {
             f |= ImGuiTableColumnFlags_NoSort;
         }
-        if (i == col_index)
+        if ((i == col_index && count != col_agg_count) || (i == col_id && count == col_agg_count))
         {
             f |= ImGuiTableColumnFlags_NoHide;
         }
-        if (columns[i].hidden)
+        if (columns[i].hidden || (i == col_index && count == col_agg_count))
         {
             f |= ImGuiTableColumnFlags_DefaultHide;
         }
-        ImGui::TableSetupColumn(columns[i].label, f, stretch_column(i) ? columns[i].weight : widths[i],
+        const float width = widths[i] + (i == col_id && count == col_agg_count
+                                             ? ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.x * 2.0f : 0.0f);
+        ImGui::TableSetupColumn(columns[i].label, f, stretch_column(i) ? columns[i].weight : width,
                                 static_cast<ImGuiID>(i));
     }
     ImGui::TableSetupScrollFreeze(0, 1);
@@ -1142,14 +1159,15 @@ bool begin_table(const char* id, float px, bool sortable, bool decimal, int coun
     for (int i = 0; i < count; ++i)
     {
         const bool known = prev != nullptr && i < prev->ColumnsCount;
-        if (known ? !prev->Columns[i].IsEnabled : columns[i].hidden)
+        if (known ? !prev->Columns[i].IsEnabled : columns[i].hidden || (i == col_index && count == col_agg_count))
         {
             continue;
         }
         const float w = i == col_data && decimal ? stretch_min_width * px * 4.0f / 3.0f // "255 " vs "FF "
                         : stretch_column(i)       ? stretch_min_width * px
                         : known && prev->Columns[i].WidthRequest > 0.0f ? prev->Columns[i].WidthRequest
-                                                                        : widths[i];
+                                                                        : widths[i] + (i == col_id && count == col_agg_count
+                                                                            ? ImGui::GetFontSize() + style.FramePadding.x * 2.0f : 0.0f);
         min_width += w + style.CellPadding.x * 2.0f + 1.0f; // + padding and the vertical border
     }
     const float inner_width = min_width > ImGui::GetContentRegionAvail().x ? min_width : 0.0f;
@@ -1556,7 +1574,7 @@ void draw_monitor_aggregated(Ctx& c, float px)
             const double age = static_cast<double>(c.now_ns - row.last.ts_ns) / 1e9;
             alpha = static_cast<float>(std::clamp(255.0 - age * 58.0, 160.0, 255.0) / 255.0); // stale rows stay readable
         }
-        ImGui::TableNextRow();
+        ImGui::TableNextRow(0, ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f);
         push_row_color(c, row.last, alpha);
         ImGui::PushID(static_cast<int>(i));
         ImGui::TableSetColumnIndex(col_index); // cursor at this row's first cell, even when hidden
@@ -1564,13 +1582,17 @@ void draw_monitor_aggregated(Ctx& c, float px)
         const bool visible = y + ImGui::GetTextLineHeightWithSpacing() >= ImGui::GetWindowPos().y
                              && y <= ImGui::GetWindowPos().y + ImGui::GetWindowHeight();
         yank_row(c, r);
-        const bool open = tree_index_cell(c, row.order, has_signals(c.app, row.last), row.order);
+        index_cell(c, row.order);
         nav_row(c, r);
-        // Off-screen rows keep only their index cell (one line, so the scroll height stays right):
-        // formatting every cell of thousands of ids cost ~35 % of the main thread under a flood.
-        if (open || visible)
+        bool open = false;
+        const uint32_t tree_id = has_signals(c.app, row.last) ? row.order : 0;
+        const bool was_open = tree_id != 0 && ImGui::GetStateStorage()->GetInt(
+            ImGui::GetID(reinterpret_cast<const void*>(static_cast<uintptr_t>(tree_id))), 0) != 0;
+        // Off-screen closed rows keep one line without formatting every cell.
+        if (visible || was_open)
         {
-            frame_cells(c, row.last, row.has_prev ? row.prev.ts_ns : 0, row.has_prev ? &row.prev : nullptr, alpha);
+            open = frame_cells(c, row.last, row.has_prev ? row.prev.ts_ns : 0, row.has_prev ? &row.prev : nullptr, alpha,
+                               {}, tree_id);
             cycle_cells(c, row.cycle);
             c.buf.clear();
             std::format_to(std::back_inserter(c.buf), "{}", row.count);

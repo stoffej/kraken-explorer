@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <vector>
 
+struct ImDrawList;
+struct ImVec2;
+
 // Toolbar/menu icons: src/assets SVGs, rasterised once with nanosvg into one texture atlas.
 // Glyphs are white with the SVG's alpha, so the draw-time tint (ImGuiCol_Text) colours them
 // for both themes. Order must match ICON_SVGS in src/ui/CMakeLists.txt.
@@ -28,6 +31,23 @@ enum class Icon
     Convert,
     PlaybackPause,
     PlaybackStep,
+    // Instrument panel widget icons
+    Thermometer,
+    Fuel,
+    Battery,
+    Gauge,
+    Zap,
+    Droplet,
+    Fan,
+    Wind,
+    Anchor,
+    Compass,
+    Waves,
+    Timer,
+    Power,
+    Lightbulb,
+    Warning,
+    Activity,
     Count
 };
 
@@ -49,6 +69,8 @@ void icons_shutdown();
 
 // Draw helpers, size in logical pixels (0 = current font size), tinted with ImGuiCol_Text.
 void icon_image(Icon icon, float size = 0.0f);
+// On a draw list at `pos` (top-left), size x size pixels, tinted `col`; submits no item.
+void icon_draw(ImDrawList* dl, Icon icon, const ImVec2& pos, float size, unsigned int col);
 bool icon_button(const char* id, Icon icon, float size = 0.0f);
 
 // Button with an icon left of label (label is also the ImGui id, so keep it unique per window).

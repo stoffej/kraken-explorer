@@ -541,9 +541,11 @@ def macros(action: str = "list", name: str = "") -> dict:
 
 
 @mcp.tool()
-def script_file(path: str, run: bool = True) -> dict:
-    """Load a Python file into the Script window and run it (409 while a script runs)."""
-    return call("POST", "/script/file", {"path": os.path.abspath(path), "run": run})
+def script_file(path: str, run: bool = True, autorun: bool | None = None) -> dict:
+    """Load a Python file into the Script window and run it (409 while a script runs).
+    autorun: the window's AutoRun (start the script with each measurement, stop it at the end);
+    e.g. run=False, autorun=True, then start the measurement. None keeps the current setting."""
+    return call("POST", "/script/file", _some(path=os.path.abspath(path), run=run, autorun=autorun))
 
 
 @mcp.tool()

@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include <imgui-knobs.h>
 #include <imgui.h>
 #include <implot.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -27,8 +28,32 @@ namespace
 {
 
 constexpr std::array<const char*, static_cast<std::size_t>(InstrumentKind::Count)> kind_names = {
-    "Gauge", "Bar", "LED", "Numeric", "Text", "Trend", "Button", "Slider", "Checkbox", "Knob"};
+    "Gauge", "Bar", "LED", "Numeric", "Text", "Trend", "Button", "Slider", "Checkbox", "Knob", "Lever"};
 constexpr std::array<const char*, 3> led_names = {"nonzero", "above", "below"};
+// The icons a widget can show, by their saved name.
+struct PanelIcon
+{
+    Icon icon;
+    const char* name;
+};
+constexpr std::array<PanelIcon, 16> panel_icons = {{
+    {Icon::Thermometer, "thermometer"}, {Icon::Fuel, "fuel"},       {Icon::Battery, "battery"}, {Icon::Gauge, "gauge"},
+    {Icon::Zap, "zap"},                 {Icon::Droplet, "droplet"}, {Icon::Fan, "fan"},         {Icon::Wind, "wind"},
+    {Icon::Anchor, "anchor"},           {Icon::Compass, "compass"}, {Icon::Waves, "waves"},     {Icon::Timer, "timer"},
+    {Icon::Power, "power"},             {Icon::Lightbulb, "lightbulb"}, {Icon::Warning, "warning"}, {Icon::Activity, "activity"},
+}};
+
+const char* panel_icon_name(Icon icon)
+{
+    const auto it = std::ranges::find(panel_icons, icon, &PanelIcon::icon);
+    return it != panel_icons.end() ? it->name : "";
+}
+
+Icon panel_icon_from_name(std::string_view name)
+{
+    const auto it = std::ranges::find(panel_icons, name, [](const PanelIcon& i) { return std::string_view(i.name); });
+    return it != panel_icons.end() ? it->icon : Icon::Count;
+}
 
 constexpr ImU32 red_zone = IM_COL32(0xe0, 0x40, 0x40, 255);
 // Instrument plate: deep-sea petrol, lighter at the top; sea-foam text.
@@ -37,6 +62,7 @@ constexpr ImU32 plate_bottom = IM_COL32(0x06, 0x16, 0x1b, 255);
 constexpr ImU32 plate_well = IM_COL32(0x03, 0x0c, 0x10, 255); // bar / LED background
 constexpr ImU32 plate_text = IM_COL32(0xe6, 0xf4, 0xf1, 255);
 constexpr ImU32 plate_text_dim = IM_COL32(0x8f, 0xb5, 0xb0, 255);
+
 
 float fraction(const Instrument& inst, double v)
 {
@@ -54,8 +80,21 @@ std::string value_text(const Instrument& inst)
     {
         return "-";
     }
+    if (inst.names && inst.sig != nullptr)
+    {
+        if (const std::string_view name = can_signal_value_name(*inst.sig, inst.raw); !name.empty())
+        {
+            return std::string(name);
+        }
+    }
     const std::string_view unit = inst.sig != nullptr ? std::string_view(inst.sig->unit) : std::string_view{};
-    const std::string v = inst.sig != nullptr ? can_signal_format(*inst.sig, inst.value) : std::format("{:.6g}", inst.value);
+    std::string v = inst.decimals >= 0 ? std::format("{:.{}f}", inst.value, inst.decimals)
+                    : inst.sig != nullptr ? can_signal_format(*inst.sig, inst.value)
+                                          : std::format("{:.6g}", inst.value);
+    if (v.starts_with('-') && v.find_first_not_of("-0.") == std::string::npos)
+    {
+        v.erase(0, 1); // no "-0.0"
+    }
     return unit.empty() ? v : std::format("{} {}", v, unit);
 }
 
@@ -123,38 +162,37 @@ void draw_gauge(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
     dl->AddText(ImGui::GetFont(), fs * g.value_scale, {p0.x + g.value.x0, p0.y + g.value.y0}, IM_COL32_WHITE, v.c_str());
 }
 
-// Title line; an unbound widget shows the binding hint there instead.
+// Title line with the icon (if any) left of it; an unbound widget shows the binding hint there instead.
 void draw_title(const Instrument& inst)
 {
     if (inst.sig == nullptr)
     {
         ImGui::TextDisabled("%s (right-click to bind)", instrument_kind_name(inst.kind));
+        return;
     }
-    else
+    if (inst.icon < Icon::Count)
     {
-        ImGui::TextUnformatted(title(inst).c_str());
+        icon_image(inst.icon);
+        ImGui::SameLine();
     }
+    ImGui::TextUnformatted(title(inst).c_str());
 }
 
-// Rotary knob: drag vertically or turn the wheel; sends the snapped position whenever it changes.
+// Rotary knob (imgui-knobs): drag vertically or turn the wheel; sends the snapped position whenever it changes.
 void draw_knob(App& app, Instrument& inst, ImVec2 size)
 {
     const float fs = ImGui::GetFontSize();
     draw_title(inst);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float h = std::max(size.y - 2.0f * (fs + ImGui::GetStyle().ItemSpacing.y), 8.0f);
-    ImGui::InvisibleButton("##knob", {std::max(size.x, 8.0f), h});
-    const float range_px = fs * 12.0f;
-    double v = inst.input;
-    if (ImGui::IsItemActivated())
-    {
-        inst.knob_drag = inst.input; // drag start
-    }
-    if (ImGui::IsItemActive())
-    {
-        v = instrument_knob_drag(inst, inst.knob_drag, ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f).y, range_px);
-    }
-    else if (ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && ImGui::GetIO().MouseWheel != 0.0f)
+    const float d = std::max(std::min(size.x, h), 8.0f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (size.x - d) * 0.5f);
+    float f = static_cast<float>(inst.input);
+    // imgui-knobs multiplies its size by the font scale; d is already in pixels.
+    const bool dragged = ImGuiKnobs::Knob("##knob", &f, static_cast<float>(inst.min), static_cast<float>(inst.max), 0.0f, "%g",
+                                          ImGuiKnobVariant_WiperDot, d / ImGui::GetStyle().FontScaleMain,
+                                          ImGuiKnobFlags_NoTitle | ImGuiKnobFlags_NoInput | ImGuiKnobFlags_DragVertical | ImGuiKnobFlags_AlwaysClamp);
+    double v = dragged ? instrument_snap(inst, f) : inst.input;
+    if (!dragged && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && ImGui::GetIO().MouseWheel != 0.0f) // imgui-knobs has no wheel
     {
         const double res = inst.sig != nullptr && inst.sig->value_type == SignalValueType::integer ? std::abs(inst.sig->factor) : 0.0;
         v = instrument_snap(inst, inst.input + ImGui::GetIO().MouseWheel * std::max((inst.max - inst.min) / 100.0, res));
@@ -164,16 +202,114 @@ void draw_knob(App& app, Instrument& inst, ImVec2 size)
         inst.input = v;
         instrument_send(app, inst, v);
     }
+    ImGui::TextDisabled("%s", value_text(inst).c_str());
+}
+
+// The physical values of the signal's DBC value-table entries inside min..max, ascending.
+std::vector<double> lever_detents(const Instrument& inst)
+{
+    std::vector<double> out;
+    if (inst.sig == nullptr)
+    {
+        return out;
+    }
+    const double lo = std::min(inst.min, inst.max);
+    const double hi = std::max(inst.min, inst.max);
+    for (const auto& [raw, name] : inst.sig->value_table)
+    {
+        if (const double v = can_signal_raw_to_physical(*inst.sig, raw); v >= lo && v <= hi)
+        {
+            out.push_back(v);
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+// Throttle lever: a heavy handle in a vertical slot (bottom = min, top = max), the slot filled up to
+// it, marked at the DBC value-table entries (named, the handle snaps to them) or at quarters. Drag
+// it, click a position, or turn the wheel (one detent or 1 % per notch); sends whenever it changes.
+void draw_lever(App& app, Instrument& inst, ImVec2 size)
+{
+    const float fs = ImGui::GetFontSize();
+    draw_title(inst);
+    const float h = std::max(size.y - 2.0f * (fs + ImGui::GetStyle().ItemSpacing.y), fs * 3.0f);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##lever", {std::max(size.x, 8.0f), h});
+    const float handle_h = std::clamp(h * 0.14f, fs * 1.2f, fs * 2.2f);
+    const float top = p0.y + handle_h * 0.5f;
+    const float travel = std::max(h - handle_h, 1.0f);
+    const std::vector<double> detents = lever_detents(inst);
+    double v = inst.input;
+    if (ImGui::IsItemActive())
+    {
+        v = instrument_lever_value(inst, 1.0 - static_cast<double>((ImGui::GetIO().MousePos.y - top) / travel));
+    }
+    else if (ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && ImGui::GetIO().MouseWheel != 0.0f)
+    {
+        const bool up = ImGui::GetIO().MouseWheel > 0.0f;
+        if (!detents.empty())
+        {
+            const auto it = up ? std::ranges::upper_bound(detents, inst.input) : std::ranges::lower_bound(detents, inst.input);
+            v = up ? (it != detents.end() ? *it : detents.back()) : (it != detents.begin() ? *std::prev(it) : detents.front());
+        }
+        else
+        {
+            v = instrument_snap(inst, inst.input + (up ? 1.0 : -1.0) * (inst.max - inst.min) / 100.0);
+        }
+    }
+    if (v != inst.input)
+    {
+        inst.input = v;
+        instrument_send(app, inst, v);
+    }
+
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float r = std::max(std::min(size.x, h) * 0.5f - 3.0f, 4.0f);
-    const ImVec2 c{p0.x + size.x * 0.5f, p0.y + h * 0.5f};
-    const float a = dial_start + dial_span * fraction(inst, inst.input);
     const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
-    dial_face(dl, c, r);
-    dl->PathArcTo(c, r * 0.8f, dial_start, a, 24);
-    dl->PathStroke(accent, 0, r * 0.1f);
-    dl->AddLine({c.x + std::cos(a) * r * 0.3f, c.y + std::sin(a) * r * 0.3f}, {c.x + std::cos(a) * r * 0.7f, c.y + std::sin(a) * r * 0.7f},
-                IM_COL32_WHITE, std::max(2.0f, r * 0.06f));
+    const float handle_w = std::clamp(size.x * 0.45f, fs * 2.5f, fs * 6.0f);
+    const float cx = p0.x + std::min(size.x * 0.4f, handle_w * 0.5f + fs * 1.5f);
+    const float slot_w = std::max(handle_w * 0.28f, 6.0f);
+    const auto y_of = [&](double value) { return top + travel * (1.0f - fraction(inst, value)); };
+    const float y = y_of(inst.input);
+    // Slot, filled from the bottom up to the handle.
+    dl->AddRectFilled({cx - slot_w * 0.5f, top}, {cx + slot_w * 0.5f, top + travel}, plate_well, slot_w * 0.5f);
+    dl->AddRectFilled({cx - slot_w * 0.3f, y}, {cx + slot_w * 0.3f, top + travel}, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.45f), slot_w * 0.3f);
+    // Marks and their names (or values) right of the handle's reach.
+    const auto mark = [&](double value, const std::string& label)
+    {
+        const float my = y_of(value);
+        dl->AddLine({cx + slot_w * 0.7f, my}, {cx + handle_w * 0.5f + fs * 0.4f, my}, plate_text_dim, 1.5f);
+        dl->AddText({cx + handle_w * 0.5f + fs * 0.6f, my - fs * 0.5f}, plate_text, label.c_str());
+    };
+    if (!detents.empty())
+    {
+        for (const double d : detents)
+        {
+            const auto raw = static_cast<uint64_t>(std::llround((d - inst.sig->offset) / (inst.sig->factor != 0.0 ? inst.sig->factor : 1.0)));
+            const std::string_view name = can_signal_value_name(*inst.sig, raw);
+            mark(d, name.empty() ? std::format("{:g}", d) : std::string(name));
+        }
+    }
+    else
+    {
+        for (int q = 0; q <= 4; ++q)
+        {
+            const double d = inst.min + (inst.max - inst.min) * q / 4.0;
+            mark(d, std::format("{:g}", d));
+        }
+    }
+    // Handle: a wide block with a shadow, a brass rim and grip ridges.
+    const ImVec2 h0{cx - handle_w * 0.5f, y - handle_h * 0.5f};
+    const ImVec2 h1{cx + handle_w * 0.5f, y + handle_h * 0.5f};
+    const float round = handle_h * 0.3f;
+    dl->AddRectFilled({h0.x + 2.0f, h0.y + 3.0f}, {h1.x + 2.0f, h1.y + 3.0f}, IM_COL32(0, 0, 0, 0x60), round);
+    dl->AddRectFilled(h0, h1, accent, round);
+    dl->AddRect(h0, h1, dial_brass, round, 0, std::max(1.5f, fs * 0.12f));
+    for (int k = -1; k <= 1; ++k)
+    {
+        const float ry = y + static_cast<float>(k) * handle_h * 0.22f;
+        dl->AddLine({h0.x + handle_w * 0.2f, ry}, {h1.x - handle_w * 0.2f, ry}, IM_COL32(0, 0, 0, 0x60), std::max(1.5f, fs * 0.1f));
+    }
     ImGui::TextDisabled("%s", value_text(inst).c_str());
 }
 
@@ -280,7 +416,35 @@ bool draw_properties(App& app, InstrumentPanel& p, Instrument& inst)
     ImGui::SetNextItemWidth(w);
     ImGui::InputTextWithHint("Label", inst.signal.c_str(), &inst.label);
     ImGui::SetNextItemWidth(w);
+    if (ImGui::BeginCombo("Icon", inst.icon < Icon::Count ? panel_icon_name(inst.icon) : "(none)"))
+    {
+        if (ImGui::Selectable("(none)", inst.icon == Icon::Count))
+        {
+            inst.icon = Icon::Count;
+        }
+        for (const PanelIcon& pi : panel_icons)
+        {
+            ImGui::PushID(pi.name);
+            icon_image(pi.icon);
+            ImGui::SameLine();
+            if (ImGui::Selectable(pi.name, inst.icon == pi.icon))
+            {
+                inst.icon = pi.icon;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetNextItemWidth(w);
     draw_signal_picker(app, p, inst);
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::InputInt("Decimals", &inst.decimals))
+    {
+        inst.decimals = std::clamp(inst.decimals, -1, 9);
+    }
+    ImGui::SetItemTooltip("Digits after the decimal point; -1: from the DBC factor");
+    ImGui::Checkbox("DBC value text", &inst.names);
+    ImGui::SetItemTooltip("Show the DBC value table's text (VAL_) instead of the number when the value has one");
     if (instrument_is_input(inst.kind))
     {
         ImGui::SetNextItemWidth(w);
@@ -301,6 +465,7 @@ bool draw_properties(App& app, InstrumentPanel& p, Instrument& inst)
     case InstrumentKind::Bar:
     case InstrumentKind::Slider:
     case InstrumentKind::Knob:
+    case InstrumentKind::Lever:
     {
         ImGui::SetNextItemWidth(w);
         double range[2] = {inst.min, inst.max};
@@ -314,7 +479,7 @@ bool draw_properties(App& app, InstrumentPanel& p, Instrument& inst)
             ImGui::SetNextItemWidth(w);
             ImGui::InputDouble("Red zone from", &inst.red_from);
         }
-        if (inst.kind == InstrumentKind::Bar)
+        if (inst.kind == InstrumentKind::Bar || inst.kind == InstrumentKind::Slider)
         {
             ImGui::Checkbox("Vertical", &inst.vertical);
         }
@@ -378,10 +543,20 @@ void draw_input(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 siz
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetColorU32(ImGuiCol_CheckMark));
         }
-        const bool clicked = ImGui::Button(title(inst).c_str(), size);
+        // An icon goes above the name inside the button.
+        const bool icon = inst.icon < Icon::Count;
+        const bool clicked = ImGui::Button(std::format("{}{}", icon ? "\n" : "", title(inst)).c_str(), size);
         if (on)
         {
             ImGui::PopStyleColor();
+        }
+        if (icon)
+        {
+            const ImVec2 r0 = ImGui::GetItemRectMin();
+            const ImVec2 r1 = ImGui::GetItemRectMax();
+            const float fs = ImGui::GetFontSize() * 1.5f;
+            icon_draw(ImGui::GetWindowDrawList(), inst.icon, {(r0.x + r1.x - fs) * 0.5f, (r0.y + r1.y) * 0.5f - fs}, fs,
+                      ImGui::GetColorU32(ImGuiCol_Text));
         }
         if (inst.toggle && clicked)
         {
@@ -399,18 +574,41 @@ void draw_input(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 siz
         break;
     }
     case InstrumentKind::Slider:
+    {
         draw_title(inst);
-        ImGui::SetNextItemWidth(size.x);
-        if (ImGui::SliderScalar("##v", ImGuiDataType_Double, &inst.input, &inst.min, &inst.max, "%g"))
+        const float fs = ImGui::GetFontSize();
+        bool moved = false;
+        if (inst.vertical)
+        {
+            const float w = std::min(size.x, fs * 2.5f);
+            const float h = std::max(size.y - 2.0f * (fs + ImGui::GetStyle().ItemSpacing.y), fs * 2.0f);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (size.x - w) * 0.5f);
+            moved = ImGui::VSliderScalar("##v", {w, h}, ImGuiDataType_Double, &inst.input, &inst.min, &inst.max, "%g");
+        }
+        else
+        {
+            ImGui::SetNextItemWidth(size.x);
+            moved = ImGui::SliderScalar("##v", ImGuiDataType_Double, &inst.input, &inst.min, &inst.max, "%g");
+        }
+        if (moved)
         {
             inst.input = instrument_snap(inst, inst.input); // show what is sent
             instrument_send(app, inst, inst.input);
         }
         ImGui::TextDisabled("%s", value_text(inst).c_str());
         break;
+    }
     case InstrumentKind::Checkbox:
     {
         bool on = inst.input == inst.on_value;
+        if (inst.icon < Icon::Count)
+        {
+            const float fs = ImGui::GetFontSize();
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            icon_draw(ImGui::GetWindowDrawList(), inst.icon, {pos.x, pos.y + ImGui::GetStyle().FramePadding.y}, fs, ImGui::GetColorU32(ImGuiCol_Text));
+            ImGui::Dummy({fs, ImGui::GetFrameHeight()});
+            ImGui::SameLine();
+        }
         if (ImGui::Checkbox(title(inst).c_str(), &on))
         {
             inst.input = on ? inst.on_value : inst.off_value;
@@ -421,6 +619,9 @@ void draw_input(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 siz
     }
     case InstrumentKind::Knob:
         draw_knob(app, inst, size);
+        break;
+    case InstrumentKind::Lever:
+        draw_lever(app, inst, size);
         break;
     default:
         break;
@@ -453,6 +654,7 @@ void draw_display(Instrument& inst, ImVec2 size)
     }
     case InstrumentKind::Text:
     {
+        // Always the DBC value name when there is one, even with "DBC value text" off.
         const std::string_view name = inst.has_value && inst.sig ? can_signal_value_name(*inst.sig, inst.raw) : std::string_view{};
         const std::string v = name.empty() ? value_text(inst) : std::string(name);
         draw_fitted(dl, p0, {size.x * 0.95f, size.y * 0.9f}, size, ImGui::GetColorU32(ImGuiCol_Text), v);
@@ -482,6 +684,11 @@ void draw_display(Instrument& inst, ImVec2 size)
 }
 
 } // namespace
+
+std::string instrument_value_text(const Instrument& inst)
+{
+    return value_text(inst);
+}
 
 const char* instrument_kind_name(InstrumentKind kind) noexcept
 {
@@ -561,6 +768,10 @@ void instrument_panel_ingest(InstrumentPanel& p, const Setup& setup, const Trace
             inst.raw = can_signal_extract_raw(*inst.sig, m);
             inst.value = can_signal_raw_to_physical(*inst.sig, inst.raw);
             inst.has_value = true;
+            if (instrument_is_input(inst.kind))
+            {
+                inst.input = inst.value; // the widget shows what is on the bus, also when another node sets it
+            }
             if (inst.kind == InstrumentKind::Trend)
             {
                 push_trend(inst, inst.value);
@@ -594,6 +805,17 @@ BusMessage instrument_encode(const Instrument& inst, double physical)
     return m;
 }
 
+double instrument_lever_value(const Instrument& inst, double frac)
+{
+    const double v = inst.min + std::clamp(frac, 0.0, 1.0) * (inst.max - inst.min);
+    const std::vector<double> detents = lever_detents(inst);
+    if (detents.empty())
+    {
+        return instrument_snap(inst, v);
+    }
+    return *std::ranges::min_element(detents, {}, [v](double d) { return std::abs(d - v); });
+}
+
 double instrument_snap(const Instrument& inst, double physical)
 {
     double v = std::clamp(physical, std::min(inst.min, inst.max), std::max(inst.min, inst.max));
@@ -602,11 +824,6 @@ double instrument_snap(const Instrument& inst, double physical)
         v = inst.sig->offset + std::round((v - inst.sig->offset) / inst.sig->factor) * inst.sig->factor;
     }
     return v;
-}
-
-double instrument_knob_drag(const Instrument& inst, double from, float dy_px, float px_per_range)
-{
-    return instrument_snap(inst, from - static_cast<double>(dy_px / std::max(px_per_range, 1.0f)) * (inst.max - inst.min));
 }
 
 void instrument_panel_move(InstrumentPanel& p, std::size_t i, int col, int row)
@@ -836,7 +1053,8 @@ void draw_instrument_panel(App& app, const WorkspaceTab& tab, InstrumentPanel& p
             const ImVec2 avail = ImGui::GetContentRegionAvail();
             if (instrument_is_input(inst.kind))
             {
-                const bool fill = inst.kind == InstrumentKind::Button || inst.kind == InstrumentKind::Knob;
+                const bool fill = inst.kind == InstrumentKind::Button || inst.kind == InstrumentKind::Knob
+                                  || inst.kind == InstrumentKind::Lever || (inst.kind == InstrumentKind::Slider && inst.vertical);
                 draw_input(app, p, inst, {avail.x, fill ? avail.y : 0.0f});
             }
             else
@@ -918,6 +1136,10 @@ void instrument_panel_save_xml(const InstrumentPanel& p, const std::deque<Iface>
         pugi::xml_node n = el.append_child("instrument");
         n.append_attribute("kind") = instrument_kind_name(inst.kind);
         n.append_attribute("label") = inst.label.c_str();
+        if (inst.icon < Icon::Count)
+        {
+            n.append_attribute("icon") = panel_icon_name(inst.icon);
+        }
         n.append_attribute("col") = inst.col;
         n.append_attribute("row") = inst.row;
         n.append_attribute("colspan") = inst.col_span;
@@ -940,6 +1162,8 @@ void instrument_panel_save_xml(const InstrumentPanel& p, const std::deque<Iface>
         n.append_attribute("on") = inst.on_value;
         n.append_attribute("off") = inst.off_value;
         n.append_attribute("samples") = inst.trend_len;
+        n.append_attribute("decimals") = inst.decimals;
+        n.append_attribute("names") = inst.names;
     }
 }
 
@@ -963,6 +1187,7 @@ void instrument_panel_load_xml(InstrumentPanel& p, const std::deque<Iface>& ifac
         p.items.push_back({
             .kind = static_cast<InstrumentKind>(k - kind_names.begin()),
             .label = n.attribute("label").as_string(),
+            .icon = panel_icon_from_name(n.attribute("icon").as_string()),
             .col = std::clamp(n.attribute("col").as_int(), 0, 63),
             .row = std::clamp(n.attribute("row").as_int(), 0, 255),
             .col_span = std::clamp(n.attribute("colspan").as_int(1), 1, 16),
@@ -981,6 +1206,8 @@ void instrument_panel_load_xml(InstrumentPanel& p, const std::deque<Iface>& ifac
             .on_value = n.attribute("on").as_double(1.0),
             .off_value = n.attribute("off").as_double(0.0),
             .trend_len = std::clamp(n.attribute("samples").as_int(100), 2, 10000),
+            .decimals = std::clamp(n.attribute("decimals").as_int(-1), -1, 9),
+            .names = n.attribute("names").as_bool(true),
         });
     }
 }

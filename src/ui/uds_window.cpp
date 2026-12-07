@@ -36,8 +36,11 @@
 #include "app.h"
 #include "core/text.h"
 #include "ui/diag_dialog.h"
+#include "ui/icons.h"
 #include "ui/raw_tx.h"
 #include "ui/script_window.h"
+#include "ui/theme.h"
+#include "ui/uds_hints.h"
 #include "ui/workspace_tabs.h"
 
 namespace
@@ -50,36 +53,19 @@ constexpr std::array<int, 8> fd_lengths = {8, 12, 16, 20, 24, 32, 48, 64};
 std::string ascii_of(std::span<const uint8_t> b);
 std::string dtc_list_named(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names);
 
-std::optional<uint32_t> parse_hex_id(std::string_view s)
+// An amber warning sign after the last item when `text` is not empty, `text` as its tooltip. The
+// value is still sent: the hint only says where it leaves the standard (ui/uds_hints.h).
+void hint(const std::string& text)
 {
-    while (!s.empty() && s.front() == ' ')
+    if (text.empty())
     {
-        s.remove_prefix(1);
+        return;
     }
-    if (s.starts_with("0x") || s.starts_with("0X"))
-    {
-        s.remove_prefix(2);
-    }
-    uint32_t v = 0;
-    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v, 16);
-    if (ec != std::errc{} || end != s.data() + s.size() || v > can_id_mask_extended)
-    {
-        return std::nullopt;
-    }
-    return v;
-}
-
-std::optional<uint8_t> parse_u8_hex(std::string_view s)
-{
-    const auto v = parse_hex_id(s);
-    return v && *v <= 0xFF ? std::optional<uint8_t>(static_cast<uint8_t>(*v)) : std::nullopt;
-}
-
-int parse_int(const std::string& s, int fallback)
-{
-    int v = 0;
-    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-    return ec == std::errc{} && end == s.data() + s.size() && v >= 0 ? v : fallback;
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    ImGui::PushStyleColor(ImGuiCol_Text, theme_text(ThemeText::warn));
+    icon_image(Icon::Warning);
+    ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("%s", text.c_str());
 }
 
 // Transport (CAN FD, padding, address extension) read from the window onto a target.
@@ -88,17 +74,17 @@ void apply_transport(UdsTarget& t, const UdsWindow& w)
     t.fd = w.fd;
     t.brs = w.brs;
     t.tx_len = static_cast<uint8_t>(fd_lengths[std::clamp(w.tx_len_idx, 0, 7)]);
-    t.padding = parse_u8_hex(w.padding).value_or(0xCC);
-    t.tx_ae = w.tx_ae.empty() ? std::nullopt : parse_u8_hex(w.tx_ae);
-    t.rx_ae = w.rx_ae.empty() ? std::nullopt : parse_u8_hex(w.rx_ae);
+    t.padding = uds_parse_u8_hex(w.padding).value_or(0xCC);
+    t.tx_ae = w.tx_ae.empty() ? std::nullopt : uds_parse_u8_hex(w.tx_ae);
+    t.rx_ae = w.rx_ae.empty() ? std::nullopt : uds_parse_u8_hex(w.rx_ae);
 }
 
 UdsTiming timing_of(const UdsWindow& w)
 {
-    return {.p2 = std::chrono::milliseconds(parse_int(w.p2, 1000)),
-            .p2_star = std::chrono::milliseconds(parse_int(w.p2_star, 5000)),
-            .n_bs = std::chrono::milliseconds(parse_int(w.n_bs, 1000)),
-            .n_cr = std::chrono::milliseconds(parse_int(w.n_cr, 1000))};
+    return {.p2 = std::chrono::milliseconds(uds_parse_int(w.p2, 1000)),
+            .p2_star = std::chrono::milliseconds(uds_parse_int(w.p2_star, 5000)),
+            .n_bs = std::chrono::milliseconds(uds_parse_int(w.n_bs, 1000)),
+            .n_cr = std::chrono::milliseconds(uds_parse_int(w.n_cr, 1000))};
 }
 
 void log_line(App& app, UdsWindow& w, const std::string& line)
@@ -196,8 +182,8 @@ std::optional<UdsTarget> current_target(const UdsWindow& w)
     }
     else
     {
-        const auto tx = parse_hex_id(w.tx_text);
-        const auto rx = parse_hex_id(w.rx_text);
+        const auto tx = uds_parse_hex_id(w.tx_text);
+        const auto rx = uds_parse_hex_id(w.rx_text);
         if (!tx || !rx || (!w.extended && (*tx > can_id_mask_standard || *rx > can_id_mask_standard)))
         {
             return std::nullopt;
@@ -280,7 +266,7 @@ void scan(App& app, UdsWindow& w, uint16_t iface)
     const UdsTiming timing = timing_of(w);
     UdsTarget transport;
     apply_transport(transport, w);
-    const uint8_t tester = parse_u8_hex(w.tester).value_or(0xF2);
+    const uint8_t tester = uds_parse_u8_hex(w.tester).value_or(0xF2);
     post(app, w, [&app, &w, iface, transport, tester]
     {
         const auto send = [&app](const BusMessage& m) { return uds_send(app, m); };
@@ -642,6 +628,10 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SetNextItemWidth(em * 3.0f);
         ImGui::InputText("##dtcmask", &w.dtc_mask, ImGuiInputTextFlags_CharsHexadecimal);
         ImGui::SetItemTooltip("status mask for 01/02/0A");
+        if (w.dtc_report <= 2)
+        {
+            hint(uds_hint_dtc_mask(w.dtc_mask));
+        }
         ImGui::SameLine();
         ImGui::TextUnformatted("DTC");
         ImGui::SameLine();
@@ -664,7 +654,7 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
             }
             else
             {
-                const uint8_t mask = parse_u8_hex(w.dtc_mask).value_or(0xFF);
+                const uint8_t mask = uds_parse_u8_hex(w.dtc_mask).value_or(0xFF);
                 send_request(app, w, {0x19, s, mask});
             }
         }
@@ -776,6 +766,11 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
             ImGui::SetItemTooltip("DIDs from the DID text file");
         }
         const auto did = hex_field(w.did, 2);
+        const uint16_t did_value = did ? static_cast<uint16_t>((*did)[0] << 8 | (*did)[1]) : 0;
+        if (did)
+        {
+            hint(uds_hint_did(did_value, false));
+        }
         ImGui::SameLine();
         ImGui::BeginDisabled(!did);
         if (ImGui::Button("Read"))
@@ -807,6 +802,10 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
             send_request(app, w, concat({0x2E}, *did, *did_data));
         }
         ImGui::EndDisabled();
+        if (did && did_value == 0xF186)
+        {
+            hint(uds_hint_did(did_value, true));
+        }
         ImGui::EndDisabled();
 
         // DID text file, per product: the names shown next to the field and in the log.
@@ -861,6 +860,10 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SetNextItemWidth(em * 4.0f);
         ImGui::InputText("##rid", &w.routine, ImGuiInputTextFlags_CharsHexadecimal);
         const auto rid = hex_field(w.routine, 2);
+        if (rid)
+        {
+            hint(uds_hint_rid(static_cast<uint16_t>((*rid)[0] << 8 | (*rid)[1])));
+        }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 10.0f);
         ImGui::InputTextWithHint("##rid_data", "options (hex)", &w.routine_data);
@@ -942,7 +945,8 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 3.0f);
         ImGui::InputText("##sec_level", &w.sec_level, ImGuiInputTextFlags_CharsHexadecimal);
-        const auto level = parse_u8_hex(w.sec_level);
+        const auto level = uds_parse_u8_hex(w.sec_level);
+        hint(uds_hint_security_level(w.sec_level));
         ImGui::SameLine();
         ImGui::BeginDisabled(!level);
         if (ImGui::Button("Request seed"))
@@ -989,6 +993,15 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
             ImGui::TextDisabled("%s", meaning.c_str());
             ImGui::PopTextWrapPos();
         }
+        if (raw)
+        {
+            if (const std::string h = uds_hint_raw(*raw); !h.empty())
+            {
+                hint(h);
+                ImGui::SameLine();
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::warn)), "%s", h.c_str());
+            }
+        }
         end_section();
     }
 
@@ -1013,33 +1026,43 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputText("##tester", &w.tester, ImGuiInputTextFlags_CharsHexadecimal);
     ImGui::SetItemTooltip("29-bit tester address of Functional and Sweep 29-bit (0x18DA<node><tester>)");
+    hint(uds_hint_byte(w.tester, 0xF2));
     ImGui::SameLine();
     if (ImGui::Button("Sweep 11-bit"))
     {
         UdsSweep s;
         s.transport = {.iface = iface};
         apply_transport(s.transport, w);
-        s.first = parse_hex_id(w.sweep_first).value_or(0x700);
-        s.last = parse_hex_id(w.sweep_last).value_or(0x7FF);
-        s.wait = std::chrono::milliseconds(parse_int(w.sweep_wait, 40));
+        s.first = uds_parse_hex_id(w.sweep_first).value_or(0x700);
+        s.last = uds_parse_hex_id(w.sweep_last).value_or(0x7FF);
+        s.wait = std::chrono::milliseconds(uds_parse_int(w.sweep_wait, 40));
         run_sweep(app, w, std::move(s));
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##swfirst", &w.sweep_first, ImGuiInputTextFlags_CharsHexadecimal);
+    hint(uds_hint_hex_id(w.sweep_first, 0x700, can_id_mask_standard));
     ImGui::SameLine();
     ImGui::TextUnformatted("..");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##swlast", &w.sweep_last, ImGuiInputTextFlags_CharsHexadecimal);
+    if (std::string h = uds_hint_hex_id(w.sweep_last, 0x7FF, can_id_mask_standard); !h.empty())
+    {
+        hint(h);
+    }
+    else if (uds_parse_hex_id(w.sweep_first).value_or(0x700) > uds_parse_hex_id(w.sweep_last).value_or(0x7FF))
+    {
+        hint("The first id is above the last: nothing is swept.");
+    }
 
     if (ImGui::Button("Sweep 29-bit"))
     {
         UdsSweep s;
         s.transport = {.iface = iface, .extended = true};
         apply_transport(s.transport, w);
-        s.tester = parse_u8_hex(w.tester).value_or(0xF2);
-        s.wait = std::chrono::milliseconds(parse_int(w.sweep_wait, 40));
+        s.tester = uds_parse_u8_hex(w.tester).value_or(0xF2);
+        s.wait = std::chrono::milliseconds(uds_parse_int(w.sweep_wait, 40));
         if (w.sweep_j1939)
         {
             s.candidates = w.learner.j1939_sources; // the source addresses seen on the bus
@@ -1059,6 +1082,7 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##swwait", &w.sweep_wait);
     ImGui::SetItemTooltip("milliseconds to listen after each request");
+    hint(uds_hint_ms(w.sweep_wait, 40, 0, false, ""));
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!busy);
@@ -1073,17 +1097,26 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::BeginDisabled(busy || !t);
     if (ImGui::Button("Scan DIDs"))
     {
-        did_scan(app, w, *t, parse_hex_id(w.did_first).value_or(0xF180), parse_hex_id(w.did_last).value_or(0xF1FF));
+        did_scan(app, w, *t, uds_parse_hex_id(w.did_first).value_or(0xF180), uds_parse_hex_id(w.did_last).value_or(0xF1FF));
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##didfirst", &w.did_first, ImGuiInputTextFlags_CharsHexadecimal);
+    hint(uds_hint_hex_id(w.did_first, 0xF180, 0xFFFF));
     ImGui::SameLine();
     ImGui::TextUnformatted("..");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##didlast", &w.did_last, ImGuiInputTextFlags_CharsHexadecimal);
     ImGui::SetItemTooltip("ReadDataByIdentifier for each DID of the range on the selected ECU");
+    if (std::string h = uds_hint_hex_id(w.did_last, 0xF1FF, 0xFFFF); !h.empty())
+    {
+        hint(h);
+    }
+    else if (uds_parse_hex_id(w.did_first).value_or(0xF180) > uds_parse_hex_id(w.did_last).value_or(0xF1FF))
+    {
+        hint("The first DID is above the last: nothing is read.");
+    }
     ImGui::EndDisabled();
 
     ImGui::BeginDisabled(busy || w.learner.ecus.empty());
@@ -1177,26 +1210,33 @@ void draw_transport_tab(UdsWindow& w)
 
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputText("Padding byte", &w.padding, ImGuiInputTextFlags_CharsHexadecimal);
+    hint(uds_hint_byte(w.padding, 0xCC));
 
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputTextWithHint("Tx address ext.", "off", &w.tx_ae, ImGuiInputTextFlags_CharsHexadecimal);
+    hint(uds_hint_byte(w.tx_ae, 0, true));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputTextWithHint("Rx address ext.", "off", &w.rx_ae, ImGuiInputTextFlags_CharsHexadecimal);
     ImGui::SetItemTooltip("Extended / mixed addressing: a leading address byte on every frame.\n"
                           "Leave empty for normal (11-bit) or normal fixed (29-bit) addressing.");
+    hint(uds_hint_byte(w.rx_ae, 0, true));
 
     ImGui::SeparatorText("Timing (ms)");
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("P2", &w.p2);
+    hint(uds_hint_ms(w.p2, 1000, 50, true, "P2server_max"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("P2*", &w.p2_star);
+    hint(uds_hint_ms(w.p2_star, 5000, 5000, true, "P2*server_max"));
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("N_Bs", &w.n_bs);
+    hint(uds_hint_ms(w.n_bs, 1000, 1000, false, "N_Bs"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("N_Cr", &w.n_cr);
+    hint(uds_hint_ms(w.n_cr, 1000, 1000, false, "N_Cr"));
 }
 
 } // namespace
@@ -1311,6 +1351,10 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
         ImGui::InputText("##rx", &w.rx_text, ImGuiInputTextFlags_CharsHexadecimal);
         ImGui::SameLine();
         w.extended_chosen |= draw_id_width(app, w.iface, w.extended);
+        if (target)
+        {
+            hint(uds_hint_ids(target->tx_id, target->rx_id, target->extended));
+        }
     }
     const bool ok = target.has_value();
     if (!ok)

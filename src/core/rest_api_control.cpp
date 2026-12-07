@@ -302,8 +302,8 @@ std::string script_json(App& app, std::string_view sub, std::string_view body, i
             }
             total = py.console_total;
         }
-        return std::format("{{\"running\":{},\"file\":{},\"appends\":{},\"output\":{}}}", py.running.load(),
-                           json_string(app.script.file_path), total, json_string(text));
+        return std::format("{{\"running\":{},\"autorun\":{},\"file\":{},\"appends\":{},\"output\":{}}}", py.running.load(),
+                           app.script.autorun, json_string(app.script.file_path), total, json_string(text));
     }
     if (sub == "file")
     {
@@ -319,6 +319,10 @@ std::string script_json(App& app, std::string_view sub, std::string_view body, i
         if (!script_window_load_file(app.script, path))
         {
             return error(status, 400, "cannot read the file");
+        }
+        if (const std::string autorun = json_get(body, "autorun"); !autorun.empty())
+        {
+            app.script.autorun = autorun == "true";
         }
         if (json_get(body, "run") == "false")
         {

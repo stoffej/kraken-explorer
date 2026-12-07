@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/bus_message.h"
+#include "ui/icons.h"
 #include "ui/signal_search.h"
 
 struct App;
@@ -24,11 +25,14 @@ class xml_node;
 }
 
 // Display widgets first, then input widgets (instrument_is_input). Saved by name, so the order may change.
-enum class InstrumentKind : uint8_t { Gauge, Bar, Led, Numeric, Text, Trend, Button, Slider, Checkbox, Knob, Count };
+enum class InstrumentKind : uint8_t { Gauge, Bar, Led, Numeric, Text, Trend, Button, Slider, Checkbox, Knob, Lever, Count };
 // LED lit when: value != 0, value > threshold, value < threshold.
 enum class LedCondition : uint8_t { NonZero, Above, Below };
 
 [[nodiscard]] const char* instrument_kind_name(InstrumentKind kind) noexcept;
+// The reading as shown: the DBC value text (if names and the value has one), else the number with
+// `decimals` (or the DBC's resolution) and the unit; "-" before the first value.
+[[nodiscard]] std::string instrument_value_text(const struct Instrument& inst);
 [[nodiscard]] constexpr bool instrument_is_input(InstrumentKind kind) noexcept
 {
     return kind >= InstrumentKind::Button && kind < InstrumentKind::Count;
@@ -38,6 +42,7 @@ struct Instrument
 {
     InstrumentKind kind = InstrumentKind::Gauge;
     std::string label;          // empty: the signal name
+    Icon icon = Icon::Count;    // left of the title; Count: none
     int col = 0;                // grid cell of the top-left corner
     int row = 0;
     int col_span = 1;
@@ -52,21 +57,22 @@ struct Instrument
     double min = 0.0;            // gauge / bar / slider scale
     double max = 100.0;
     double red_from = 80.0;      // gauge red zone [red_from, max]; >= max = none
-    bool vertical = false;       // bar
+    bool vertical = false;       // bar, slider
     LedCondition led = LedCondition::NonZero;
     double threshold = 0.0;      // LED Above / Below
     bool toggle = false;         // button: latching instead of momentary
     double on_value = 1.0;       // button / checkbox physical values sent
     double off_value = 0.0;
     int trend_len = 100;         // trend: samples kept
+    int decimals = -1;           // digits after the point; -1: from the DBC factor (can_signal_format)
+    bool names = true;           // a value with a DBC value-table entry shows its text
     // Runtime, not saved.
     bool has_value = false;
     double value = 0.0;          // last physical value
     uint64_t raw = 0;            // its raw value (value-table lookup)
     BusMessage frame{};          // last frame of the bound message: base for sending (keeps the other signals)
     bool has_frame = false;
-    double input = 0.0;          // slider / knob position, button + checkbox state
-    double knob_drag = 0.0;      // knob: unsnapped position while dragging
+    double input = 0.0;          // slider / knob position, button + checkbox state; follows the received value
     std::vector<float> trend;    // ring buffer of trend_len values
     std::size_t trend_head = 0;
 };
@@ -87,9 +93,9 @@ struct InstrumentPanel
 // Clamps `physical` to [min, max] and, for an integer signal, rounds it to the signal's resolution
 // (offset + n * factor).
 [[nodiscard]] double instrument_snap(const Instrument& inst, double physical);
-// Knob position after dragging `dy_px` pixels (up = negative = more) from `from`, where
-// `px_per_range` pixels turn the knob through min..max. Snapped.
-[[nodiscard]] double instrument_knob_drag(const Instrument& inst, double from, float dy_px, float px_per_range);
+// Lever value at `frac` (0 = bottom = min, 1 = top = max): the nearest DBC
+// value-table entry inside min..max when the signal has some (its detents), otherwise snapped.
+[[nodiscard]] double instrument_lever_value(const Instrument& inst, double frac);
 // Edit-mode layout: moves item `i` to cell (col, row); an item covering that cell takes i's old place.
 void instrument_panel_move(InstrumentPanel& p, std::size_t i, int col, int row);
 // No widget overlaps another or sticks out past `columns`: item `keep` stays (clamped into the
@@ -122,7 +128,8 @@ struct GaugeLayout
 
 // Re-resolves every binding against `setup`; unresolved instruments stay (shown unbound).
 void instrument_panel_resolve(InstrumentPanel& p, const Setup& setup);
-// Decodes the trace frames appended since the last call into the instruments' last values.
+// Decodes the trace frames appended since the last call into the instruments' last values; an
+// input widget's position (Instrument::input) follows them too, so it shows what is on the bus.
 // O(new frames x instruments); drawing never touches the trace.
 void instrument_panel_ingest(InstrumentPanel& p, const Setup& setup, const Trace& trace);
 // Frame that sets the instrument's signal to `physical`: the last seen frame of its message,

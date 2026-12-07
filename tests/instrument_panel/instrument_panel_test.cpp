@@ -39,6 +39,8 @@ BO_ 291 Engine: 8 ECU
  SG_ Speed : 16|16@1+ (0.25,0) [0|16383.75] "rpm" ECU
  SG_ Temp : 32|8@1+ (1,-40) [-40|215] "degC" ECU
  SG_ Horn : 40|1@1+ (1,0) [0|1] "" ECU
+
+VAL_ 291 Temp 0 "Off" 60 "Warm" 140 "Hot" ;
 )";
 
 BusMessage sent;
@@ -201,6 +203,9 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
     p.edit = false;
     Instrument g = bound(InstrumentKind::Gauge, "Speed");
     g.label = "RPM";
+    g.icon = Icon::Gauge;
+    g.decimals = 2;
+    g.names = false;
     g.col = 2;
     g.row = 1;
     g.col_span = 2;
@@ -237,6 +242,12 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
     REQUIRE(q.items.size() == 6);
     CHECK(q.items[0].kind == InstrumentKind::Gauge);
     CHECK(q.items[0].label == "RPM");
+    CHECK(q.items[0].icon == Icon::Gauge);
+    CHECK(q.items[0].decimals == 2);
+    CHECK_FALSE(q.items[0].names);
+    CHECK(q.items[1].decimals == -1); // defaults
+    CHECK(q.items[1].names);
+    CHECK(q.items[1].icon == Icon::Count); // none saved
     CHECK(q.items[0].col == 2);
     CHECK(q.items[0].row == 1);
     CHECK(q.items[0].col_span == 2);
@@ -262,7 +273,7 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
     CHECK(q.items[5].col == 3);
 }
 
-TEST_CASE("knob drag turns into a snapped physical value and the message's bytes")
+TEST_CASE("knob / slider values snap to the signal's resolution and range")
 {
     Setup setup;
     add_db(setup);
@@ -273,28 +284,92 @@ TEST_CASE("knob drag turns into a snapped physical value and the message's bytes
     Instrument& speed = p.items[0];
     speed.min = 0;
     speed.max = 8000;
-    // 50 px up of 200 px per full range = +2000 rpm: 1000 -> 3000 rpm -> 12000 = 0x2EE0, Intel bytes 2-3.
-    const double v = instrument_knob_drag(speed, 1000.0, -50.0f, 200.0f);
-    CHECK(v == doctest::Approx(3000.0));
-    BusMessage m = instrument_encode(speed, v);
+    // 3000 rpm -> 12000 = 0x2EE0, Intel bytes 2-3.
+    BusMessage m = instrument_encode(speed, instrument_snap(speed, 3000.0));
     CHECK(m.data[2] == 0xE0);
     CHECK(m.data[3] == 0x2E);
-    // Clamped to max: 8000 rpm -> 32000 = 0x7D00.
-    m = instrument_encode(speed, instrument_knob_drag(speed, 1000.0, -1000.0f, 200.0f));
+    // Clamped to max: 8000 rpm -> 32000 = 0x7D00; below min clamps to 0.
+    m = instrument_encode(speed, instrument_snap(speed, 9000.0));
     CHECK(m.data[2] == 0x00);
     CHECK(m.data[3] == 0x7D);
-    // Downwards past min clamps to 0.
-    CHECK(instrument_knob_drag(speed, 1000.0, 400.0f, 200.0f) == 0.0);
+    CHECK(instrument_snap(speed, -5.0) == 0.0);
 
-    // Pressure resolution 0.1 bar: 12.0 + 3.4 px of 1000 px per 0..100 = 12.34 -> 12.3 bar -> 123 = 0x007B, Motorola.
+    // Pressure resolution 0.1 bar: 12.34 -> 12.3 bar -> 123 = 0x007B, Motorola.
     Instrument& pressure = p.items[1];
     pressure.min = 0;
     pressure.max = 100;
-    const double pv = instrument_knob_drag(pressure, 12.0, -3.4f, 1000.0f);
+    const double pv = instrument_snap(pressure, 12.34);
     CHECK(pv == doctest::Approx(12.3));
     m = instrument_encode(pressure, pv);
     CHECK(m.data[0] == 0x00);
     CHECK(m.data[1] == 0x7B);
+}
+
+TEST_CASE("value text: decimals, unit and DBC value names")
+{
+    Setup setup;
+    add_db(setup);
+    InstrumentPanel p;
+    p.items = {bound(InstrumentKind::Numeric, "Speed"), bound(InstrumentKind::Numeric, "Temp")};
+    Trace trace;
+    CHECK(instrument_value_text(p.items[0]) == "-");
+    // Speed 0x0FA0 = 4000 -> 1000 rpm; Temp raw 140 -> 100 degC = "Hot".
+    const std::array<BusMessage, 1> batch = {engine_frame({0, 0, 0xA0, 0x0F, 140, 0, 0, 0}, 1)};
+    trace_append(trace, batch);
+    instrument_panel_ingest(p, setup, trace);
+    Instrument& speed = p.items[0];
+    speed.decimals = 0;
+    CHECK(instrument_value_text(speed) == "1000 rpm");
+    speed.decimals = 3;
+    CHECK(instrument_value_text(speed) == "1000.000 rpm");
+    Instrument& temp = p.items[1];
+    CHECK(instrument_value_text(temp) == "Hot");
+    temp.names = false;
+    temp.decimals = 1;
+    CHECK(instrument_value_text(temp) == "100.0 degC");
+}
+
+TEST_CASE("the lever snaps to the DBC value table's entries, else to the resolution")
+{
+    Setup setup;
+    add_db(setup);
+    InstrumentPanel p;
+    p.items = {bound(InstrumentKind::Lever, "Temp"), bound(InstrumentKind::Lever, "Speed")};
+    Trace trace;
+    instrument_panel_ingest(p, setup, trace);
+    Instrument& temp = p.items[0]; // detents -40 (Off), 20 (Warm), 100 (Hot)
+    temp.min = -40;
+    temp.max = 215;
+    CHECK(instrument_lever_value(temp, 0.0) == -40.0);
+    CHECK(instrument_lever_value(temp, 0.3) == 20.0);  // 36.5 -> Warm
+    CHECK(instrument_lever_value(temp, 1.0) == 100.0); // 215 -> Hot, the highest
+    temp.min = 0; // Off outside the range: no longer a detent
+    CHECK(instrument_lever_value(temp, 0.0) == 20.0);
+    Instrument& speed = p.items[1];
+    speed.min = 0;
+    speed.max = 8000;
+    CHECK(instrument_lever_value(speed, 0.5) == 4000.0);
+    CHECK(instrument_lever_value(speed, 2.0) == 8000.0); // clamped
+}
+
+TEST_CASE("input widgets follow the value received on the bus")
+{
+    Setup setup;
+    add_db(setup);
+    InstrumentPanel p;
+    p.items = {bound(InstrumentKind::Knob, "Speed"), bound(InstrumentKind::Slider, "Pressure"), bound(InstrumentKind::Checkbox, "Horn")};
+    Trace trace;
+    // Pressure 0x01A9 = 42.5 bar, Speed 0x0FA0 = 1000 rpm, Horn on.
+    const std::array<BusMessage, 1> batch = {engine_frame({0x01, 0xA9, 0xA0, 0x0F, 0x82, 0x01, 0, 0}, 1)};
+    trace_append(trace, batch);
+    instrument_panel_ingest(p, setup, trace);
+    for (const Instrument& inst : p.items)
+    {
+        REQUIRE(inst.has_value);
+        CHECK(inst.input == inst.value);
+    }
+    CHECK(p.items[0].input == doctest::Approx(1000.0));
+    CHECK(p.items[2].input == 1.0);
 }
 
 TEST_CASE("dragging a widget onto an occupied cell swaps them, the corner changes its span")
@@ -436,6 +511,16 @@ TEST_CASE("the panel draws every widget kind headless")
             inst.row = k / 4;
             p.items.push_back(inst);
         }
+        Instrument icon = bound(InstrumentKind::Button, "Horn"); // icon drawn on the button
+        icon.icon = Icon::Anchor;
+        icon.row = 4;
+        p.items.push_back(icon);
+        Instrument lever = bound(InstrumentKind::Lever, "Temp"); // with value-table detents
+        lever.min = -40;
+        lever.max = 215;
+        lever.col = 1;
+        lever.row = 4;
+        p.items.push_back(lever);
         p.items.push_back({.kind = InstrumentKind::Gauge, .row = 3}); // unbound
         const std::array<BusMessage, 1> batch = {engine_frame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1)};
         trace_append(app.trace, batch);

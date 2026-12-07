@@ -481,8 +481,8 @@ TEST_CASE("monitor default columns fit a narrow dock, ScrollX only below the min
         const BusMessage m = frame(0x123, {1, 2, 3, 4, 5, 6, 7, 8}, 0, 1);
         trace_append(app.trace, {&m, 1});
 
-        // Default-visible: Index, Time, ID, Name, DLC, Data, Cycle (mean), Count; Signals is disabled in Monitor.
-        constexpr bool shown[17] = {true, true, false, false, false, true, false, true, true,
+        // Default-visible: Time, ID, Name, DLC, Data, Cycle (mean), Count; Signals is disabled in Monitor.
+        constexpr bool shown[17] = {false, true, false, false, false, true, false, true, true,
                                     true, false, false, false, false, true, false, true};
         struct Layout
         {
@@ -498,6 +498,8 @@ TEST_CASE("monitor default columns fit a narrow dock, ScrollX only below the min
             }
             const ImGuiTable* t = agg_table();
             REQUIRE(t != nullptr);
+            CHECK_FALSE((t->Columns[0].Flags & ImGuiTableColumnFlags_NoHide));
+            CHECK((t->Columns[5].Flags & ImGuiTableColumnFlags_NoHide));
             Layout l{0.0f, t->OuterRect.GetWidth(), t->InnerWindow->ScrollbarX, true, t->Columns[9].WidthGiven};
             for (int c = 0; c < t->ColumnsCount; ++c)
             {
@@ -514,7 +516,7 @@ TEST_CASE("monitor default columns fit a narrow dock, ScrollX only below the min
         const Layout wide = layout(1600.0f);
         CHECK_FALSE(wide.scroll);
         CHECK(wide.total <= wide.outer + 1.0f);
-        CHECK(wide.total > wide.outer - 8 * 2 * ImGui::GetStyle().CellPadding.x - 20.0f); // fills the width
+        CHECK(wide.total > wide.outer - 7 * 2 * ImGui::GetStyle().CellPadding.x - 20.0f); // fills the width
         CHECK(wide.data_widest);
 
         // The default Trace dock: everything fits, Data still gets the most room.
@@ -842,7 +844,7 @@ std::string yank_after(App& app, TraceWindowState& s, const WorkspaceTab& tab, i
 
 } // namespace
 
-TEST_CASE("y copies the selected row's own Index, not the next row's")
+TEST_CASE("y copies the selected row, with Index in the Log view")
 {
     const UiTest ui;
     for (const TraceViewMode mode : {TraceViewMode::Aggregated, TraceViewMode::Rolling})
@@ -857,7 +859,7 @@ TEST_CASE("y copies the selected row's own Index, not the next row's")
         draw_frame(app, s, tab, 1000.0f, true);
         draw_frame(app, s, tab);
         const std::string line = yank_after(app, s, tab, 2); // row 2 of 3: 0x200
-        CHECK(line.starts_with("2\t"));
+        CHECK(line.starts_with("2\t") == (mode == TraceViewMode::Rolling));
         CHECK(line.find("0x200") != std::string::npos);
         CHECK(line.find("AB") != std::string::npos);
         CHECK_FALSE(line.ends_with("\t3"));
@@ -865,7 +867,7 @@ TEST_CASE("y copies the selected row's own Index, not the next row's")
     }
 }
 
-TEST_CASE("y on a Monitor row with DBC signals keeps its Index; expanded signal rows are lines of their own")
+TEST_CASE("y on a Monitor row with DBC signals includes expanded signal rows")
 {
     const UiTest ui;
     {
@@ -884,7 +886,7 @@ TEST_CASE("y on a Monitor row with DBC signals keeps its Index; expanded signal 
         draw_frame(app, s, tab, 1000.0f, true);
         draw_frame(app, s, tab);
         std::string line = yank_after(app, s, tab, 1);
-        CHECK(line.starts_with("1\t"));
+        CHECK_FALSE(line.starts_with("1\t"));
         CHECK(line.find("Engine") != std::string::npos);
         CHECK_FALSE(line.ends_with("\t2"));
 
@@ -895,8 +897,10 @@ TEST_CASE("y on a Monitor row with DBC signals keeps its Index; expanded signal 
         const int i0 = 0;
         const ImGuiID row_seed = ImHashData(&i0, sizeof(int), t->ID);
         const void* ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(s.agg[0].order));
-        t->InnerWindow->StateStorage.SetInt(ImHashData(&ptr, sizeof(void*), row_seed), 1);
+        const ImGuiID tree = ImHashData(&ptr, sizeof(void*), row_seed);
+        ImGui::ActivateItemByID(tree);
         draw_frame(app, s, tab);
+        CHECK(t->InnerWindow->StateStorage.GetInt(tree) == 1);
         ImGui::SetClipboardText("");
         ImGui::GetIO().AddInputCharactersUTF8("y");
         draw_frame(app, s, tab);
@@ -907,10 +911,16 @@ TEST_CASE("y on a Monitor row with DBC signals keeps its Index; expanded signal 
         ImGui::GetIO().AddInputCharacter('y'); // the copy menu is open: y = the whole row
         draw_frame(app, s, tab);
         line = ImGui::GetClipboardText();
-        CHECK(line.starts_with("1\t"));
+        CHECK_FALSE(line.starts_with("1\t"));
         CHECK(line.find("\nSpeed\t7 rpm") != std::string::npos);
         CHECK(line.find("\nTemp\t20 degC") != std::string::npos);
         CHECK(line.find("0x200") == std::string::npos);
+
+        // The header menu can still enable Index, without losing the expanded signals.
+        const_cast<ImGuiTable*>(t)->Columns[0].IsUserEnabledNextFrame = true;
+        draw_frame(app, s, tab);
+        CHECK(t->Columns[0].IsEnabled);
+        CHECK(t->InnerWindow->StateStorage.GetInt(tree) == 1);
     }
 }
 

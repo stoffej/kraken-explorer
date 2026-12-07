@@ -18,6 +18,7 @@ kraken_fetch(glfw      https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz
 kraken_fetch(pugixml   https://github.com/zeux/pugixml/archive/refs/tags/v1.15.tar.gz)
 kraken_fetch(doctest   https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz)
 kraken_fetch(nanosvg   https://github.com/memononen/nanosvg/archive/239e102ec2c691f2902e20ace2ed36ee4a35cfe6.tar.gz)
+kraken_fetch(imgui_knobs https://github.com/altschuler/imgui-knobs/archive/6b4b5923129c1e8fa4cd30f8c59439643d44f22f.tar.gz) # MIT, no tags
 
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -30,6 +31,7 @@ FetchContent_MakeAvailable(glfw pugixml doctest)
 FetchContent_Populate(imgui)    # no upstream CMake
 FetchContent_Populate(implot)
 FetchContent_Populate(nanosvg)
+FetchContent_Populate(imgui_knobs)
 
 find_package(OpenGL REQUIRED)
 
@@ -62,6 +64,11 @@ target_include_directories(implot SYSTEM PUBLIC ${implot_SOURCE_DIR})
 # takes >10 min to compile. Plot templates are not ours to sanitize, so build it plainly (~1 min).
 set_source_files_properties(${implot_SOURCE_DIR}/implot_items.cpp PROPERTIES COMPILE_OPTIONS "-fno-sanitize=all;-O1;-g0")
 target_link_libraries(implot PUBLIC imgui)
+
+# Instrument panel knob (ui/instrument_panel.cpp)
+add_library(imgui_knobs STATIC ${imgui_knobs_SOURCE_DIR}/imgui-knobs.cpp)
+target_include_directories(imgui_knobs SYSTEM PUBLIC ${imgui_knobs_SOURCE_DIR})
+target_link_libraries(imgui_knobs PUBLIC imgui)
 
 # Header-only
 add_library(nanosvg INTERFACE)
