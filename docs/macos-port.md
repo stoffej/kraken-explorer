@@ -72,6 +72,11 @@ Apple's libc++ lacks three things the code uses; each has a fallback that is `st
 | tzdb (`current_zone`, `zoned_time`) | `core/local_time.h`: `localtime_r` / `mktime` |
 | floating-point `std::from_chars` before macOS 26 | `core/charconv.h`: `strtod_l` in the C locale |
 
+Up to Xcode 16 (the CI runner's `macos-15` default, and macOS 15's command line tools),
+`std::jthread` and `<stop_token>` are behind `_LIBCPP_ENABLE_EXPERIMENTAL`. The top-level
+`CMakeLists.txt` defines it when a test compile needs it; both are header-only there, so nothing
+extra is linked.
+
 | File | macOS |
 |---|---|
 | `core/platform_posix.cpp` | `F_PREALLOCATE` for `fallocate`, no memfd (`file_ram` returns none, as on Windows), a copy loop for `sendfile`, `host_statistics64` for free RAM, `_NSGetExecutablePath`, `~/Library` directories |

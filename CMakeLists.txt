@@ -47,6 +47,29 @@ if(KRAKEN_SANITIZE)
 endif()
 
 add_compile_definitions(VERSION_STRING="${PROJECT_VERSION}")
+
+# libc++ up to LLVM 19 (Apple's up to Xcode 16) keeps std::jthread and <stop_token> behind
+# _LIBCPP_ENABLE_EXPERIMENTAL. They are header-only there, so the macro is all they need.
+include(CheckCXXSourceCompiles)
+function(kraken_check_jthread result)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY) # compile only: no thread library to link
+    check_cxx_source_compiles("
+        #include <stop_token>
+        #include <thread>
+        void start(std::jthread& t) { t = std::jthread([](std::stop_token stop) { (void)stop.stop_requested(); }); }"
+        ${result})
+endfunction()
+kraken_check_jthread(KRAKEN_HAVE_JTHREAD)
+if(NOT KRAKEN_HAVE_JTHREAD)
+    set(CMAKE_REQUIRED_DEFINITIONS -D_LIBCPP_ENABLE_EXPERIMENTAL)
+    kraken_check_jthread(KRAKEN_HAVE_JTHREAD_EXPERIMENTAL)
+    unset(CMAKE_REQUIRED_DEFINITIONS)
+    if(NOT KRAKEN_HAVE_JTHREAD_EXPERIMENTAL)
+        message(FATAL_ERROR "The C++ standard library has no std::jthread / std::stop_token")
+    endif()
+    add_compile_definitions(_LIBCPP_ENABLE_EXPERIMENTAL)
+endif()
+
 if(WIN32)
     add_compile_definitions(_WIN32_WINNT=0x0A00) # Windows 10 API level (PrefetchVirtualMemory, WSAPoll, inet_pton)
     if(MINGW)
