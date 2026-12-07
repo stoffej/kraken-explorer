@@ -304,7 +304,7 @@ jobs:
 
   macos:
     name: macOS (doctest, ASan + UBSan; .app + DMG)
-    runs-on: macos-26
+    runs-on: macos-15
 
     env:
       # python.org framework build: embedded by the app and bundled into the .app by
@@ -342,8 +342,8 @@ jobs:
         cmake --build build
         ctest --test-dir build --output-on-failure
 
-        # Homebrew's libusb is built for this runner's macOS only and would raise the bundle's
-        # LSMinimumSystemVersion to it (26.0): the bundle ships one built for the deployment target.
+        # Homebrew's libusb is built for this runner's macOS only; build one for the deployment
+        # target instead so the bundle can run on older macOS versions.
         curl -fsSL -o libusb.tar.bz2 https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
         rm -rf libusb-src
         mkdir libusb-src
