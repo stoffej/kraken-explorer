@@ -398,18 +398,36 @@ void DrawMeasurementError(App& app)
     ImGui::EndPopup();
 }
 
+void AppEnsureDefaultSetup(App& app)
+{
+    if (std::ranges::any_of(app.setup.networks, [](const SetupNetwork& network) { return !network.interfaces.empty(); }))
+    {
+        return;
+    }
+    Setup defaults;
+    IfacesDefaultSetup(app.ifaces, defaults);
+    if (defaults.networks.empty())
+    {
+        return;
+    }
+    // Databases loaded before any interface (a database-only network) move into the first network.
+    SetupNetwork& first = defaults.networks.front();
+    for (SetupNetwork& network : app.setup.networks)
+    {
+        first.can_dbs.insert(first.can_dbs.end(), network.can_dbs.begin(), network.can_dbs.end());
+        first.lin_dbs.insert(first.lin_dbs.end(), network.lin_dbs.begin(), network.lin_dbs.end());
+    }
+    app.setup.networks = std::move(defaults.networks);
+    SetupRebuildCache(app.setup);
+}
+
 void AppMeasurementStart(App& app)
 {
     if (app.measuring)
     {
         return;
     }
-    if (app.setup.networks.empty())
-    {
-        // No network yet (nothing was up at startup, or a vcan was just created): one per interface
-        // that is up, as at startup, so Start works without a visit to the setup dialog.
-        IfacesDefaultSetup(app.ifaces, app.setup);
-    }
+    AppEnsureDefaultSetup(app);
     int enabled = 0;
     for (const auto& net : app.setup.networks)
     {

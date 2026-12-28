@@ -37,6 +37,9 @@ void DrawConsoleBox(const char* id, std::string& text, float width, float height
 // Directory of the bundled example scripts, "" when none is found.
 [[nodiscard]] std::string ExamplesDir();
 
+// The editor is empty or holds exactly what its file has on disk: loading another script loses nothing.
+[[nodiscard]] bool ScriptWindowCodeSaved(const ScriptWindowState& script_window);
+
 // Loads a script file into the editor. Logs and returns false when it cannot be read.
 bool ScriptWindowLoadFile(ScriptWindowState& script_window, const std::string& path);
 

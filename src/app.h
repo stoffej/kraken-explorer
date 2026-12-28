@@ -115,6 +115,11 @@ struct App
 
 // Enumerates the drivers and, if the setup is empty, fills it with one network per interface.
 void AppInitInterfaces(App& app);
+// When no network has an interface (nothing was up at startup, a vcan was created later, or only
+// a database was loaded): one network per interface that is up, as at startup, so Start works
+// without a visit to the setup dialog. Databases already loaded go into the first network.
+void AppEnsureDefaultSetup(App& app);
+
 // Opens every enabled setup interface and starts its listener thread. With no interface
 // enabled, or none of the enabled ones opening, the measurement is refused and
 // App::measurement_error says why and what to do.

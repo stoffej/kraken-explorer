@@ -59,6 +59,24 @@ TEST_CASE("start without any network makes the default one from the interfaces t
     AppMeasurementStop(app);
 }
 
+TEST_CASE("a database-only network does not block the default one; its database moves into it")
+{
+    const UiTest ui;
+    App app;
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.info.name = "fake0";
+    iface.info.up = true;
+    // A DBC dropped before any interface was up: a network with a database and no interface.
+    app.setup.networks.push_back({.name = "CAN Database", .can_dbs = {std::make_shared<CanDb>()}});
+    AppMeasurementStart(app);
+    CHECK(app.measuring);
+    REQUIRE(app.setup.networks.size() == 1);
+    CHECK(app.setup.networks[0].interfaces.size() == 1);
+    CHECK(app.setup.networks[0].can_dbs.size() == 1);
+    AppMeasurementStop(app);
+}
+
 TEST_CASE("start with every enabled interface down is refused and names the interface")
 {
     const UiTest ui;

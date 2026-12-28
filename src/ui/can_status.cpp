@@ -234,9 +234,10 @@ std::string IpErrorText(IpResult ip_result, const std::string& name)
     case IpResult::kNoAgent:
         // Nobody to ask for the password. With the rule in place members of netdev need none:
         // one command, once (scripts/get.sh installs the same file; the new group counts after the next login).
+        // The rule of this version's tag; groupadd -f for distros without a netdev group (Fedora, Arch).
         return "No polkit agent to ask for the password. Install the polkit rule once, in a terminal: "
-               "sudo sh -c 'curl -fsSL https://raw.githubusercontent.com/stoffej/kraken-explorer/main/packaging/10-kraken-explorer-socketcan.rules"
-               " -o /usr/share/polkit-1/rules.d/10-kraken-explorer-socketcan.rules && usermod -aG netdev $SUDO_USER'";
+               "sudo sh -c 'curl -fsSL https://raw.githubusercontent.com/stoffej/kraken-explorer/" VERSION_STRING "/packaging/10-kraken-explorer-socketcan.rules"
+               " -o /usr/share/polkit-1/rules.d/10-kraken-explorer-socketcan.rules && groupadd -f netdev && usermod -aG netdev $SUDO_USER'";
     case IpResult::kFailed:
         break;
     }

@@ -513,6 +513,83 @@ void DrawAbout(App& app)
     }
 }
 
+// The Get Started example: tentacle_sim.py sends on vcan0 from the embedded interpreter, its DBC
+// goes onto vcan0's network, one signal onto the docked Graph, and the measurement starts. Returns
+// why it cannot run, "" when it runs. It changes nothing until it knows it can run, and puts the
+// DBC only where vcan0 is, never on a real bus.
+std::string RunTentacleExample(App& app, const std::string& example)
+{
+    const auto vcan0 = std::ranges::find_if(app.ifaces, [](const Iface& iface) { return iface.info.name == "vcan0" && iface.info.up; });
+    if (vcan0 == app.ifaces.end())
+    {
+        return "It needs vcan0: click New vcan above first.";
+    }
+    if (app.measuring)
+    {
+        return "Stop the measurement first.";
+    }
+    if (app.python.running)
+    {
+        return "A script is running: stop it in the Python Script window first.";
+    }
+    if (!ScriptWindowCodeSaved(app.script))
+    {
+        return "The Python Script window has unsaved code: save or clear it first.";
+    }
+
+    // vcan0's network, enabled; a network of its own when no network has it.
+    AppEnsureDefaultSetup(app);
+    int network = -1;
+    for (std::size_t n = 0; n < app.setup.networks.size(); ++n)
+    {
+        for (SetupInterface& setup_interface : app.setup.networks[n].interfaces)
+        {
+            if (setup_interface.name == "vcan0")
+            {
+                setup_interface.enabled = true;
+                network = static_cast<int>(n);
+            }
+        }
+    }
+    if (network < 0)
+    {
+        app.setup.networks.push_back({.name = "Tentacle example",
+                                      .interfaces = {{.driver = vcan0->ops->name, .name = "vcan0", .bus_type = vcan0->info.bus_type}}});
+        SetupRebuildCache(app.setup);
+        network = static_cast<int>(app.setup.networks.size()) - 1;
+    }
+    TraceWindowAddDatabases(app, network, {ExamplesDir() + "/tentacle.dbc"});
+    if (WorkspaceTab* tab = WorkspaceCurrent(app.workspace))
+    {
+        // One signal straight onto the docked Graph, so something moves at once.
+        SignalSearch search;
+        SignalSearchUpdate(search, app.setup, "");
+        const auto signal = std::ranges::find(search.entries, "Tentacle1.Angle", &SignalEntry::label);
+        const auto graph = std::ranges::find(tab->graphs, 0u, &GraphState::id);
+        if (signal != search.entries.end() && graph != tab->graphs.end() && !GraphHasSignal(*graph, app.setup, *signal))
+        {
+            GraphAddSignal(*graph, app.setup, *signal);
+        }
+    }
+
+    // Listen first: the simulator only runs when something receives it (Stop ends both).
+    AppMeasurementStart(app);
+    if (!app.measuring)
+    {
+        return ""; // the measurement error dialog says why
+    }
+    if (!ScriptWindowLoadFile(app.script, example))
+    {
+        return "Cannot read " + example;
+    }
+    if (WorkspaceTab* tab = WorkspaceCurrent(app.workspace))
+    {
+        ImGui::SetWindowFocus(WorkspaceWindowName(*tab, "Python Script").c_str());
+    }
+    ScriptWindowRun(app, app.script);
+    return "";
+}
+
 // Help > Get Started and the control bar button: the first steps, doable from the window itself.
 void DrawGetStarted(App& app)
 {
@@ -520,6 +597,7 @@ void DrawGetStarted(App& app)
     if (MenuTake(app.menu, Command::kGetStarted))
     {
         ImGui::OpenPopup(kTitle);
+        app.menu.example_problem.clear();
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     bool open = true;
@@ -578,46 +656,19 @@ void DrawGetStarted(App& app)
         ImGui::TextDisabled("No bus at hand? Try the example:");
         ImGui::SameLine();
         const std::string example = ExamplesDir() + "/tentacle_sim.py";
-        if (ImGui::TextLink("tentacle_sim.py") && ScriptWindowLoadFile(app.script, example))
+        if (ImGui::TextLink("tentacle_sim.py"))
         {
-            // Its database too, into the network of vcan0 (the simulator's default interface),
-            // else the first network, else a database-only one.
-            if (app.setup.networks.empty())
+            app.menu.example_problem = RunTentacleExample(app, example);
+            if (app.menu.example_problem.empty())
             {
-                IfacesDefaultSetup(app.ifaces, app.setup);
+                ImGui::CloseCurrentPopup();
             }
-            int network = app.setup.networks.empty() ? -1 : 0;
-            for (std::size_t n = 0; n < app.setup.networks.size(); ++n)
-            {
-                for (const SetupInterface& setup_interface : app.setup.networks[n].interfaces)
-                {
-                    network = setup_interface.name == "vcan0" ? static_cast<int>(n) : network;
-                }
-            }
-            TraceWindowAddDatabases(app, network, {ExamplesDir() + "/tentacle.dbc"});
-            if (WorkspaceTab* tab = WorkspaceCurrent(app.workspace))
-            {
-                ImGui::SetWindowFocus(WorkspaceWindowName(*tab, "Python Script").c_str());
-                // One signal straight onto the docked Graph, so something moves at once.
-                SignalSearch search;
-                SignalSearchUpdate(search, app.setup, "");
-                const auto signal = std::ranges::find(search.entries, "Tentacle1.Angle", &SignalEntry::label);
-                const auto graph = std::ranges::find(tab->graphs, 0u, &GraphState::id);
-                if (signal != search.entries.end() && graph != tab->graphs.end() && !GraphHasSignal(*graph, app.setup, *signal))
-                {
-                    GraphAddSignal(*graph, app.setup, *signal);
-                }
-            }
-            // And off it goes: the script sends on vcan0 from the embedded interpreter (without a
-            // vcan0 its console says so), the measurement receives it. Stop ends both.
-            ScriptWindowRun(app, app.script);
-            if (Enabled(app, Command::kMeasurementStart))
-            {
-                Run(app, Command::kMeasurementStart);
-            }
-            ImGui::CloseCurrentPopup();
         }
         ImGui::SetItemTooltip("%s\nLoads it and tentacle.dbc, runs it, starts the measurement and graphs Tentacle1.Angle (needs vcan0: New vcan above)", example.c_str());
+        if (!app.menu.example_problem.empty())
+        {
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", app.menu.example_problem.c_str());
+        }
         ImGui::Spacing();
         ImGui::Separator();
         if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape))

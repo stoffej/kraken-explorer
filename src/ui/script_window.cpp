@@ -110,6 +110,18 @@ void DrawConsoleBox(const char* id, std::string& text, float width, float height
     ImGui::GetCurrentContext()->NextWindowData.ClearFlags(); // a clipped box never took the scroll
 }
 
+bool ScriptWindowCodeSaved(const ScriptWindowState& script_window)
+{
+    if (script_window.code.empty())
+    {
+        return true;
+    }
+    std::ifstream file(script_window.file_path, std::ios::binary);
+    std::ostringstream text;
+    text << file.rdbuf();
+    return !script_window.file_path.empty() && file && text.str() == script_window.code;
+}
+
 bool ScriptWindowLoadFile(ScriptWindowState& script_window, const std::string& path)
 {
     std::ifstream file(path, std::ios::binary);

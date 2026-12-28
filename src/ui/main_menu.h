@@ -74,6 +74,7 @@ struct MainMenu
         return defaults;
     }();
     bool capturing_shortcut = false; // the settings dialog is recording a key: global shortcuts pause
+    std::string example_problem;     // Get Started: why the example did not run, "" = nothing to say
 };
 
 // The effective shortcut of cmd (user override or the command table's), 0 = none.
