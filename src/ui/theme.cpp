@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef _WIN32
@@ -348,24 +349,61 @@ void theme_apply(bool dark)
 #endif
 }
 
-bool theme_app_icon(std::vector<unsigned char>& rgba, int size)
+namespace
+{
+
+// The app icon, or the same picture waving hello: the right tentacle (the shapes with id="wave"
+// in kraken.svg) tilted out about its base, two motion strokes at its tip in the suckers' coral.
+// That reaches past the 64 px drawing, so the waving one is drawn 73 units wide.
+bool rasterize_logo(std::vector<unsigned char>& rgba, int size, bool waving)
 {
     std::string text = kraken_svg; // nsvgParse writes into its input
-    NSVGimage* img = nsvgParse(text.data(), "px", 96.0f);
-    if (!img || img->width <= 0.0f)
+    if (waving)
     {
-        nsvgDelete(img);
+        constexpr std::string_view wave_attribute = "id=\"wave\"";
+        for (std::size_t found = text.find(wave_attribute); found != std::string::npos; found = text.find(wave_attribute, found + wave_attribute.size()))
+        {
+            text.insert(found + wave_attribute.size(), " transform=\"rotate(12 48 52)\"");
+        }
+        text.insert(text.rfind("</svg>"), "<path fill=\"none\" stroke=\"#FF7A59\" stroke-width=\"1.4\" stroke-linecap=\"round\" "
+                                          "d=\"M63.7 2.8 A9.5 9.5 0 0 1 68.4 9.6 M65.2 0.9 A12.5 12.5 0 0 1 71.4 9.1\"/>");
+    }
+    NSVGimage* image = nsvgParse(text.data(), "px", 96.0f);
+    if (!image || image->width <= 0.0f)
+    {
+        nsvgDelete(image);
         return false;
     }
-    NSVGrasterizer* rast = nsvgCreateRasterizer();
+    NSVGrasterizer* rasterizer = nsvgCreateRasterizer();
     rgba.assign(static_cast<size_t>(size) * size * 4, 0);
-    nsvgRasterize(rast, img, 0, 0, static_cast<float>(size) / img->width, rgba.data(), size, size, size * 4);
-    nsvgDeleteRasterizer(rast);
-    nsvgDelete(img);
+    nsvgRasterize(rasterizer, image, 0, 0, static_cast<float>(size) / (waving ? 73.0f : image->width), rgba.data(), size, size, size * 4);
+    nsvgDeleteRasterizer(rasterizer);
+    nsvgDelete(image);
     return true;
 }
 
-static GLuint g_logo = 0;
+GLuint upload_logo_texture(const std::vector<unsigned char>& rgba, int size)
+{
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texture;
+}
+
+GLuint g_logo = 0;
+GLuint g_logo_wave = 0;
+
+} // namespace
+
+bool theme_app_icon(std::vector<unsigned char>& rgba, int size)
+{
+    return rasterize_logo(rgba, size, false);
+}
 
 void theme_logo_init(GLFWwindow* window, int size)
 {
@@ -375,28 +413,39 @@ void theme_logo_init(GLFWwindow* window, int size)
         return;
     }
 #ifndef __APPLE__ // macOS windows have no icon: the Dock shows the .app's icns
-    const GLFWimage img{size, size, rgba.data()};
-    glfwSetWindowIcon(window, 1, &img);
+    const GLFWimage image{size, size, rgba.data()};
+    glfwSetWindowIcon(window, 1, &image);
 #else
     (void)window;
 #endif
-    glGenTextures(1, &g_logo);
-    glBindTexture(GL_TEXTURE_2D, g_logo);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    glBindTexture(GL_TEXTURE_2D, 0);
+    g_logo = upload_logo_texture(rgba, size);
+    rasterize_logo(rgba, size, true);
+    g_logo_wave = upload_logo_texture(rgba, size);
 }
 
-void theme_logo(float size)
+namespace
 {
-    if (g_logo == 0) // headless tests: keep the layout, draw nothing
+
+void draw_logo(GLuint texture, float size)
+{
+    if (texture == 0) // headless tests: keep the layout, draw nothing
     {
         ImGui::Dummy(ImVec2(size, size));
         return;
     }
-    ImGui::Image(static_cast<ImTextureID>(g_logo), ImVec2(size, size));
+    ImGui::Image(static_cast<ImTextureID>(texture), ImVec2(size, size));
+}
+
+} // namespace
+
+void theme_logo(float size)
+{
+    draw_logo(g_logo, size);
+}
+
+void theme_logo_waving(float size)
+{
+    draw_logo(g_logo_wave, size);
 }
 
 bool theme_os_prefers_dark()

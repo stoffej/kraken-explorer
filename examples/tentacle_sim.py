@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Simulate a kraken on a vcan interface, matching examples/tentacle.dbc.
 
-Stdlib only (AF_CAN socket), runs outside Kraken Explorer so the app is the receiver.
+Stdlib only (AF_CAN socket, not the kraken module), so the app is the receiver: run it from a
+terminal or with the example link in Help > Get Started.
 Usage: ./tentacle_sim.py [iface]      (default vcan0; run scripts/setup_vcan.sh first, load
 tentacle.dbc in Measurement > Setup to see the decoded signals)
        ./tentacle_sim.py --file big.log --size 8G [--format candump|asc]

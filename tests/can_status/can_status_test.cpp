@@ -292,3 +292,13 @@ TEST_CASE("Delete on a vcan link asks first; Cancel deletes nothing (T87c)")
     CHECK_FALSE(ImGui::IsPopupOpen(popup_id, ImGuiPopupFlags_None));
     CHECK_FALSE(app.can_status.link_busy);
 }
+
+TEST_CASE("no polkit agent: the error ends in the command that installs the polkit rule")
+{
+    const std::string text = ip_error_text(IpResult::no_agent, "vcan0");
+    const std::size_t command_at = text.find(": sudo "); // what draw_new_vcan_button splits on
+    REQUIRE(command_at != std::string::npos);
+    CHECK(text.find("/usr/share/polkit-1/rules.d/10-kraken-explorer-socketcan.rules", command_at) != std::string::npos);
+    CHECK(text.find("usermod -aG netdev", command_at) != std::string::npos);
+    CHECK(ip_error_text(IpResult::ok, "vcan0").empty());
+}

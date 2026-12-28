@@ -13,8 +13,10 @@
 #include <imgui_internal.h> // BeginViewportSideBar, GetKeyChordName
 
 #include "app.h"
+#include "ui/graph.h"
 #include "ui/help_overlay.h"
 #include "ui/icons.h"
+#include "ui/signal_search.h"
 #include "ui/theme.h"
 
 namespace
@@ -523,6 +525,10 @@ void draw_get_started(App& app)
     bool open = true;
     if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_AlwaysAutoResize))
     {
+        theme_logo_waving(7.0f * ImGui::GetFontSize()); // the About kraken, waving hello
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.5f * ImGui::GetFontSize());
+        ImGui::TextUnformatted("Hi! Three steps to your first frames:");
         // Three steps, one way each; everything else is in the manual and the "?" overlay.
         const auto step = [](int n, const char* text)
         {
@@ -589,14 +595,29 @@ void draw_get_started(App& app)
                 }
             }
             trace_window_add_databases(app, network, {examples_dir() + "/tentacle.dbc"});
-            // Shown in the Python Script window to read; it runs from a terminal (its header says how).
-            if (const WorkspaceTab* tab = workspace_current(app.workspace))
+            if (WorkspaceTab* tab = workspace_current(app.workspace))
             {
                 ImGui::SetWindowFocus(workspace_window_name(*tab, "Python Script").c_str());
+                // One signal straight onto the docked Graph, so something moves at once.
+                SignalSearch search;
+                signal_search_update(search, app.setup, "");
+                const auto signal = std::ranges::find(search.entries, "Tentacle1.Angle", &SignalEntry::label);
+                const auto graph = std::ranges::find(tab->graphs, 0u, &GraphState::id);
+                if (signal != search.entries.end() && graph != tab->graphs.end() && !graph_has_signal(*graph, app.setup, *signal))
+                {
+                    graph_add_signal(*graph, app.setup, *signal);
+                }
+            }
+            // And off it goes: the script sends on vcan0 from the embedded interpreter (without a
+            // vcan0 its console says so), the measurement receives it. Stop ends both.
+            script_window_run(app, app.script);
+            if (enabled(app, Command::MeasurementStart))
+            {
+                run(app, Command::MeasurementStart);
             }
             ImGui::CloseCurrentPopup();
         }
-        ImGui::SetItemTooltip("%s\nOpens in the Python Script window and loads tentacle.dbc", example.c_str());
+        ImGui::SetItemTooltip("%s\nLoads it and tentacle.dbc, runs it, starts the measurement and graphs Tentacle1.Angle (needs vcan0: New vcan above)", example.c_str());
         ImGui::Spacing();
         ImGui::Separator();
         if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape))

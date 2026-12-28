@@ -232,7 +232,11 @@ std::string ip_error_text(IpResult r, const std::string& name)
     case IpResult::denied:
         return "Authorization cancelled";
     case IpResult::no_agent:
-        return "No polkit agent: start one (polkit-gnome) or install packaging/10-kraken-explorer-socketcan.rules";
+        // Nobody to ask for the password. With the rule in place members of netdev need none:
+        // one command, once (scripts/get.sh installs the same file; the new group counts after the next login).
+        return "No polkit agent to ask for the password. Install the polkit rule once, in a terminal: "
+               "sudo sh -c 'curl -fsSL https://raw.githubusercontent.com/stoffej/kraken-explorer/main/packaging/10-kraken-explorer-socketcan.rules"
+               " -o /usr/share/polkit-1/rules.d/10-kraken-explorer-socketcan.rules && usermod -aG netdev $SUDO_USER'";
     case IpResult::failed:
         break;
     }
@@ -620,7 +624,24 @@ void draw_new_vcan_button(App& app)
     {
         ImGui::SameLine();
         const ImVec4 red = ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::error));
-        draw_status_text(app.can_status.link_error, &red);
+        const std::string& error = app.can_status.link_error;
+        const std::size_t command_at = error.find(": sudo ");
+        if (command_at == std::string::npos)
+        {
+            draw_status_text(error, &red);
+        }
+        else // a command to run instead (ip_error_text): on its own line, selectable, with a Copy button
+        {
+            ImGui::TextColored(red, "%s", error.substr(0, command_at + 1).c_str());
+            std::string command = error.substr(command_at + 2);
+            if (ImGui::Button("Copy"))
+            {
+                ImGui::SetClipboardText(command.c_str());
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-FLT_MIN); // the command is long: the rest of the row, it scrolls
+            ImGui::InputText("##link_command", command.data(), command.size() + 1, ImGuiInputTextFlags_ReadOnly);
+        }
     }
 }
 

@@ -70,6 +70,9 @@ bool theme_app_icon(std::vector<unsigned char>& rgba, int size = 64);
 // it as an ImGui item, or an empty item of the same size before init (headless tests).
 void theme_logo_init(GLFWwindow* window, int size);
 void theme_logo(float size);
+// The same picture waving hello: its right tentacle tilted out, two motion strokes at the tip (a still,
+// drawn a little smaller in the same square to make room for them).
+void theme_logo_waving(float size);
 
 // Desktop color-scheme preference from xdg-desktop-portal. False (light) when it cannot
 // be determined; Settings can override (T24).

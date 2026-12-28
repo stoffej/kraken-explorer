@@ -80,6 +80,7 @@ void toggle_link(App& app, const Iface& iface);
 void draw_new_vcan_button(App& app);
 
 // Status text for a failed `ip` call ("" for ok); the link buttons and REST /vcan show it.
+// With no polkit agent the text ends in ": sudo ...", the command that installs the polkit rule.
 [[nodiscard]] std::string ip_error_text(IpResult r, const std::string& name);
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
 [[nodiscard]] SetupInterface* setup_of(Setup& setup, const Iface& iface);
