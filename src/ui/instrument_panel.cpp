@@ -125,13 +125,15 @@ void push_trend(Instrument& inst, double v)
     inst.trend_head = (inst.trend_head + 1) % len;
 }
 
-// Round gauge: brass bezel, 270 degree scale min..max with a red zone, needle, value below the centre.
+// Round gauge: thin dark rim, 270 degree scale min..max with a red zone, needle, value below the centre.
 void draw_gauge(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
 {
     const float fs = ImGui::GetFontSize();
-    const std::string v = value_text(inst);
-    const std::string lo = std::format("{:g}", inst.min);
-    const std::string hi = std::format("{:g}", inst.max);
+    // Without numbers: empty texts, so the dial takes the room of the labels.
+    // ponytail: a dial too small for a value inside still keeps the value's line under it free.
+    const std::string v = inst.numbers ? value_text(inst) : "";
+    const std::string lo = inst.numbers ? std::format("{:g}", inst.min) : "";
+    const std::string hi = inst.numbers ? std::format("{:g}", inst.max) : "";
     const GaugeLayout g = instrument_gauge_layout(size.x, size.y, fs, ImGui::CalcTextSize(v.c_str()).x,
                                                   ImGui::CalcTextSize(lo.c_str()).x, ImGui::CalcTextSize(hi.c_str()).x);
     const float r = g.r;
@@ -141,10 +143,10 @@ void draw_gauge(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
     dial_face(dl, c, r);
     if (inst.red_from < inst.max)
     {
-        dl->PathArcTo(c, r * 0.88f, dial_start + dial_span * fraction(inst, inst.red_from), dial_start + dial_span, 24);
+        dl->PathArcTo(c, r * 0.86f, dial_start + dial_span * fraction(inst, inst.red_from), dial_start + dial_span, 24);
         dl->PathStroke(red_zone, 0, r * 0.08f);
     }
-    dial_ticks(dl, c, r, 0.93f);
+    dial_ticks(dl, c, r, 0.90f);
     if (g.scale_labels) // outside the dial: the theme's text colour
     {
         dl->AddText({p0.x + g.lo.x0, p0.y + g.lo.y0}, text, lo.c_str());
@@ -154,11 +156,13 @@ void draw_gauge(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
     {
         const float a = dial_start + dial_span * fraction(inst, inst.value);
         const bool red = inst.red_from < inst.max && inst.value >= inst.red_from;
-        dl->PathArcTo(c, r * 0.64f, dial_start, a, 32); // water line up to the needle
-        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.45f), 0, std::max(2.0f, r * 0.04f));
-        dial_needle(dl, c, r * 0.82f, a, red ? red_zone : accent);
+        dl->PathArcTo(c, r * 0.62f, dial_start, a, 32); // water line up to the needle, with a glow
+        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.12f), 0, std::max(5.0f, r * 0.11f));
+        dl->PathArcTo(c, r * 0.62f, dial_start, a, 32);
+        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.55f), 0, std::max(2.0f, r * 0.04f));
+        dial_needle(dl, c, r * 0.80f, a, red ? red_zone : accent);
     }
-    dl->AddCircleFilled(c, r * 0.08f, dial_brass);
+    dial_hub(dl, c, r);
     dl->AddText(ImGui::GetFont(), fs * g.value_scale, {p0.x + g.value.x0, p0.y + g.value.y0}, IM_COL32_WHITE, v.c_str());
 }
 
@@ -478,6 +482,7 @@ bool draw_properties(App& app, InstrumentPanel& p, Instrument& inst)
         {
             ImGui::SetNextItemWidth(w);
             ImGui::InputDouble("Red zone from", &inst.red_from);
+            ImGui::Checkbox("Show numbers", &inst.numbers);
         }
         if (inst.kind == InstrumentKind::Bar || inst.kind == InstrumentKind::Slider)
         {
@@ -1164,6 +1169,7 @@ void instrument_panel_save_xml(const InstrumentPanel& p, const std::deque<Iface>
         n.append_attribute("samples") = inst.trend_len;
         n.append_attribute("decimals") = inst.decimals;
         n.append_attribute("names") = inst.names;
+        n.append_attribute("numbers") = inst.numbers;
     }
 }
 
@@ -1208,6 +1214,7 @@ void instrument_panel_load_xml(InstrumentPanel& p, const std::deque<Iface>& ifac
             .trend_len = std::clamp(n.attribute("samples").as_int(100), 2, 10000),
             .decimals = std::clamp(n.attribute("decimals").as_int(-1), -1, 9),
             .names = n.attribute("names").as_bool(true),
+            .numbers = n.attribute("numbers").as_bool(true),
         });
     }
 }

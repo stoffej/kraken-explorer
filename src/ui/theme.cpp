@@ -248,6 +248,9 @@ static void apply_plot_colormap(bool dark)
     // Plot area a shade deeper than the window, grid in the palette's grid colour; the rest
     // (axis text, legend, frame) stays ImPlot's auto colours derived from the ImGui style.
     const Palette& p = dark ? abyss : shallows;
+    // Auto-fit leaves 5 % of the Y range free above and below, so a curve at the edge reads as
+    // its real peak and not as clipped.
+    ImPlot::GetStyle().FitPadding = ImVec2(0.0f, 0.05f);
     ImPlot::GetStyle().Colors[ImPlotCol_PlotBg] = rgb(p.deep);
     ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid] = rgb(p.border, 0.8f);
 }

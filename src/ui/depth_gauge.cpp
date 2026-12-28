@@ -91,14 +91,57 @@ void draw_tentacle(ImDrawList* dl, ImVec2 a, ImVec2 b, bool sweeping)
     dl->PopClipRect();
 }
 
+ImU32 mix(ImU32 a, ImU32 b, float t)
+{
+    const ImVec4 x = ImGui::ColorConvertU32ToFloat4(a);
+    const ImVec4 y = ImGui::ColorConvertU32ToFloat4(b);
+    return ImGui::ColorConvertFloat4ToU32({x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t, x.w + (y.w - x.w) * t});
+}
+
+// A ring shaded by a light from the top left: `light` where it faces the light, `dark` opposite.
+void lit_ring(ImDrawList* dl, ImVec2 c, float r, float width, ImU32 light, ImU32 dark)
+{
+    constexpr int n = 48;
+    constexpr float step = 2.0f * std::numbers::pi_v<float> / n;
+    for (int i = 0; i < n; ++i)
+    {
+        const float a = step * static_cast<float>(i);
+        const float mid = a + step * 0.5f;
+        const float t = 0.5f - 0.5f * (std::cos(mid) + std::sin(mid)) * 0.7071068f; // screen y points down
+        dl->PathArcTo(c, r, a, a + step * 1.15f, 3); // a little overlap: no seams between the segments
+        dl->PathStroke(mix(dark, light, t), ImDrawFlags_None, width);
+    }
+}
+
 } // namespace
 
 void dial_face(ImDrawList* dl, ImVec2 c, float r)
 {
-    // Deep water: darker toward the rim.
-    dl->AddCircleFilled(c, r, IM_COL32(0x03, 0x0c, 0x10, 255), 48);
-    dl->AddCircleFilled(c, r * 0.8f, IM_COL32(0x05, 0x15, 0x1a, 255), 48);
-    dl->AddCircleFilled(c, r * 0.55f, IM_COL32(0x08, 0x20, 0x27, 255), 48);
+    // Shadow the instrument casts on the panel.
+    for (int i = 1; i <= 5; ++i)
+    {
+        dl->AddCircleFilled({c.x, c.y + r * 0.035f}, r * (1.0f + 0.012f * static_cast<float>(i)), IM_COL32(0, 0, 0, 22), 64);
+    }
+    // The face: dark at the rim, lighter toward the centre.
+    constexpr int steps = 12;
+    for (int i = 0; i < steps; ++i)
+    {
+        const float t = static_cast<float>(i) / steps;
+        dl->AddCircleFilled(c, r * 0.95f * (1.0f - t), mix(IM_COL32(0x07, 0x0c, 0x0f, 255), IM_COL32(0x14, 0x20, 0x26, 255), t), 64);
+    }
+    // The rim's shadow on the face, the thin dark rim itself and a fine accent ring inside it.
+    lit_ring(dl, c, r * 0.89f, r * 0.08f, IM_COL32(0, 0, 0, 80), IM_COL32(0, 0, 0, 0));
+    lit_ring(dl, c, r * 0.98f, r * 0.04f, IM_COL32(0x5c, 0x68, 0x6c, 255), IM_COL32(0x08, 0x0c, 0x0e, 255));
+    dl->AddCircle(c, r * 0.955f, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.55f), 64, std::max(1.0f, r * 0.012f));
+    dl->AddCircle(c, r, IM_COL32(0, 0, 0, 170), 64, 1.0f);
+}
+
+void dial_hub(ImDrawList* dl, ImVec2 c, float r)
+{
+    const float h = r * 0.085f;
+    dl->AddCircleFilled({c.x + r * 0.015f, c.y + r * 0.025f}, h * 1.15f, IM_COL32(0, 0, 0, 90), 24);
+    dl->AddCircleFilled(c, h, IM_COL32(0x12, 0x1b, 0x20, 255), 24);
+    dl->AddCircle(c, h, ImGui::GetColorU32(ImGuiCol_CheckMark), 24, std::max(1.0f, r * 0.015f));
 }
 
 void dial_ticks(ImDrawList* dl, ImVec2 c, float r, float outer)
@@ -115,11 +158,12 @@ void dial_ticks(ImDrawList* dl, ImVec2 c, float r, float outer)
 
 void dial_needle(ImDrawList* dl, ImVec2 c, float r, float angle, ImU32 col)
 {
-    const ImVec2 dir{std::cos(angle), std::sin(angle)};
-    const float hw = std::max(1.5f, r * 0.035f);
-    dl->AddTriangleFilled({c.x - dir.y * hw, c.y + dir.x * hw}, {c.x + dir.y * hw, c.y - dir.x * hw},
-                          {c.x + dir.x * r, c.y + dir.y * r}, col);
-    dl->AddLine(c, {c.x - dir.x * r * 0.18f, c.y - dir.y * r * 0.18f}, col, hw * 2.0f); // counterweight
+    const ImVec2 end{c.x + std::cos(angle) * r, c.y + std::sin(angle) * r};
+    const float t = std::max(2.0f, r * 0.035f);
+    dl->AddLine({c.x + r * 0.02f, c.y + r * 0.035f}, {end.x + r * 0.02f, end.y + r * 0.035f}, IM_COL32(0, 0, 0, 80), t); // shadow
+    dl->AddLine(c, end, (col & ~IM_COL32_A_MASK) | (40u << IM_COL32_A_SHIFT), t * 3.0f);                              // glow
+    dl->AddLine(c, end, col, t);
+    dl->AddCircleFilled(end, t * 0.5f, col, 12);
 }
 
 float depth_gauge_min_height()

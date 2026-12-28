@@ -49,6 +49,7 @@ enum class Command
     Macros,     // Measurement > Macros..., ui/macros
     FindSignal, // Ctrl+P palette, handled by ui/graph
     Convert,    // File > Convert..., ui/convert
+    GetStarted, // Help > Get Started and the control bar button
     About,
     Count
 };

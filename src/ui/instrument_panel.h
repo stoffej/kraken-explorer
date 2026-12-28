@@ -66,6 +66,7 @@ struct Instrument
     int trend_len = 100;         // trend: samples kept
     int decimals = -1;           // digits after the point; -1: from the DBC factor (can_signal_format)
     bool names = true;           // a value with a DBC value-table entry shows its text
+    bool numbers = true;         // gauge: the value and the scale's min / max as text
     // Runtime, not saved.
     bool has_value = false;
     double value = 0.0;          // last physical value

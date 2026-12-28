@@ -404,6 +404,12 @@ void app_measurement_start(App& app)
     {
         return;
     }
+    if (app.setup.networks.empty())
+    {
+        // No network yet (nothing was up at startup, or a vcan was just created): one per interface
+        // that is up, as at startup, so Start works without a visit to the setup dialog.
+        ifaces_default_setup(app.ifaces, app.setup);
+    }
     int enabled = 0;
     for (const auto& net : app.setup.networks)
     {

@@ -34,6 +34,9 @@ void draw_script_window(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
 // unless the user is selecting in it; follow / active are the caller's state across frames.
 void draw_console_box(const char* id, std::string& text, float width, float height, bool changed, bool& follow, bool& active);
 
+// Directory of the bundled example scripts, "" when none is found.
+[[nodiscard]] std::string examples_dir();
+
 // Loads a script file into the editor. Logs and returns false when it cannot be read.
 bool script_window_load_file(ScriptWindowState& s, const std::string& path);
 

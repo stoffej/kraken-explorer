@@ -666,6 +666,7 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         const char* name;
         float width; // em
         int sort;    // CanStatusSort, -1 = not sortable
+        bool hide = false; // hidden until enabled in the header's right-click menu
     };
     constexpr Column columns[] = {
         {"Driver", 6.0f, -1},
@@ -675,24 +676,25 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         {"State", 6.0f, static_cast<int>(CanStatusSort::State)},
         {"Rx Frames", 6.0f, static_cast<int>(CanStatusSort::RxFrames)},
         {"Rx Errors", 6.0f, static_cast<int>(CanStatusSort::RxErrors)},
-        {"Rx Overrun", 6.0f, -1},
+        {"Rx Overrun", 6.0f, -1, true},
         {"Error Frames", 7.0f, -1},
         {"Tx Frames", 6.0f, static_cast<int>(CanStatusSort::TxFrames)},
         {"Tx Errors", 6.0f, static_cast<int>(CanStatusSort::TxErrors)},
-        {"Tx Dropped", 6.0f, -1},
+        {"Tx Dropped", 6.0f, -1, true},
         {"Load (%)", 6.0f, -1},
-        {"Bits", 6.0f, -1},
+        {"Bits", 6.0f, -1, true},
     };
     // Stretch columns (weights = the em widths), no horizontal scrolling: the table always fits the window.
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg
-                                      | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable;
+                                      | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable
+                                      | ImGuiTableFlags_Hideable;
     {
-        // The width every column needs, for the startup size-to-fit of the left dock column.
+        // The width the default columns need, for the startup size-to-fit of the left dock column.
         const ImGuiStyle& st = ImGui::GetStyle();
         float w = st.WindowPadding.x * 2.0f + st.ScrollbarSize;
         for (const Column& c : columns)
         {
-            w += c.width * ImGui::GetFontSize() + st.CellPadding.x * 2.0f;
+            w += c.hide ? 0.0f : c.width * ImGui::GetFontSize() + st.CellPadding.x * 2.0f;
         }
         s.fit_width = w;
     }
@@ -701,7 +703,11 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         ImGui::TableSetupScrollFreeze(0, 1);
         for (const Column& c : columns)
         {
-            ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthStretch | (c.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0),
+            // The first column carries the row's Selectable, so it cannot be hidden.
+            ImGui::TableSetupColumn(c.name,
+                                    ImGuiTableColumnFlags_WidthStretch | (c.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0)
+                                        | (c.hide ? ImGuiTableColumnFlags_DefaultHide : 0)
+                                        | (&c == columns ? ImGuiTableColumnFlags_NoHide : 0),
                                     c.width, static_cast<ImGuiID>(c.sort));
         }
         if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsDirty)

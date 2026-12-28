@@ -1070,6 +1070,30 @@ void draw_grid(GraphState& g, Cell cell)
     ImGui::EndTable();
 }
 
+// Scale ends for a dial or a value box: DBC min/max, or the seen range when the DBC has none.
+std::pair<double, double> value_range(const GraphSignal& s)
+{
+    if (s.max > s.min)
+    {
+        return {s.min, s.max};
+    }
+    return {s.seen_min, s.seen_max > s.seen_min ? s.seen_max : s.seen_min + 1.0};
+}
+
+// Width at font size `size` of the widest text the signal's value takes (its range ends and
+// `now`). The number is right-aligned in a box this wide, so the decimal point stays put while
+// the digits in front of it come and go.
+float value_box_width(const GraphSignal& s, float size, const std::string& now)
+{
+    const auto [lo, hi] = value_range(s);
+    float w = 0.0f;
+    for (const std::string& text : {graph_format_value(s, lo), graph_format_value(s, hi), now})
+    {
+        w = std::max(w, ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x);
+    }
+    return w;
+}
+
 void draw_text_card(const GraphSignal& s)
 {
     const float font = ImGui::GetFontSize();
@@ -1080,6 +1104,7 @@ void draw_text_card(const GraphSignal& s)
         ImGui::TextUnformatted(s.name.c_str());
         ImGui::PushFont(nullptr, font * 2.0f);
         const std::string value = graph_format_value(s, s.v.empty() ? std::numeric_limits<double>::quiet_NaN() : s.v.back());
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + value_box_width(s, font * 2.0f, value) - ImGui::CalcTextSize(value.c_str()).x);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(s.color), "%s", value.c_str());
         ImGui::PopFont();
         ImGui::SameLine();
@@ -1099,13 +1124,7 @@ void draw_gauge(const GraphSignal& s)
     const float r = std::clamp(w * 0.42f, font * 3.0f, font * 14.0f);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 c(p.x + w * 0.5f, p.y + r + 4.0f);
-    double lo = s.min;
-    double hi = s.max;
-    if (hi <= lo)
-    {
-        lo = s.seen_min;
-        hi = s.seen_max > s.seen_min ? s.seen_max : s.seen_min + 1.0;
-    }
+    const auto [lo, hi] = value_range(s);
     const double v = s.v.empty() ? lo : s.v.back();
     const float frac = static_cast<float>(std::clamp((v - lo) / (hi - lo), 0.0, 1.0));
     const float a = dial_start + frac * dial_span;
@@ -1118,21 +1137,36 @@ void draw_gauge(const GraphSignal& s)
         dl->AddText(face, size, ImVec2(x_anchor - tw * align, y), col, text.c_str());
     };
     dial_face(dl, c, r);
-    dial_ticks(dl, c, r, 0.80f);
+    dial_ticks(dl, c, r, 0.78f);
     if (!s.v.empty())
     {
-        dl->PathArcTo(c, r * 0.88f, dial_start, a, 48);
+        dl->PathArcTo(c, r * 0.86f, dial_start, a, 48);
         dl->PathStroke(s.color, ImDrawFlags_None, r * 0.08f);
-        dial_needle(dl, c, r * 0.78f, a, IM_COL32(0xe6, 0xf4, 0xf1, 255));
+        dial_needle(dl, c, r * 0.76f, a, IM_COL32(0xe6, 0xf4, 0xf1, 255));
     }
-    dl->AddCircleFilled(c, r * 0.08f, dial_brass);
+    dial_hub(dl, c, r);
 
-    // Value inside the dial below the centre, as wide as the dial allows.
-    const std::string value = std::format("{} {}", graph_format_value(s, s.v.empty() ? std::nan("") : v), s.unit);
-    const float value_w = std::max(face->CalcTextSizeA(font, FLT_MAX, 0.0f, value.c_str()).x, 1.0f);
-    // In the wedge under the scale's ends, where the needle never points.
-    const float value_size = std::max(font * 0.8f, std::min(r * 0.3f, font * r * 0.9f / value_w)); // readable on a small dial
-    text_at(value_size, c.x, 0.5f, c.y + r * 0.45f, IM_COL32_WHITE, value);
+    // Value inside the dial below the centre, as wide as the dial allows: in the wedge under the
+    // scale's ends, where the needle never points. A value too long to be readable in there goes
+    // on a line of its own under the name instead of sticking out of the dial.
+    // The number is right-aligned in a box as wide as the widest value, the unit after it: neither
+    // the text size nor the decimal point moves with the value.
+    const std::string number = graph_format_value(s, s.v.empty() ? std::nan("") : v);
+    const std::string unit = s.unit.empty() ? "" : " " + s.unit;
+    const float box_w = value_box_width(s, font, number);
+    const float value_w = std::max(box_w + face->CalcTextSizeA(font, FLT_MAX, 0.0f, unit.c_str()).x, 1.0f);
+    const auto value_at = [&](float size, float y, ImU32 col)
+    {
+        const float x = c.x - value_w * size / font * 0.5f + box_w * size / font; // the number's right edge
+        text_at(size, x, 1.0f, y, col, number);
+        text_at(size, x, 0.0f, y, col, unit);
+    };
+    const float value_size = std::min(r * 0.3f, font * r * 0.9f / value_w);
+    const bool value_inside = value_size >= font * 0.8f;
+    if (value_inside)
+    {
+        value_at(value_size, c.y + r * 0.45f, IM_COL32_WHITE);
+    }
 
     // Scale ends and name outside the dial, in the theme's text colours.
     const float small = std::clamp(r * 0.16f, font, font * 1.6f);
@@ -1141,7 +1175,14 @@ void draw_gauge(const GraphSignal& s)
     text_at(small, c.x - r, 0.0f, bottom, ImGui::GetColorU32(ImGuiCol_TextDisabled), graph_format_value(s, lo));
     text_at(small, c.x + r, 1.0f, bottom, ImGui::GetColorU32(ImGuiCol_TextDisabled), graph_format_value(s, hi));
     text_at(name_size, c.x, 0.5f, c.y + r + small * 0.4f, ImGui::GetColorU32(ImGuiCol_Text), s.name);
-    ImGui::Dummy(ImVec2(w, c.y + r + small * 0.4f + name_size * 1.4f - p.y));
+    float bottom_y = c.y + r + small * 0.4f + name_size * 1.4f;
+    if (!value_inside)
+    {
+        const float under = std::min(font, font * w / value_w); // never wider than the cell
+        value_at(under, bottom_y, ImGui::GetColorU32(ImGuiCol_Text));
+        bottom_y += under * 1.4f;
+    }
+    ImGui::Dummy(ImVec2(w, bottom_y - p.y));
 }
 
 struct PngSize
@@ -1432,6 +1473,22 @@ void draw_toolbar(App& app, GraphState& g)
             g.follow = true;
         }
         ImGui::SetItemTooltip("Follow the newest data and fit the Y axes");
+        // Live: lit while the window follows the newest data; a zoom or pan turns it off, a click toggles it.
+        same_line_or_wrap(icon_text_button_width("Live"));
+        const bool live = g.follow;
+        if (live)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        if (icon_text_button("Live", Icon::Activity))
+        {
+            g.follow = !g.follow;
+        }
+        if (live)
+        {
+            ImGui::PopStyleColor();
+        }
+        ImGui::SetItemTooltip(live ? "Following the newest data. Click to freeze the view" : "Frozen. Click to follow the newest data again");
     }
     else
     {

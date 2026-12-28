@@ -45,6 +45,20 @@ TEST_CASE("start with no interface selected is refused with an actionable error"
     app_measurement_stop(app);
 }
 
+TEST_CASE("start without any network makes the default one from the interfaces that are up")
+{
+    const UiTest ui;
+    App app;
+    Iface& i = app.ifaces.emplace_back();
+    i.ops = &fake_driver;
+    i.info.name = "fake0";
+    i.info.up = true;
+    app_measurement_start(app);
+    CHECK(app.measuring);
+    CHECK(app.setup.networks.size() == 1);
+    app_measurement_stop(app);
+}
+
 TEST_CASE("start with every enabled interface down is refused and names the interface")
 {
     const UiTest ui;

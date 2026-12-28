@@ -62,6 +62,7 @@ constexpr std::array<CommandInfo, static_cast<std::size_t>(Command::Count)> comm
     {"Macros..."},
     {"Find Signal...", ImGuiMod_Ctrl | ImGuiKey_P},
     {"Convert..."},
+    {"Get Started"},
     {"About"},
 }};
 
@@ -248,6 +249,7 @@ void draw_menu_bar(App& app)
         {
             help_overlay_open();
         }
+        menu_item(app, Command::GetStarted);
         menu_item(app, Command::About);
         ImGui::EndMenu();
     }
@@ -431,6 +433,8 @@ void draw_control_bar(App& app)
         command_button(app, Command::NewDbcEditor, Icon::Database, "DBC Editor");
         same_line_or_wrap(command_button_width("Convert"));
         command_button(app, Command::Convert, Icon::Convert, "Convert");
+        group_gap(command_button_width("Get Started"), group);
+        command_button(app, Command::GetStarted, Icon::Compass, "Get Started");
         draw_record_status(app);
 
         // Sea level: the bar floats on water. Translucent water from the crest down to the
@@ -497,6 +501,102 @@ void draw_about(App& app)
         ImGui::Spacing();
         ImGui::TextWrapped("Others chase the peak and float off into the cloud. The Kraken goes to the bottom of things.");
         ImGui::EndGroup();
+        ImGui::Spacing();
+        ImGui::Separator();
+        if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// Help > Get Started and the control bar button: the first steps, doable from the window itself.
+void draw_get_started(App& app)
+{
+    constexpr const char* title = "Get to know Kraken";
+    if (menu_take(app.menu, Command::GetStarted))
+    {
+        ImGui::OpenPopup(title);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    bool open = true;
+    if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        // Three steps, one way each; everything else is in the manual and the "?" overlay.
+        const auto step = [](int n, const char* text)
+        {
+            ImGui::Spacing();
+            ImGui::Text("%d.  %s", n, text);
+        };
+        step(1, "Connect a CAN interface. These were found:");
+        ImGui::Indent();
+        if (app.ifaces.empty())
+        {
+            ImGui::TextDisabled("None yet. Plug one in, then Measurement > Reload Interfaces.");
+        }
+        else if (ImGui::BeginTable("##ifaces", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX))
+        {
+            ImGui::TableSetupColumn("Driver");
+            ImGui::TableSetupColumn("Interface");
+            ImGui::TableSetupColumn("Bitrate");
+            ImGui::TableHeadersRow();
+            for (const Iface& iface : app.ifaces)
+            {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(iface.ops ? iface.ops->name : "");
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(iface.info.name.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(iface.index < app.can_status.bitrate.size() ? app.can_status.bitrate[iface.index].c_str() : "");
+            }
+            ImGui::EndTable();
+        }
+        draw_new_vcan_button(app); // Linux: a virtual interface to try things on; nothing elsewhere
+        ImGui::Unindent();
+        step(2, "Start listening. Frames show up in the Trace window.");
+        ImGui::Indent();
+        ImGui::BeginDisabled(!enabled(app, Command::MeasurementStart));
+        if (ImGui::Button(kraken_label))
+        {
+            run(app, Command::MeasurementStart); // taken by app_frame right after the menu, later this frame
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::Unindent();
+        step(3, "Drop a .dbc file on the Trace window to see signal names and values.");
+
+        ImGui::Spacing();
+        ImGui::Spacing();
+        ImGui::TextDisabled("No bus at hand? Try the example:");
+        ImGui::SameLine();
+        const std::string example = examples_dir() + "/tentacle_sim.py";
+        if (ImGui::TextLink("tentacle_sim.py") && script_window_load_file(app.script, example))
+        {
+            // Its database too, into the network of vcan0 (the simulator's default interface),
+            // else the first network, else a database-only one.
+            if (app.setup.networks.empty())
+            {
+                ifaces_default_setup(app.ifaces, app.setup);
+            }
+            int network = app.setup.networks.empty() ? -1 : 0;
+            for (std::size_t n = 0; n < app.setup.networks.size(); ++n)
+            {
+                for (const SetupInterface& si : app.setup.networks[n].interfaces)
+                {
+                    network = si.name == "vcan0" ? static_cast<int>(n) : network;
+                }
+            }
+            trace_window_add_databases(app, network, {examples_dir() + "/tentacle.dbc"});
+            // Shown in the Python Script window to read; it runs from a terminal (its header says how).
+            if (const WorkspaceTab* tab = workspace_current(app.workspace))
+            {
+                ImGui::SetWindowFocus(workspace_window_name(*tab, "Python Script").c_str());
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SetItemTooltip("%s\nOpens in the Python Script window and loads tentacle.dbc", example.c_str());
         ImGui::Spacing();
         ImGui::Separator();
         if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -657,4 +757,5 @@ void draw_main_menu(App& app)
     draw_menu_bar(app);
     draw_control_bar(app);
     draw_about(app);
+    draw_get_started(app);
 }

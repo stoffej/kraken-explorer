@@ -18,9 +18,6 @@
 #include "core/python_engine.h"
 #include "ui/workspace_tabs.h"
 
-namespace
-{
-
 // The bundled example scripts: examples/ of a source-tree build (build/src/../..), examples/
 // next to the executable (the Windows zip, and a Windows build tree: the sources are elsewhere),
 // Resources/examples of the macOS .app, /usr/share/kraken-explorer/examples when installed;
@@ -39,6 +36,9 @@ std::string examples_dir()
     }
     return {};
 }
+
+namespace
+{
 
 void reload_if_modified(ScriptWindowState& s)
 {

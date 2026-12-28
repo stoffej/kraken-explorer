@@ -60,7 +60,7 @@ struct CanStatusState
     bool sort_desc = false;
     bool sort_dirty = true; // sort specs, polled counters or links changed: re-sort before drawing
     int selected = -1;      // Iface::index of the selected row, -1 = none
-    float fit_width = 0.0f; // width the table needs to show every column; the default layout sizes the left column by it
+    float fit_width = 0.0f; // width the table needs to show the default columns; the default layout sizes the left column by it
     VimNav vim;
     std::vector<VimYankItem> yank_items; // vim_yank_menu: [0] whole row, then one per column
 };

@@ -6,16 +6,19 @@
 
 
 // Dial parts shared with the instrument panel's gauge and knob: the sea-at-night face (same in
-// both themes), an 11-tick scale over 270 degrees from 7:30 clockwise to 4:30, a brass bezel.
-// The caller layers rings / arcs / needle between the calls.
+// both themes) in a thin dark rim lit from the top left with a fine accent ring, an 11-tick scale
+// over 270 degrees from 7:30 clockwise to 4:30. The caller layers rings / arcs / needle between
+// the calls, in the order dial_face, scale, dial_needle, dial_hub. The rim covers r * 0.94 outwards.
 inline constexpr ImU32 dial_brass = IM_COL32(0xe0, 0xa8, 0x4a, 255);
 inline constexpr float dial_start = 0.75f * std::numbers::pi_v<float>;
 inline constexpr float dial_span = 1.5f * std::numbers::pi_v<float>;
 void dial_face(ImDrawList* dl, ImVec2 c, float r);
 // Ticks end at r * outer; major ones every fifth tick.
 void dial_ticks(ImDrawList* dl, ImVec2 c, float r, float outer);
-// Tapered needle from the centre to radius r at `angle`, with a short counterweight.
+// Slim rounded needle with a glow and a shadow, from the centre to radius r at `angle`.
 void dial_needle(ImDrawList* dl, ImVec2 c, float r, float angle, ImU32 col);
+// Dark cap with an accent ring over the needle's pivot; r = the dial's radius.
+void dial_hub(ImDrawList* dl, ImVec2 c, float r);
 
 // Progress strip of the Replay window: water filling the strip from `fill_from` to `fill_to`
 // (fractions of the width), a kraken tentacle behind it, the percent at the right. mark_a /
