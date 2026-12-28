@@ -15,7 +15,7 @@
 namespace
 {
 
-[[nodiscard]] bool is_bright(ImU32 c)
+[[nodiscard]] bool IsBright(ImU32 c)
 {
     const unsigned r = c & 0xFF;
     const unsigned g = (c >> 8) & 0xFF;
@@ -23,7 +23,7 @@ namespace
     return (r * 299 + g * 587 + b * 114) / 1000 > 128;
 }
 
-[[nodiscard]] int byte_rows(const CanDbMessage* msg)
+[[nodiscard]] int ByteRows(const CanDbMessage* msg)
 {
     return msg != nullptr ? std::clamp<int>(msg->dlc, 8, 64) : 8;
 }
@@ -32,7 +32,7 @@ namespace
 // Overlapping (multiplexed) signals: the first one in the message wins.
 using BitOwners = std::array<int16_t, 64 * 8>;
 
-void bit_matrix_owners(const CanDbMessage& msg, BitOwners& out)
+void BitMatrixOwners(const CanDbMessage& msg, BitOwners& out)
 {
     out.fill(-1);
     const auto claim = [&](int bit, int16_t owner)
@@ -69,14 +69,14 @@ void bit_matrix_owners(const CanDbMessage& msg, BitOwners& out)
 
 } // namespace
 
-void draw_bit_matrix(const CanDbMessage* msg, float cell_size)
+void DrawBitMatrix(const CanDbMessage* msg, float cell_size)
 {
     const float px = ImGui::GetFontSize() / 15.0f;
     const float cell_h = cell_size * px;
     const float cell_w = cell_h * 1.8f;
     const float label = 40.0f * px;
     const float margin = 10.0f * px;
-    const int rows = byte_rows(msg);
+    const int rows = ByteRows(msg);
 
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::Dummy(ImVec2(margin * 2 + label + 8 * cell_w, margin * 2 + label + rows * cell_h));
@@ -115,14 +115,14 @@ void draw_bit_matrix(const CanDbMessage* msg, float cell_size)
     }
 
     BitOwners owners;
-    bit_matrix_owners(*msg, owners);
+    BitMatrixOwners(*msg, owners);
     ImFont* font = ImGui::GetFont();
     const float font_size = std::max(ImGui::GetFontSize(), cell_h * 0.3f); // the UI's text size, larger when zoomed in
     int index = 0;
     for (const CanDbSignal& sig : msg->signals)
     {
-        const ImU32 bg = theme_signal_color(static_cast<unsigned>(index));
-        const bool bright = is_bright(bg);
+        const ImU32 bg = ThemeSignalColor(static_cast<unsigned>(index));
+        const bool bright = IsBright(bg);
         for (int row = 0; row < rows; ++row)
         {
             // Visual span of the signal in this byte: leftmost (bit 7 side) to rightmost bit.

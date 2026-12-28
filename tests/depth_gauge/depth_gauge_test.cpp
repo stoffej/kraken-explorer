@@ -14,9 +14,9 @@ TEST_CASE("draws inside a frame")
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     ImGui::NewFrame();
     ImGui::Begin("gauge");
-    draw_depth_gauge(0.0f, 0.383f, {-1.0f, 0.0f}, false);
-    CHECK(ImGui::GetItemRectSize().y == doctest::Approx(depth_gauge_min_height()));
-    CHECK(depth_gauge_min_height() >= ImGui::GetFontSize() * 1.5f); // room for the percent text
+    DrawDepthGauge(0.0f, 0.383f, {-1.0f, 0.0f}, false);
+    CHECK(ImGui::GetItemRectSize().y == doctest::Approx(DepthGaugeMinHeight()));
+    CHECK(DepthGaugeMinHeight() >= ImGui::GetFontSize() * 1.5f); // room for the percent text
     ImGui::End();
     ImGui::EndFrame();
     ImGui::DestroyContext();

@@ -9,7 +9,7 @@
 #include "db/dbf/dbf.h"
 
 // BUSMASTER's Tests/AutoIt/Module_AutomationV2/TestData/StdExtDB.dbf, verbatim.
-constexpr const char* std_ext_db = R"(//******************************BUSMASTER Messages and signals Database ******************************//
+constexpr const char* kStdExtDb = R"(//******************************BUSMASTER Messages and signals Database ******************************//
 
 [DATABASE_VERSION] 1.3
 
@@ -40,15 +40,15 @@ TEST_CASE("BUSMASTER's own sample: ids, frame formats, byte orders")
 {
     CanDb db;
     std::string error;
-    REQUIRE(dbf_parse(std_ext_db, db, &error));
+    REQUIRE(DbfParse(kStdExtDb, db, &error));
     REQUIRE(db.messages.size() == 4);
-    const CanDbMessage* big = can_db_find_message(db, 258);
+    const CanDbMessage* big = CanDbFindMessage(db, 258);
     REQUIRE(big != nullptr);
     CHECK(big->signals[0].big_endian);
     CHECK(big->signals[0].start_bit == 0); // 64-bit Motorola: LSB in byte 8 -> MSB is the first bit
     CHECK(big->signals[0].offset == doctest::Approx(3.1));
-    CHECK(can_db_find_message(db, 259 | 0x80000000u) != nullptr); // X = extended
-    const CanDbSignal& b = can_db_find_message(db, 259 | 0x80000000u)->signals[0];
+    CHECK(CanDbFindMessage(db, 259 | 0x80000000u) != nullptr); // X = extended
+    const CanDbSignal& b = CanDbFindMessage(db, 259 | 0x80000000u)->signals[0];
     CHECK(b.is_unsigned);
     CHECK(b.length == 1);
     CHECK(b.max == 1.0);
@@ -57,7 +57,7 @@ TEST_CASE("BUSMASTER's own sample: ids, frame formats, byte orders")
 TEST_CASE("app-style value descriptions and older versions")
 {
     CanDb db;
-    REQUIRE(dbf_parse("[DATABASE_VERSION] 1.3\n[NUMBER_OF_MESSAGES] 1\n[START_MSG] Msg1,85,8,1,1,S\n"
+    REQUIRE(DbfParse("[DATABASE_VERSION] 1.3\n[NUMBER_OF_MESSAGES] 1\n[START_MSG] Msg1,85,8,1,1,S\n"
                       "[START_SIGNALS] Sig1,8,1,0,I,127,-128,1,0.000000,1.000000,,\n[VALUE_DESCRIPTION] Test1,22\n"
                       "[VALUE_DESCRIPTION] \"ideal,1\",1\n[END_MSG]\n",
                       db));
@@ -67,11 +67,11 @@ TEST_CASE("app-style value descriptions and older versions")
     CHECK(s.min == -128.0);
     CHECK(s.max == 127.0);
     // Version 1.2: BUSMASTER loads every signal as Intel.
-    REQUIRE(dbf_parse("[DATABASE_VERSION] 1.2\n[START_MSG] M,1,8,1,1,S\n[START_SIGNALS] S,8,2,0,U,255,0,0,0,1,,\n[END_MSG]\n", db));
+    REQUIRE(DbfParse("[DATABASE_VERSION] 1.2\n[START_MSG] M,1,8,1,1,S\n[START_SIGNALS] S,8,2,0,U,255,0,0,0,1,,\n[END_MSG]\n", db));
     CHECK_FALSE(db.messages.at(1).signals[0].big_endian);
 }
 
-constexpr const char* dbc = R"(VERSION ""
+constexpr const char* kDbc = R"(VERSION ""
 
 BU_: ECU Tester
 
@@ -95,12 +95,12 @@ VAL_ 291 Mode 0 "Off" 1 "On, normal" 2 "Service" ;
 TEST_CASE("DBC -> DBF -> CanDb keeps every signal decoding the same")
 {
     CanDb a;
-    REQUIRE(dbc_parse(dbc, a));
+    REQUIRE(DbcParse(kDbc, a));
     std::ostringstream out;
-    dbf_write(a, out);
+    DbfWrite(a, out);
     CanDb b;
     std::string error;
-    REQUIRE(dbf_parse(out.str(), b, &error));
+    REQUIRE(DbfParse(out.str(), b, &error));
     REQUIRE(b.messages.size() == a.messages.size());
     for (const auto& [id, ma] : a.messages)
     {
@@ -141,7 +141,7 @@ TEST_CASE("DBC -> DBF -> CanDb keeps every signal decoding the same")
             {
                 m.data[k] = static_cast<uint8_t>(0x3C + 37 * k);
             }
-            CHECK(can_signal_extract_raw(sb, m) == can_signal_extract_raw(sa, m));
+            CHECK(CanSignalExtractRaw(sb, m) == CanSignalExtractRaw(sa, m));
         }
     }
     // BUSMASTER's DBC->DBF placement of a Motorola signal: DBC start 1, length 6 -> byte 2, bit 4

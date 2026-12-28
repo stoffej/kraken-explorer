@@ -29,19 +29,19 @@
 #include <cstdio>
 #include <format>
 
-CanDbMessage* can_db_find_message(CanDb& db, uint32_t raw_id)
+CanDbMessage* CanDbFindMessage(CanDb& db, uint32_t raw_id)
 {
     const auto it = db.messages.find(raw_id);
     return (it != db.messages.end()) ? &it->second : nullptr;
 }
 
-CanDbSignal* can_db_find_signal(CanDbMessage& msg, std::string_view name)
+CanDbSignal* CanDbFindSignal(CanDbMessage& msg, std::string_view name)
 {
     const auto it = std::ranges::find(msg.signals, name, &CanDbSignal::name);
     return it != msg.signals.end() ? &*it : nullptr;
 }
 
-const CanDbSignal* can_db_muxer(const CanDbMessage& msg)
+const CanDbSignal* CanDbMuxer(const CanDbMessage& msg)
 {
     if (msg.muxer < 0 || static_cast<size_t>(msg.muxer) >= msg.signals.size())
     {
@@ -50,7 +50,7 @@ const CanDbSignal* can_db_muxer(const CanDbMessage& msg)
     return &msg.signals[static_cast<size_t>(msg.muxer)];
 }
 
-void can_db_update_from(CanDb& db, const CanDb& other)
+void CanDbUpdateFrom(CanDb& db, const CanDb& other)
 {
     for (const auto& [raw_id, other_msg] : other.messages)
     {
@@ -60,7 +60,7 @@ void can_db_update_from(CanDb& db, const CanDb& other)
         my_msg.dlc = other_msg.dlc;
         my_msg.comment = other_msg.comment;
 
-        // The muxer is what can_signal_present() consults to decide whether a muxed
+        // The muxer is what CanSignalPresent() consults to decide whether a muxed
         // signal is decoded at all; copying the per-signal is_muxer flag does not
         // establish it. Rebuilt from `other`, cleared first so a message that lost its
         // multiplexer does not keep pointing at a stale signal.
@@ -88,18 +88,18 @@ void can_db_update_from(CanDb& db, const CanDb& other)
     }
 }
 
-uint64_t can_signal_extract_raw(const CanDbSignal& sig, const BusMessage& m) noexcept
+uint64_t CanSignalExtractRaw(const CanDbSignal& sig, const BusMessage& m) noexcept
 {
-    return extract_raw_signal(m, sig.start_bit, sig.length, sig.big_endian);
+    return ExtractRawSignal(m, sig.start_bit, sig.length, sig.big_endian);
 }
 
-double can_signal_raw_to_physical(const CanDbSignal& sig, uint64_t raw) noexcept
+double CanSignalRawToPhysical(const CanDbSignal& sig, uint64_t raw) noexcept
 {
-    if (sig.value_type == SignalValueType::float32 && sig.length == 32)
+    if (sig.value_type == SignalValueType::kFloat32 && sig.length == 32)
     {
         return static_cast<double>(std::bit_cast<float>(static_cast<uint32_t>(raw))) * sig.factor + sig.offset;
     }
-    if (sig.value_type == SignalValueType::float64 && sig.length == 64)
+    if (sig.value_type == SignalValueType::kFloat64 && sig.length == 64)
     {
         return std::bit_cast<double>(raw) * sig.factor + sig.offset;
     }
@@ -115,25 +115,25 @@ double can_signal_raw_to_physical(const CanDbSignal& sig, uint64_t raw) noexcept
     return static_cast<double>(v) * sig.factor + sig.offset;
 }
 
-double can_signal_extract_physical(const CanDbSignal& sig, const BusMessage& m) noexcept
+double CanSignalExtractPhysical(const CanDbSignal& sig, const BusMessage& m) noexcept
 {
-    return can_signal_raw_to_physical(sig, can_signal_extract_raw(sig, m));
+    return CanSignalRawToPhysical(sig, CanSignalExtractRaw(sig, m));
 }
 
-void can_signal_inject_raw(const CanDbSignal& sig, BusMessage& m, uint64_t raw) noexcept
+void CanSignalInjectRaw(const CanDbSignal& sig, BusMessage& m, uint64_t raw) noexcept
 {
-    inject_raw_signal(m, sig.start_bit, sig.length, sig.big_endian, raw);
+    InjectRawSignal(m, sig.start_bit, sig.length, sig.big_endian, raw);
 }
 
-void can_signal_inject_physical(const CanDbSignal& sig, BusMessage& m, double physical) noexcept
+void CanSignalInjectPhysical(const CanDbSignal& sig, BusMessage& m, double physical) noexcept
 {
     const double raw_double = (physical - sig.offset) / sig.factor;
     uint64_t raw;
-    if (sig.value_type == SignalValueType::float32 && sig.length == 32)
+    if (sig.value_type == SignalValueType::kFloat32 && sig.length == 32)
     {
         raw = std::bit_cast<uint32_t>(static_cast<float>(raw_double));
     }
-    else if (sig.value_type == SignalValueType::float64 && sig.length == 64)
+    else if (sig.value_type == SignalValueType::kFloat64 && sig.length == 64)
     {
         raw = std::bit_cast<uint64_t>(raw_double);
     }
@@ -145,18 +145,18 @@ void can_signal_inject_physical(const CanDbSignal& sig, BusMessage& m, double ph
     {
         raw = static_cast<uint64_t>(static_cast<int64_t>(std::round(raw_double)));
     }
-    can_signal_inject_raw(sig, m, raw);
+    CanSignalInjectRaw(sig, m, raw);
 }
 
-std::string_view can_signal_value_name(const CanDbSignal& sig, uint64_t value)
+std::string_view CanSignalValueName(const CanDbSignal& sig, uint64_t value)
 {
     const auto it = sig.value_table.find(value);
     return (it != sig.value_table.end()) ? std::string_view(it->second) : std::string_view();
 }
 
-bool can_signal_present(const CanDbMessage& msg, const CanDbSignal& sig, const BusMessage& m) noexcept
+bool CanSignalPresent(const CanDbMessage& msg, const CanDbSignal& sig, const BusMessage& m) noexcept
 {
-    if (m.id != (msg.raw_id & can_id_mask_extended))
+    if (m.id != (msg.raw_id & kCanIdMaskExtended))
     {
         return false;
     }
@@ -168,15 +168,15 @@ bool can_signal_present(const CanDbMessage& msg, const CanDbSignal& sig, const B
     {
         return true;
     }
-    const CanDbSignal* muxer = can_db_muxer(msg);
-    return muxer && sig.mux_value == can_signal_extract_raw(*muxer, m);
+    const CanDbSignal* muxer = CanDbMuxer(msg);
+    return muxer && sig.mux_value == CanSignalExtractRaw(*muxer, m);
 }
 
 namespace
 {
 
 // Decimal places of x, up to 9 (0.0057 -> 4, 1e-07 -> 7, 2 -> 0).
-int decimals_of(double x)
+int DecimalsOf(double x)
 {
     double p = 1.0;
     for (int d = 0; d < 9; ++d, p *= 10.0)
@@ -192,24 +192,24 @@ int decimals_of(double x)
 
 } // namespace
 
-std::string can_signal_printf(const CanDbSignal& sig)
+std::string CanSignalPrintf(const CanDbSignal& sig)
 {
     switch (sig.value_type)
     {
-    case SignalValueType::float32:
+    case SignalValueType::kFloat32:
         return "%.7g";
-    case SignalValueType::float64:
+    case SignalValueType::kFloat64:
         return "%.15g";
-    case SignalValueType::integer:
+    case SignalValueType::kInteger:
         break;
     }
-    return std::format("%.{}f", std::max(decimals_of(sig.factor), decimals_of(sig.offset)));
+    return std::format("%.{}f", std::max(DecimalsOf(sig.factor), DecimalsOf(sig.offset)));
 }
 
-std::string can_signal_format(const CanDbSignal& sig, double v)
+std::string CanSignalFormat(const CanDbSignal& sig, double v)
 {
     std::array<char, 64> buf{};
-    std::snprintf(buf.data(), buf.size(), can_signal_printf(sig).c_str(), v);
+    std::snprintf(buf.data(), buf.size(), CanSignalPrintf(sig).c_str(), v);
     std::string out = buf.data();
     if (out.starts_with('-') && out.find_first_not_of("-0.") == std::string::npos)
     {

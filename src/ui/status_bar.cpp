@@ -15,24 +15,24 @@ namespace
 
 enum class Link
 {
-    Idle,
-    Connected, // every enabled interface is open and running
-    Partial,   // some are ("k/n up")
-    Failed
+    kIdle,
+    kConnected, // every enabled interface is open and running
+    kPartial,   // some are ("k/n up")
+    kFailed
 };
 
-Link link_state(const App& app, const LinkCount& c)
+Link LinkState(const App& app, const LinkCount& c)
 {
     if (!app.measuring)
     {
-        return Link::Idle;
+        return Link::kIdle;
     }
-    return c.up == 0 ? Link::Failed : c.up < c.total ? Link::Partial : Link::Connected;
+    return c.up == 0 ? Link::kFailed : c.up < c.total ? Link::kPartial : Link::kConnected;
 }
 
 } // namespace
 
-void status_bar_sample(StatusBarState& s, bool measuring, uint64_t frames, std::chrono::steady_clock::time_point now)
+void StatusBarSample(StatusBarState& s, bool measuring, uint64_t frames, std::chrono::steady_clock::time_point now)
 {
     const double dt = std::chrono::duration<double>(now - s.sampled).count();
     if (!measuring || !s.measuring || frames < s.frames)
@@ -54,20 +54,20 @@ void status_bar_sample(StatusBarState& s, bool measuring, uint64_t frames, std::
     s.sampled = now;
 }
 
-void status_bar_notice(StatusBarState& s, std::string text, double seconds)
+void StatusBarNotice(StatusBarState& s, std::string text, double seconds)
 {
     s.notice = std::move(text);
     s.notice_until = std::chrono::steady_clock::now()
                      + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
 }
 
-void draw_status_bar(App& app, StatusBarState& s)
+void DrawStatusBar(App& app, StatusBarState& s)
 {
     // Frames this app took into its trace (the interfaces of the measurement, TX echoes
     // included), not the kernel counters of every system interface.
-    status_bar_sample(s, app.measuring, app.trace.end, std::chrono::steady_clock::now());
+    StatusBarSample(s, app.measuring, app.trace.end, std::chrono::steady_clock::now());
 
-    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
                                        | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollWithMouse;
     const float px = ImGui::GetFontSize() / 15.0f;
     // One frame-height line plus a pad of 1 px above and below, so the window border does not
@@ -75,7 +75,7 @@ void draw_status_bar(App& app, StatusBarState& s)
     const ImVec2 pad(8.0f * px, std::max(1.0f, px));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
     const float height = ImGui::GetFrameHeight() + pad.y * 2.0f;
-    if (ImGui::BeginViewportSideBar("##status_bar", ImGui::GetMainViewport(), ImGuiDir_Down, height, flags))
+    if (ImGui::BeginViewportSideBar("##status_bar", ImGui::GetMainViewport(), ImGuiDir_Down, height, kFlags))
     {
         const char* text = app.recorder.recording ? "Recording" : app.measuring ? "Measuring" : "Ready";
         ImGui::AlignTextToFramePadding();
@@ -83,32 +83,32 @@ void draw_status_bar(App& app, StatusBarState& s)
         if (!s.notice.empty() && std::chrono::steady_clock::now() < s.notice_until)
         {
             ImGui::SameLine(0.0f, 24.0f * px);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::warn)), "%s", s.notice.c_str());
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kWarn)), "%s", s.notice.c_str());
         }
     }
     ImGui::End();
     ImGui::PopStyleVar();
 }
 
-bool draw_menu_status(const App& app, const StatusBarState& s)
+bool DrawMenuStatus(const App& app, const StatusBarState& s)
 {
-    const LinkCount count = ifaces_link_count(app.ifaces, app.setup);
-    const Link link = link_state(app, count);
+    const LinkCount count = IfacesLinkCount(app.ifaces, app.setup);
+    const Link link = LinkState(app, count);
     const std::string partial = std::format("{}/{} up", count.up, count.total);
-    const char* label = link == Link::Connected ? "Connected"
-                        : link == Link::Partial ? partial.c_str()
-                        : link == Link::Failed  ? "No interface"
+    const char* label = link == Link::kConnected ? "Connected"
+                        : link == Link::kPartial ? partial.c_str()
+                        : link == Link::kFailed  ? "No interface"
                                                 : "Disconnected";
     const std::string rate = std::format("{:.0f} frames/s", s.rate);
-    const TriggerState trig = conditional_logging_state(app.conditional_logging);
+    const TriggerState trig = ConditionalLoggingState(app.conditional_logging);
     const ImGuiStyle& style = ImGui::GetStyle();
     const auto pill_w = [&](const char* text) { return ImGui::CalcTextSize(text).x + style.FramePadding.x * 2.0f; };
     bool update_highlight = false;
-    const std::string update = updater_label(app.updater, update_highlight);
+    const std::string update = UpdaterLabel(app.updater, update_highlight);
     float w = pill_w(label) + style.ItemSpacing.x + ImGui::CalcTextSize(rate.c_str()).x + style.ItemSpacing.x * 2.0f;
-    if (trig != TriggerState::Off)
+    if (trig != TriggerState::kOff)
     {
-        w += pill_w(trigger_state_label(trig)) + style.ItemSpacing.x;
+        w += pill_w(TriggerStateLabel(trig)) + style.ItemSpacing.x;
     }
     if (!update.empty())
     {
@@ -132,35 +132,35 @@ bool draw_menu_status(const App& app, const StatusBarState& s)
         ImGui::PopStyleColor();
         return size.x;
     };
-    constexpr ImU32 dark_text = IM_COL32(0x1a, 0x12, 0x02, 255);
+    constexpr ImU32 kDarkText = IM_COL32(0x1a, 0x12, 0x02, 255);
     bool clicked = false;
     if (!update.empty())
     {
         // Brass like the Kraken button's rim when there is an update to take, else quiet.
         const ImVec2 at = ImGui::GetCursorScreenPos();
-        const float uw = pill(x, update.c_str(), update_highlight ? theme_u32(theme_kraken_button().border) : ImGui::GetColorU32(ImGuiCol_FrameBg),
-                              update_highlight ? dark_text : ImGui::GetColorU32(ImGuiCol_TextDisabled));
+        const float uw = pill(x, update.c_str(), update_highlight ? ThemeU32(ThemeKrakenButton().border) : ImGui::GetColorU32(ImGuiCol_FrameBg),
+                              update_highlight ? kDarkText : ImGui::GetColorU32(ImGuiCol_TextDisabled));
         ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + x - ImGui::GetScrollX(), at.y));
         clicked = ImGui::InvisibleButton("##update", ImVec2(uw, ImGui::GetFrameHeight()));
         ImGui::SetItemTooltip("%s", update_highlight ? "A new Kraken Explorer release: click to update" : "Click to check again");
         x += uw + style.ItemSpacing.x;
         ImGui::SameLine(x);
     }
-    if (trig != TriggerState::Off)
+    if (trig != TriggerState::kOff)
     {
         // Conditional logging: brass while armed (waiting), coral once triggered (CSV being written).
-        const ImU32 bg = trig == TriggerState::Armed ? theme_u32(theme_kraken_button().border) : theme_u32(theme_stop_button().border);
-        x += pill(x, trigger_state_label(trig), bg, dark_text) + style.ItemSpacing.x;
+        const ImU32 bg = trig == TriggerState::kArmed ? ThemeU32(ThemeKrakenButton().border) : ThemeU32(ThemeStopButton().border);
+        x += pill(x, TriggerStateLabel(trig), bg, kDarkText) + style.ItemSpacing.x;
         ImGui::SameLine(x);
     }
     // Pills: teal = all up, brass = partial, coral = none; idle blends into the frame.
-    const ImU32 bg = link == Link::Connected ? theme_u32(theme_kraken_button().fill)
-                     : link == Link::Partial ? theme_u32(theme_kraken_button().border)
-                     : link == Link::Failed  ? theme_u32(theme_stop_button().border)
+    const ImU32 bg = link == Link::kConnected ? ThemeU32(ThemeKrakenButton().fill)
+                     : link == Link::kPartial ? ThemeU32(ThemeKrakenButton().border)
+                     : link == Link::kFailed  ? ThemeU32(ThemeStopButton().border)
                                              : ImGui::GetColorU32(ImGuiCol_FrameBg);
-    const ImU32 fg = link == Link::Connected ? theme_u32(theme_kraken_button().text)
-                     : link == Link::Idle    ? ImGui::GetColorU32(ImGuiCol_Text)
-                                             : dark_text;
+    const ImU32 fg = link == Link::kConnected ? ThemeU32(ThemeKrakenButton().text)
+                     : link == Link::kIdle    ? ImGui::GetColorU32(ImGuiCol_Text)
+                                             : kDarkText;
     const float pw = pill(x, label, bg, fg);
     ImGui::SameLine(x + pw + style.ItemSpacing.x * 2.0f);
     ImGui::TextUnformatted(rate.c_str());

@@ -16,7 +16,7 @@
 namespace
 {
 
-const DriverOps fake_driver{.name = "Fake"};
+const DriverOps kFakeDriver{.name = "Fake"};
 
 struct Context
 {
@@ -28,57 +28,57 @@ struct Context
         io.DeltaTime = 1.0f / 60.0f;
         io.IniFilename = nullptr;
         io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-        theme_load_fonts(15.0f);
+        ThemeLoadFonts(15.0f);
     }
     ~Context() { ImGui::DestroyContext(); }
 };
 
-void add_iface(App& app, const char* name, const char* details = "")
+void AddIface(App& app, const char* name, const char* details = "")
 {
     Iface& i = app.ifaces.emplace_back();
-    i.ops = &fake_driver;
+    i.ops = &kFakeDriver;
     i.index = static_cast<uint16_t>(app.ifaces.size() - 1);
     i.info.name = name;
     i.info.details = details;
 }
 
-CanStatusRow row(IfaceState state, uint64_t rx, uint64_t rx_err, uint64_t tx, uint64_t tx_err)
+CanStatusRow Row(IfaceState state, uint64_t rx, uint64_t rx_err, uint64_t tx, uint64_t tx_err)
 {
     return {.stats = {.state = state, .rx_frames = rx, .rx_errors = rx_err, .tx_frames = tx, .tx_errors = tx_err}, .seen = true};
 }
 
 // can0 FD 500k/2M, can1 83.333k, vcan0, can2 not in the setup; made-up counters (not measuring).
-void fill(App& app)
+void Fill(App& app)
 {
-    add_iface(app, "can0");
-    add_iface(app, "vcan0", "vcan");
-    add_iface(app, "can1");
-    add_iface(app, "can2");
+    AddIface(app, "can0");
+    AddIface(app, "vcan0", "vcan");
+    AddIface(app, "can1");
+    AddIface(app, "can2");
     SetupNetwork net;
     net.interfaces.push_back({.driver = "Fake", .name = "can0", .can_fd = true});
     net.interfaces.push_back({.driver = "Fake", .name = "can1", .bitrate = 83333});
     app.setup.networks.push_back(std::move(net));
-    app.can_status.rows = {row(IfaceState::Passive, 10, 1, 7, 0), row(IfaceState::Ok, 300, 0, 2, 5),
-                           row(IfaceState::BusOff, 20, 9, 0, 1), row(IfaceState::Warning, 5, 3, 40, 2)};
+    app.can_status.rows = {Row(IfaceState::kPassive, 10, 1, 7, 0), Row(IfaceState::kOk, 300, 0, 2, 5),
+                           Row(IfaceState::kBusOff, 20, 9, 0, 1), Row(IfaceState::kWarning, 5, 3, 40, 2)};
 }
 
-void frame(App& app, const WorkspaceTab& tab)
+void Frame(App& app, const WorkspaceTab& tab)
 {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({1600, 400});
-    draw_can_status(app, app.can_status, tab);
+    DrawCanStatus(app, app.can_status, tab);
     ImGui::EndFrame();
 }
 
-ImGuiTable* table(const WorkspaceTab& tab)
+ImGuiTable* Table(const WorkspaceTab& tab)
 {
-    ImGuiWindow* w = ImGui::FindWindowByName(workspace_window_name(tab, "CAN Status").c_str());
+    ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(tab, "CAN Status").c_str());
     REQUIRE(w != nullptr);
     return ImGui::TableFindByID(w->GetID("##can_status"));
 }
 
-std::vector<uint16_t> order(const CanStatusState& s)
+std::vector<uint16_t> Order(const CanStatusState& s)
 {
     return s.order;
 }
@@ -89,10 +89,10 @@ TEST_CASE("rows render with a Bitrate column: setup bitrate, FD data bitrate, da
 {
     Context ctx;
     App app;
-    fill(app);
+    Fill(app);
     const WorkspaceTab tab{.uid = 3};
-    frame(app, tab);
-    ImGuiTable* t = table(tab);
+    Frame(app, tab);
+    ImGuiTable* t = Table(tab);
     REQUIRE(t != nullptr);
     CHECK(std::string(ImGui::TableGetColumnName(t, 3)) == "Bitrate");
     CHECK(std::string(ImGui::TableGetColumnName(t, 4)) == "State");
@@ -104,13 +104,13 @@ TEST_CASE("the driver's actual bitrate overrides the setup's; vcan and unknown s
 {
     Context ctx;
     App app;
-    fill(app);
+    Fill(app);
     app.can_status.rows[0].stats.bitrate = 250000; // setup says 500k / 2M, FD off in the controller
     app.can_status.rows[1].stats.bitrate = 500000; // vcan never has one; ignored anyway
     app.can_status.rows[3].stats.bitrate = 1000000; // not in the setup
     app.can_status.rows[3].stats.data_bitrate = 5000000;
     const WorkspaceTab tab{.uid = 3};
-    frame(app, tab);
+    Frame(app, tab);
     const std::vector<std::string> expected = {"250k", "\u2014", "83.333k", "1M / 5M"};
     CHECK(app.can_status.bitrate == expected);
 }
@@ -123,39 +123,39 @@ TEST_CASE("sort by interface, state, rx/tx frames and errors, both directions")
         ifaces.emplace_back().info.name = name;
     }
     CanStatusState s;
-    s.rows = {row(IfaceState::Passive, 10, 1, 7, 0), row(IfaceState::Ok, 300, 0, 2, 5),
-              row(IfaceState::BusOff, 20, 9, 0, 1), row(IfaceState::Warning, 5, 3, 40, 2)};
+    s.rows = {Row(IfaceState::kPassive, 10, 1, 7, 0), Row(IfaceState::kOk, 300, 0, 2, 5),
+              Row(IfaceState::kBusOff, 20, 9, 0, 1), Row(IfaceState::kWarning, 5, 3, 40, 2)};
     const auto sorted = [&](CanStatusSort key, bool desc)
     {
         s.sort_key = key;
         s.sort_desc = desc;
-        can_status_sort(s, ifaces);
+        SortCanStatus(s, ifaces);
         return s.order;
     };
     using V = std::vector<uint16_t>;
-    CHECK(sorted(CanStatusSort::Interface, false) == V{0, 2, 3, 1}); // can0 can1 can2 vcan0
-    CHECK(sorted(CanStatusSort::Interface, true) == V{1, 3, 2, 0});
-    CHECK(sorted(CanStatusSort::State, false) == V{1, 3, 0, 2});     // ok warning passive bus-off
-    CHECK(sorted(CanStatusSort::RxFrames, false) == V{3, 0, 2, 1});  // 5 10 20 300
-    CHECK(sorted(CanStatusSort::RxFrames, true) == V{1, 2, 0, 3});
-    CHECK(sorted(CanStatusSort::RxErrors, false) == V{1, 0, 3, 2});  // 0 1 3 9
-    CHECK(sorted(CanStatusSort::TxFrames, false) == V{2, 1, 0, 3});  // 0 2 7 40
-    CHECK(sorted(CanStatusSort::TxErrors, true) == V{1, 3, 2, 0});   // 5 2 1 0
+    CHECK(sorted(CanStatusSort::kInterface, false) == V{0, 2, 3, 1}); // can0 can1 can2 vcan0
+    CHECK(sorted(CanStatusSort::kInterface, true) == V{1, 3, 2, 0});
+    CHECK(sorted(CanStatusSort::kState, false) == V{1, 3, 0, 2});     // ok warning passive bus-off
+    CHECK(sorted(CanStatusSort::kRxFrames, false) == V{3, 0, 2, 1});  // 5 10 20 300
+    CHECK(sorted(CanStatusSort::kRxFrames, true) == V{1, 2, 0, 3});
+    CHECK(sorted(CanStatusSort::kRxErrors, false) == V{1, 0, 3, 2});  // 0 1 3 9
+    CHECK(sorted(CanStatusSort::kTxFrames, false) == V{2, 1, 0, 3});  // 0 2 7 40
+    CHECK(sorted(CanStatusSort::kTxErrors, true) == V{1, 3, 2, 0});   // 5 2 1 0
     CHECK_FALSE(s.sort_dirty);
     // Not yet polled: zero counters, ties keep the interface order.
     s.rows.resize(2);
-    CHECK(sorted(CanStatusSort::RxFrames, false) == V{2, 3, 0, 1}); // 0 0 10 300
+    CHECK(sorted(CanStatusSort::kRxFrames, false) == V{2, 3, 0, 1}); // 0 0 10 300
 }
 
 TEST_CASE("clicking the Rx Frames header sorts ascending, again descending")
 {
     Context ctx;
     App app;
-    fill(app);
+    Fill(app);
     const WorkspaceTab tab{.uid = 4};
-    frame(app, tab);
-    CHECK(order(app.can_status) == std::vector<uint16_t>{0, 2, 3, 1}); // default: Interface ascending
-    ImGuiTable* t = table(tab);
+    Frame(app, tab);
+    CHECK(Order(app.can_status) == std::vector<uint16_t>{0, 2, 3, 1}); // default: Interface ascending
+    ImGuiTable* t = Table(tab);
     REQUIRE(t != nullptr);
     const ImGuiTableColumn& col = t->Columns[5];
     REQUIRE(std::string(ImGui::TableGetColumnName(t, 5)) == "Rx Frames");
@@ -164,33 +164,33 @@ TEST_CASE("clicking the Rx Frames header sorts ascending, again descending")
     const auto click = [&]
     {
         io.AddMousePosEvent(at.x, at.y);
-        frame(app, tab);
+        Frame(app, tab);
         io.AddMouseButtonEvent(0, true);
-        frame(app, tab);
+        Frame(app, tab);
         io.AddMouseButtonEvent(0, false);
-        frame(app, tab);
-        frame(app, tab);
+        Frame(app, tab);
+        Frame(app, tab);
     };
     click();
-    CHECK(app.can_status.sort_key == CanStatusSort::RxFrames);
-    CHECK(order(app.can_status) == std::vector<uint16_t>{3, 0, 2, 1});
+    CHECK(app.can_status.sort_key == CanStatusSort::kRxFrames);
+    CHECK(Order(app.can_status) == std::vector<uint16_t>{3, 0, 2, 1});
     click();
     CHECK(app.can_status.sort_desc);
-    CHECK(order(app.can_status) == std::vector<uint16_t>{1, 2, 0, 3});
+    CHECK(Order(app.can_status) == std::vector<uint16_t>{1, 2, 0, 3});
 }
 
 TEST_CASE("j / k / G / gg move the selection along the display order")
 {
     Context ctx;
     App app;
-    fill(app);
+    Fill(app);
     const WorkspaceTab tab{.uid = 5};
-    frame(app, tab); // the new window takes focus; order can0 can1 can2 vcan0 = 0 2 3 1
+    Frame(app, tab); // the new window takes focus; order can0 can1 can2 vcan0 = 0 2 3 1
     CHECK(app.can_status.selected == -1);
     const auto type = [&](ImWchar c)
     {
         ImGui::GetIO().AddInputCharacter(c);
-        frame(app, tab);
+        Frame(app, tab);
     };
     type('j');
     CHECK(app.can_status.selected == 0);
@@ -211,23 +211,23 @@ TEST_CASE("error frames are counted per interface from the trace, only the rows 
 {
     Context ctx;
     App app;
-    fill(app);
+    Fill(app);
     const WorkspaceTab tab{.uid = 3};
-    const auto add = [&](BusMessage m) { trace_append(app.trace, std::span(&m, 1)); };
-    add(BusMessage{.id = 1, .errors = bus_error::generic, .iface = 0});
+    const auto add = [&](BusMessage m) { TraceAppend(app.trace, std::span(&m, 1)); };
+    add(BusMessage{.id = 1, .errors = bus_error::kGeneric, .iface = 0});
     add(BusMessage{.id = 2, .iface = 0});
-    add(BusMessage{.id = 3, .errors = bus_error::generic, .iface = 2});
-    frame(app, tab);
+    add(BusMessage{.id = 3, .errors = bus_error::kGeneric, .iface = 2});
+    Frame(app, tab);
     CHECK(app.can_status.rows[0].error_frames == 1);
     CHECK(app.can_status.rows[1].error_frames == 0);
     CHECK(app.can_status.rows[2].error_frames == 1);
-    ImGuiTable* t = table(tab);
+    ImGuiTable* t = Table(tab);
     REQUIRE(t != nullptr);
     CHECK(std::string(ImGui::TableGetColumnName(t, 8)) == "Error Frames");
-    frame(app, tab); // nothing new: counts stay
+    Frame(app, tab); // nothing new: counts stay
     CHECK(app.can_status.rows[0].error_frames == 1);
-    add(BusMessage{.id = 4, .errors = bus_error::generic, .iface = 0});
-    frame(app, tab);
+    add(BusMessage{.id = 4, .errors = bus_error::kGeneric, .iface = 0});
+    Frame(app, tab);
     CHECK(app.can_status.rows[0].error_frames == 2);
 }
 
@@ -235,16 +235,16 @@ TEST_CASE("an interface whose listener lost the link shows stopped with counters
 {
     Context ctx;
     App app;
-    fill(app);
+    Fill(app);
     app.ifaces[1].open = true;
     app.ifaces[1].failed = true;
     app.measuring = true;
     app.can_status.was_measuring = true; // mid-measurement: no re-base of the rows
     const WorkspaceTab tab{.uid = 3};
-    frame(app, tab);
-    CHECK(app.can_status.rows[1].stats.state == IfaceState::Stopped);
+    Frame(app, tab);
+    CHECK(app.can_status.rows[1].stats.state == IfaceState::kStopped);
     CHECK(app.can_status.rows[1].stats.rx_frames == 0); // reset: they count from zero once it is back
-    CHECK(app.can_status.rows[0].stats.state == IfaceState::Passive); // closed, not failed: unchanged
+    CHECK(app.can_status.rows[0].stats.state == IfaceState::kPassive); // closed, not failed: unchanged
     app.measuring = false;
     app.ifaces[1].open = false;
 }
@@ -253,9 +253,9 @@ TEST_CASE("Delete on a vcan link asks first; Cancel deletes nothing (T87c)")
 {
     Context ctx;
     App app;
-    static const DriverOps socketcan{.name = "SocketCAN"};
+    static const DriverOps kSocketcan{.name = "SocketCAN"};
     Iface& vcan = app.ifaces.emplace_back();
-    vcan.ops = &socketcan;
+    vcan.ops = &kSocketcan;
     vcan.info.name = "vcan9";
     vcan.info.details = "vcan";
     ImGuiID delete_id = 0;
@@ -265,8 +265,8 @@ TEST_CASE("Delete on a vcan link asks first; Cancel deletes nothing (T87c)")
         ImGui::NewFrame();
         ImGui::SetNextWindowPos({0, 0});
         ImGui::Begin("links");
-        draw_link_buttons(app, vcan);
-        ImGui::PushID(vcan.index); // the ids draw_link_buttons uses
+        DrawLinkButtons(app, vcan);
+        ImGui::PushID(vcan.index); // the ids DrawLinkButtons uses
         delete_id = ImGui::GetID("Delete");
         popup_id = ImGui::GetID("confirm_delete");
         ImGui::PopID();
@@ -295,10 +295,10 @@ TEST_CASE("Delete on a vcan link asks first; Cancel deletes nothing (T87c)")
 
 TEST_CASE("no polkit agent: the error ends in the command that installs the polkit rule")
 {
-    const std::string text = ip_error_text(IpResult::no_agent, "vcan0");
-    const std::size_t command_at = text.find(": sudo "); // what draw_new_vcan_button splits on
+    const std::string text = IpErrorText(IpResult::kNoAgent, "vcan0");
+    const std::size_t command_at = text.find(": sudo "); // what DrawNewVcanButton splits on
     REQUIRE(command_at != std::string::npos);
     CHECK(text.find("/usr/share/polkit-1/rules.d/10-kraken-explorer-socketcan.rules", command_at) != std::string::npos);
     CHECK(text.find("usermod -aG netdev", command_at) != std::string::npos);
-    CHECK(ip_error_text(IpResult::ok, "vcan0").empty());
+    CHECK(IpErrorText(IpResult::kOk, "vcan0").empty());
 }

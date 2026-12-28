@@ -1,4 +1,4 @@
-// PCAN .sym parser, end to end through can_db_parse_file (extension dispatch).
+// PCAN .sym parser, end to end through CanDbParseFile (extension dispatch).
 //
 // Expected values come from cantools 41 (cantools.database.load_file("test.sym")),
 // not from Kraken: decode(bytes.fromhex("3412abcd9c3f00d8")) on Engine gives
@@ -18,19 +18,19 @@
 namespace
 {
 
-BusMessage frame(uint32_t id, std::initializer_list<uint8_t> bytes)
+BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes)
 {
     BusMessage m{.id = id, .len = static_cast<uint8_t>(bytes.size())};
     std::ranges::copy(bytes, m.data.begin());
     return m;
 }
 
-double phys(const CanDbMessage& msg, std::string_view name, const BusMessage& m)
+double Phys(const CanDbMessage& msg, std::string_view name, const BusMessage& m)
 {
-    const CanDbSignal* sig = can_db_find_signal(msg, name);
+    const CanDbSignal* sig = CanDbFindSignal(msg, name);
     REQUIRE(sig != nullptr);
-    REQUIRE(can_signal_present(msg, *sig, m));
-    return can_signal_extract_physical(*sig, m);
+    REQUIRE(CanSignalPresent(msg, *sig, m));
+    return CanSignalExtractPhysical(*sig, m);
 }
 
 } // namespace
@@ -38,84 +38,84 @@ double phys(const CanDbMessage& msg, std::string_view name, const BusMessage& m)
 TEST_CASE("parses a PCAN symbol file like cantools")
 {
     CanDb db;
-    REQUIRE(can_db_parse_file(SYM_TEST_FILE, db));
+    REQUIRE(CanDbParseFile(SYM_TEST_FILE, db));
     CHECK(db.path == SYM_TEST_FILE);
     REQUIRE(db.messages.size() == 4);
 
     SUBCASE("standard message: Intel, Motorola, signed, factor/offset, enum, {SIGNALS} reference")
     {
-        const CanDbMessage* msg = can_db_find_message(db, 0x123);
+        const CanDbMessage* msg = CanDbFindMessage(db, 0x123);
         REQUIRE(msg != nullptr);
         CHECK(msg->name == "Engine");
         CHECK(msg->dlc == 8);
         CHECK(msg->comment == "engine status");
         CHECK(msg->muxer == -1);
 
-        const CanDbSignal* speed = can_db_find_signal(*msg, "Speed");
+        const CanDbSignal* speed = CanDbFindSignal(*msg, "Speed");
         REQUIRE(speed != nullptr);
         CHECK(speed->unit == "km/h");
         CHECK(speed->max == doctest::Approx(655.35));
-        CHECK(can_db_find_signal(*msg, "Rpm")->big_endian);
-        CHECK_FALSE(can_db_find_signal(*msg, "Torque")->is_unsigned);
-        CHECK(can_db_find_signal(*msg, "Temp")->unit == "C");
+        CHECK(CanDbFindSignal(*msg, "Rpm")->big_endian);
+        CHECK_FALSE(CanDbFindSignal(*msg, "Torque")->is_unsigned);
+        CHECK(CanDbFindSignal(*msg, "Temp")->unit == "C");
 
-        const BusMessage m = frame(0x123, {0x34, 0x12, 0xab, 0xcd, 0x9c, 0x3f, 0x00, 0xd8});
-        CHECK(phys(*msg, "Speed", m) == doctest::Approx(46.6));
-        CHECK(phys(*msg, "Rpm", m) == doctest::Approx(10995.25));
-        CHECK(phys(*msg, "Torque", m) == doctest::Approx(-150.0));
-        CHECK(phys(*msg, "Temp", m) == doctest::Approx(-80.0));
-        const CanDbSignal* gear = can_db_find_signal(*msg, "Gear");
-        CHECK(can_signal_extract_raw(*gear, m) == 3);
-        CHECK(can_signal_value_name(*gear, 3) == "Drive");
-        CHECK(can_signal_value_name(*gear, 1) == "Reverse");
+        const BusMessage m = Frame(0x123, {0x34, 0x12, 0xab, 0xcd, 0x9c, 0x3f, 0x00, 0xd8});
+        CHECK(Phys(*msg, "Speed", m) == doctest::Approx(46.6));
+        CHECK(Phys(*msg, "Rpm", m) == doctest::Approx(10995.25));
+        CHECK(Phys(*msg, "Torque", m) == doctest::Approx(-150.0));
+        CHECK(Phys(*msg, "Temp", m) == doctest::Approx(-80.0));
+        const CanDbSignal* gear = CanDbFindSignal(*msg, "Gear");
+        CHECK(CanSignalExtractRaw(*gear, m) == 3);
+        CHECK(CanSignalValueName(*gear, 3) == "Drive");
+        CHECK(CanSignalValueName(*gear, 1) == "Reverse");
     }
 
     SUBCASE("extended multiplexed message spread over two blocks")
     {
-        const CanDbMessage* msg = can_db_find_message(db, 0x18FF0010u | 0x80000000u);
+        const CanDbMessage* msg = CanDbFindMessage(db, 0x18FF0010u | 0x80000000u);
         REQUIRE(msg != nullptr);
         CHECK(msg->name == "Muxed");
-        const CanDbSignal* page = can_db_muxer(*msg);
+        const CanDbSignal* page = CanDbMuxer(*msg);
         REQUIRE(page != nullptr);
         CHECK(page->name == "Page");
 
-        const BusMessage p1 = frame(0x18FF0010, {0x01, 0x34, 0x12, 0, 0, 0, 0, 0});
-        CHECK(phys(*msg, "A", p1) == doctest::Approx(4660));
-        CHECK_FALSE(can_signal_present(*msg, *can_db_find_signal(*msg, "B"), p1));
+        const BusMessage p1 = Frame(0x18FF0010, {0x01, 0x34, 0x12, 0, 0, 0, 0, 0});
+        CHECK(Phys(*msg, "A", p1) == doctest::Approx(4660));
+        CHECK_FALSE(CanSignalPresent(*msg, *CanDbFindSignal(*msg, "B"), p1));
 
-        const BusMessage p2 = frame(0x18FF0010, {0x02, 0xfe, 0, 0, 0, 0, 0, 0});
-        CHECK(phys(*msg, "B", p2) == doctest::Approx(-4));
-        CHECK_FALSE(can_signal_present(*msg, *can_db_find_signal(*msg, "A"), p2));
+        const BusMessage p2 = Frame(0x18FF0010, {0x02, 0xfe, 0, 0, 0, 0, 0, 0});
+        CHECK(Phys(*msg, "B", p2) == doctest::Approx(-4));
+        CHECK_FALSE(CanSignalPresent(*msg, *CanDbFindSignal(*msg, "A"), p2));
     }
 
     SUBCASE("float (Intel and Motorola) and double signals")
     {
-        const CanDbMessage* floats = can_db_find_message(db, 0x200);
-        const CanDbMessage* dbl = can_db_find_message(db, 0x201);
+        const CanDbMessage* floats = CanDbFindMessage(db, 0x200);
+        const CanDbMessage* dbl = CanDbFindMessage(db, 0x201);
         REQUIRE(floats != nullptr);
         REQUIRE(dbl != nullptr);
-        CHECK(can_db_find_signal(*floats, "F")->value_type == SignalValueType::float32);
-        CHECK(can_db_find_signal(*floats, "G")->value_type == SignalValueType::float32);
-        CHECK(can_db_find_signal(*dbl, "D")->value_type == SignalValueType::float64);
+        CHECK(CanDbFindSignal(*floats, "F")->value_type == SignalValueType::kFloat32);
+        CHECK(CanDbFindSignal(*floats, "G")->value_type == SignalValueType::kFloat32);
+        CHECK(CanDbFindSignal(*dbl, "D")->value_type == SignalValueType::kFloat64);
 
-        const BusMessage f = frame(0x200, {0xd0, 0x0f, 0x49, 0x40, 0xc4, 0x0d, 0x93, 0x33});
-        CHECK(phys(*floats, "F", f) == 3.141590118408203);
-        CHECK(phys(*floats, "G", f) == doctest::Approx(-273.1499938964844).epsilon(1e-15));
+        const BusMessage f = Frame(0x200, {0xd0, 0x0f, 0x49, 0x40, 0xc4, 0x0d, 0x93, 0x33});
+        CHECK(Phys(*floats, "F", f) == 3.141590118408203);
+        CHECK(Phys(*floats, "G", f) == doctest::Approx(-273.1499938964844).epsilon(1e-15));
 
-        BusMessage enc = frame(0x200, {0, 0, 0, 0, 0, 0, 0, 0});
-        can_signal_inject_physical(*can_db_find_signal(*floats, "F"), enc, 3.14159);
-        can_signal_inject_physical(*can_db_find_signal(*floats, "G"), enc, -273.15);
+        BusMessage enc = Frame(0x200, {0, 0, 0, 0, 0, 0, 0, 0});
+        CanSignalInjectPhysical(*CanDbFindSignal(*floats, "F"), enc, 3.14159);
+        CanSignalInjectPhysical(*CanDbFindSignal(*floats, "G"), enc, -273.15);
         CHECK(enc.data == f.data);
 
-        BusMessage d = frame(0x201, {0, 0, 0, 0, 0, 0, 0, 0});
-        can_signal_inject_physical(*can_db_find_signal(*dbl, "D"), d, 1e10);
-        CHECK(d.data == frame(0x201, {0x00, 0x00, 0x00, 0x20, 0x5f, 0xa0, 0x02, 0x42}).data);
-        CHECK(phys(*dbl, "D", d) == 1e10);
+        BusMessage d = Frame(0x201, {0, 0, 0, 0, 0, 0, 0, 0});
+        CanSignalInjectPhysical(*CanDbFindSignal(*dbl, "D"), d, 1e10);
+        CHECK(d.data == Frame(0x201, {0x00, 0x00, 0x00, 0x20, 0x5f, 0xa0, 0x02, 0x42}).data);
+        CHECK(Phys(*dbl, "D", d) == 1e10);
     }
 }
 
 TEST_CASE("rejects text without FormatVersion")
 {
     CanDb db;
-    CHECK_FALSE(sym_parse("VERSION \"\"\nBO_ 1 M: 8 X\n", db));
+    CHECK_FALSE(SymParse("VERSION \"\"\nBO_ 1 M: 8 X\n", db));
 }

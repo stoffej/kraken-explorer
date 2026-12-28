@@ -9,11 +9,11 @@ TEST_CASE("every icon rasterises into its own cell")
     for (int scale : {1, 2})
     {
         CAPTURE(scale);
-        const IconAtlasPixels px = icons_rasterize(scale);
+        const IconAtlasPixels px = IconsRasterize(scale);
         REQUIRE(px.cell == 16 * scale);
         REQUIRE(px.rgba.size() == static_cast<size_t>(px.width) * px.height * 4);
         const int cols = px.width / px.cell;
-        for (int i = 0; i < static_cast<int>(Icon::Count); ++i)
+        for (int i = 0; i < static_cast<int>(Icon::kCount); ++i)
         {
             CAPTURE(i);
             int ink = 0;

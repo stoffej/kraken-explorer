@@ -43,6 +43,6 @@ struct DbcError
 };
 
 // `text` is read as Latin-1 (as before the port); strings are stored as UTF-8.
-[[nodiscard]] bool dbc_parse(std::string_view text, CanDb& db, std::vector<DbcError>* errors = nullptr);
+[[nodiscard]] bool DbcParse(std::string_view text, CanDb& db, std::vector<DbcError>* errors = nullptr);
 // Sets db.path once the file could be read, like DbcParser::parseFile did.
-[[nodiscard]] bool dbc_parse_file(const std::filesystem::path& path, CanDb& db, std::vector<DbcError>* errors = nullptr);
+[[nodiscard]] bool DbcParseFile(const std::filesystem::path& path, CanDb& db, std::vector<DbcError>* errors = nullptr);

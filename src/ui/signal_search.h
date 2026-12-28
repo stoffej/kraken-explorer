@@ -21,7 +21,7 @@ struct Setup;
 struct Trace;
 
 // The ids seen in the trace (live monitor or a loaded file), as the keys the DBC/LDF
-// lookups use. Feed it with signal_seen_update; passed to signal_search_update so the
+// lookups use. Feed it with signal_seen_update; passed to SignalSearchUpdate so the
 // signal pickers list only signals that actually occur on the bus / in the log.
 struct SignalSeen
 {
@@ -37,7 +37,7 @@ struct SignalSeen
 // trace_clear or when the file view changed. Cheap when nothing did, call it every frame.
 // A file view backed by `cache` (App::trace_file) is read from its per-(channel, id) row
 // index, one record per row instead of every frame.
-void signal_seen_update(SignalSeen& seen, const Trace& trace, const FrameCache* cache = nullptr);
+void SignalSeenUpdate(SignalSeen& seen, const Trace& trace, const FrameCache* cache = nullptr);
 
 struct SignalEntry
 {
@@ -75,14 +75,14 @@ struct SignalSearch
 // Rebuilds the entries when the setup (or the seen set, when given) changed and re-ranks
 // when the query changed. Cheap when neither did, so call it every frame. With `seen`,
 // only signals of messages in it are listed; without, every DBC/LDF signal.
-void signal_search_update(SignalSearch& s, const Setup& setup, const std::string& query, const SignalSeen* seen = nullptr);
+void SignalSearchUpdate(SignalSearch& s, const Setup& setup, const std::string& query, const SignalSeen* seen = nullptr);
 
 // Search input (hint text) bound to `query`, with a "List all signals" checkbox under it when
 // `seen` is given (off: only seen signals). Up/Down while it is active move the selection.
 // Returns the selected entry on Enter, nullptr otherwise.
-[[nodiscard]] const SignalEntry* signal_search_input(SignalSearch& s, const Setup& setup, const char* hint,
+[[nodiscard]] const SignalEntry* SignalSearchInput(SignalSearch& s, const Setup& setup, const char* hint,
                                                      std::string& query, bool focus = false, const SignalSeen* seen = nullptr);
 
 // Ranked flat list, "Message.Signal [unit]" with the matched characters in the accent colour.
 // Click / j / k select, double-click or Enter (list focused) returns the entry. Draw it inside a child / popup of your size.
-[[nodiscard]] const SignalEntry* signal_search_list(SignalSearch& s);
+[[nodiscard]] const SignalEntry* SignalSearchList(SignalSearch& s);

@@ -23,7 +23,7 @@
 // CAN description database (filled by db/dbc/dbc_parser). Plain data plus free functions.
 //
 // Pointer stability: messages live in a std::map and signals in a std::deque, so a
-// CanDbMessage* / CanDbSignal* stays valid across can_db_update_from() (DBC reload)
+// CanDbMessage* / CanDbSignal* stays valid across CanDbUpdateFrom() (DBC reload)
 // for as long as the CanDb itself lives.
 
 #pragma once
@@ -39,9 +39,9 @@
 // DBC SIG_VALTYPE_ 1 / 2, sym float / double: the raw bits are an IEEE-754 value.
 enum class SignalValueType : uint8_t
 {
-    integer,
-    float32,    // length 32
-    float64,    // length 64
+    kInteger,
+    kFloat32,    // length 32
+    kFloat64,    // length 64
 };
 
 struct CanDbSignal
@@ -51,7 +51,7 @@ struct CanDbSignal
     uint16_t length = 0;
     bool is_unsigned = false;
     bool big_endian = false;
-    SignalValueType value_type = SignalValueType::integer;
+    SignalValueType value_type = SignalValueType::kInteger;
     double factor = 1.0;
     double offset = 0.0;
     double min = 0.0;
@@ -81,38 +81,38 @@ struct CanDb
     std::map<uint32_t, CanDbMessage> messages;   // keyed by raw_id
 };
 
-[[nodiscard]] CanDbMessage* can_db_find_message(CanDb& db, uint32_t raw_id);
-[[nodiscard]] inline const CanDbMessage* can_db_find_message(const CanDb& db, uint32_t raw_id)
+[[nodiscard]] CanDbMessage* CanDbFindMessage(CanDb& db, uint32_t raw_id);
+[[nodiscard]] inline const CanDbMessage* CanDbFindMessage(const CanDb& db, uint32_t raw_id)
 {
-    return can_db_find_message(const_cast<CanDb&>(db), raw_id);
+    return CanDbFindMessage(const_cast<CanDb&>(db), raw_id);
 }
-[[nodiscard]] CanDbSignal* can_db_find_signal(CanDbMessage& msg, std::string_view name);
-[[nodiscard]] inline const CanDbSignal* can_db_find_signal(const CanDbMessage& msg, std::string_view name)
+[[nodiscard]] CanDbSignal* CanDbFindSignal(CanDbMessage& msg, std::string_view name);
+[[nodiscard]] inline const CanDbSignal* CanDbFindSignal(const CanDbMessage& msg, std::string_view name)
 {
-    return can_db_find_signal(const_cast<CanDbMessage&>(msg), name);
+    return CanDbFindSignal(const_cast<CanDbMessage&>(msg), name);
 }
-[[nodiscard]] const CanDbSignal* can_db_muxer(const CanDbMessage& msg);
+[[nodiscard]] const CanDbSignal* CanDbMuxer(const CanDbMessage& msg);
 
 // DBC reload into a database the setup already points at: messages and signals are
 // updated in place (matched by raw id / name), the muxer is rebuilt from `other`.
-void can_db_update_from(CanDb& db, const CanDb& other);
+void CanDbUpdateFrom(CanDb& db, const CanDb& other);
 
-[[nodiscard]] uint64_t can_signal_extract_raw(const CanDbSignal& sig, const BusMessage& m) noexcept;
-[[nodiscard]] double can_signal_raw_to_physical(const CanDbSignal& sig, uint64_t raw) noexcept;
-[[nodiscard]] double can_signal_extract_physical(const CanDbSignal& sig, const BusMessage& m) noexcept;
-void can_signal_inject_raw(const CanDbSignal& sig, BusMessage& m, uint64_t raw) noexcept;
+[[nodiscard]] uint64_t CanSignalExtractRaw(const CanDbSignal& sig, const BusMessage& m) noexcept;
+[[nodiscard]] double CanSignalRawToPhysical(const CanDbSignal& sig, uint64_t raw) noexcept;
+[[nodiscard]] double CanSignalExtractPhysical(const CanDbSignal& sig, const BusMessage& m) noexcept;
+void CanSignalInjectRaw(const CanDbSignal& sig, BusMessage& m, uint64_t raw) noexcept;
 // Rounds to the nearest raw value; unsigned signals saturate at 0. Float signals store
 // (physical - offset) / factor as IEEE bits.
-void can_signal_inject_physical(const CanDbSignal& sig, BusMessage& m, double physical) noexcept;
+void CanSignalInjectPhysical(const CanDbSignal& sig, BusMessage& m, double physical) noexcept;
 // Printf format for sig's physical values: integer signals with the decimals of factor and offset
 // ("%.2f" for 0.01, "%.7f" for 1e-07), so every value is exact and computed ones (B - A, mean)
 // carry no float noise; float32 "%.7g", float64 "%.15g".
-[[nodiscard]] std::string can_signal_printf(const CanDbSignal& sig);
+[[nodiscard]] std::string CanSignalPrintf(const CanDbSignal& sig);
 // A physical value of sig in that format; "-0.00" comes out as "0.00".
-[[nodiscard]] std::string can_signal_format(const CanDbSignal& sig, double v);
+[[nodiscard]] std::string CanSignalFormat(const CanDbSignal& sig, double v);
 // Empty when the value has no name.
-[[nodiscard]] std::string_view can_signal_value_name(const CanDbSignal& sig, uint64_t value);
+[[nodiscard]] std::string_view CanSignalValueName(const CanDbSignal& sig, uint64_t value);
 
 // Whether `sig` of `msg` is decodable from frame `m`: id matches, the bits fit in m.len,
 // and a muxed signal's mux value equals what the muxer reads.
-[[nodiscard]] bool can_signal_present(const CanDbMessage& msg, const CanDbSignal& sig, const BusMessage& m) noexcept;
+[[nodiscard]] bool CanSignalPresent(const CanDbMessage& msg, const CanDbSignal& sig, const BusMessage& m) noexcept;

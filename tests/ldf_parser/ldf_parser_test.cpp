@@ -29,7 +29,7 @@ namespace
 // skip (Channel_name, Event_triggered_frames, Diagnostic_frames, array init
 // values, subscriber lists, configuration commands), with deliberately varied
 // number formats and comment styles.
-const std::string sample_ldf = R"(LIN_description_file;
+const std::string kSampleLdf = R"(LIN_description_file;
 LIN_protocol_version = "2.1";
 LIN_language_version = "2.1";
 LIN_speed = 19.2 kbps;
@@ -107,7 +107,7 @@ Signal_representation {
 )";
 
 template <class T>
-[[nodiscard]] const T* find_by_name(const std::vector<T>& v, std::string_view name)
+[[nodiscard]] const T* FindByName(const std::vector<T>& v, std::string_view name)
 {
     const auto it = std::ranges::find(v, name, &T::name);
     return it != v.end() ? &*it : nullptr;
@@ -117,7 +117,7 @@ template <class T>
 
 TEST_CASE("parses header")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
 
     CHECK(result->lin_protocol_version == std::string("2.1"));
@@ -126,7 +126,7 @@ TEST_CASE("parses header")
 
 TEST_CASE("parses nodes")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
 
     CHECK(result->nodes.master == std::string("MasterNode"));
@@ -141,30 +141,30 @@ TEST_CASE("parses nodes")
 
 TEST_CASE("parses signals")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
     CHECK(result->signals.size() == size_t(4));
 
-    const ldf::Signal *speed = find_by_name(result->signals, "MotorSpeed");
+    const ldf::Signal *speed = FindByName(result->signals, "MotorSpeed");
     REQUIRE(speed != nullptr);
     CHECK(speed->bit_length == 16u);
     CHECK(speed->init_value == 0ULL);
     CHECK(speed->publisher == std::string("MasterNode"));
 
     // Hexadecimal init values must be read as hex, not decimal.
-    const ldf::Signal *hexInit = find_by_name(result->signals, "HexInit");
-    REQUIRE(hexInit != nullptr);
-    CHECK(hexInit->init_value == 42ULL);
+    const ldf::Signal *hex_init = FindByName(result->signals, "HexInit");
+    REQUIRE(hex_init != nullptr);
+    CHECK(hex_init->init_value == 42ULL);
 }
 
 // Array init values and subscriber lists are consumed but not stored; the
 // fields after them must still parse.
 TEST_CASE("skips array init value")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
 
-    const ldf::Signal *payload = find_by_name(result->signals, "Payload");
+    const ldf::Signal *payload = FindByName(result->signals, "Payload");
     REQUIRE(payload != nullptr);
     CHECK(payload->bit_length == 32u);
     CHECK(payload->init_value == 0ULL);
@@ -173,11 +173,11 @@ TEST_CASE("skips array init value")
 
 TEST_CASE("parses frames and signal offsets")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
     CHECK(result->frames.size() == size_t(2));
 
-    const ldf::Frame *master = find_by_name(result->frames, "MasterFrame");
+    const ldf::Frame *master = FindByName(result->frames, "MasterFrame");
     REQUIRE(master != nullptr);
     CHECK(master->id == uint8_t(0x10));
     CHECK(master->publisher == std::string("MasterNode"));
@@ -188,7 +188,7 @@ TEST_CASE("parses frames and signal offsets")
     CHECK(master->signals[1].signal_name == std::string("Switch"));
     CHECK(master->signals[1].bit_offset == 16u);
 
-    const ldf::Frame *slave = find_by_name(result->frames, "SlaveFrame");
+    const ldf::Frame *slave = FindByName(result->frames, "SlaveFrame");
     REQUIRE(slave != nullptr);
     CHECK(slave->id == uint8_t(0x20));
     CHECK(slave->length == uint8_t(8));
@@ -198,7 +198,7 @@ TEST_CASE("parses frames and signal offsets")
 // unknown sections (nested braces included) without disturbing what follows.
 TEST_CASE("parses sporadic frames")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
 
     CHECK(result->sporadic_frames.size() == size_t(1));
@@ -211,7 +211,7 @@ TEST_CASE("parses sporadic frames")
 // configuration commands keep only the delay and an empty frame_name.
 TEST_CASE("parses schedule tables")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
     CHECK(result->schedule_tables.size() == size_t(2));
 
@@ -237,7 +237,7 @@ TEST_CASE("parses schedule tables")
 
 TEST_CASE("parses logical encoding")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
     CHECK(result->signal_encoding_types.size() == size_t(2));
 
@@ -257,7 +257,7 @@ TEST_CASE("parses logical encoding")
 
 TEST_CASE("parses physical encoding")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
 
     const ldf::SignalEncodingType &enc = result->signal_encoding_types[1];
@@ -275,7 +275,7 @@ TEST_CASE("parses physical encoding")
 
 TEST_CASE("parses signal representation")
 {
-    const auto result = ldf::parse(sample_ldf);
+    const auto result = ldf::Parse(kSampleLdf);
     REQUIRE(result.has_value());
 
     CHECK(result->signal_representation.size() == size_t(2));
@@ -291,19 +291,19 @@ TEST_CASE("speed units")
         const char* literal;
         double expected_bps;
     };
-    constexpr Row rows[] = {
+    constexpr Row kRows[] = {
         {"19.2 kbps", 19200.0},   // kbps decimal
         {"20 kbps", 20000.0},     // kbps integer
         {"9600 bps", 9600.0},     // bps
     };
 
-    for (const Row& r : rows)
+    for (const Row& r : kRows)
     {
         CAPTURE(r.literal);
         const std::string source =
             "LIN_description_file;\nLIN_protocol_version = \"2.1\";\nLIN_speed = " + std::string(r.literal) + ";\n";
 
-        const auto result = ldf::parse(source);
+        const auto result = ldf::Parse(source);
         REQUIRE(result.has_value());
         CHECK(result->lin_speed_bps == doctest::Approx(r.expected_bps));
     }
@@ -320,7 +320,7 @@ Nodes {
 }
 )";
 
-    const auto result = ldf::parse(source);
+    const auto result = ldf::Parse(source);
     REQUIRE(result.has_value());
     CHECK(result->nodes.master_time_base_s == doctest::Approx(0.001));
     CHECK(result->nodes.master_jitter_s == doctest::Approx(0.0005));
@@ -351,7 +351,7 @@ Signal_encoding_types {
 }
 )";
 
-    const auto result = ldf::parse(source);
+    const auto result = ldf::Parse(source);
     REQUIRE(result.has_value());
     CHECK(result->signals.size() == size_t(1));
     CHECK(result->signals[0].name == std::string("A"));
@@ -362,14 +362,14 @@ Signal_encoding_types {
 
 TEST_CASE("rejects file without magic header")
 {
-    const auto result = ldf::parse("Signals { A: 8, 0, M, S; }\n");
+    const auto result = ldf::Parse("Signals { A: 8, 0, M, S; }\n");
     CHECK_FALSE(result.has_value());
     CHECK_FALSE(result.error().empty());
 }
 
 TEST_CASE("rejects truncated file")
 {
-    const auto result = ldf::parse(R"(LIN_description_file;
+    const auto result = ldf::Parse(R"(LIN_description_file;
 Signals {
     A: 8, 0, M
 )");
@@ -383,7 +383,7 @@ TEST_CASE("reports error instead of throwing")
     bool threw = false;
     try
     {
-        const auto result = ldf::parse("LIN_description_file;\nNodes { Master: ");
+        const auto result = ldf::Parse("LIN_description_file;\nNodes { Master: ");
         CHECK_FALSE(result.has_value());
     }
     catch (...)
@@ -395,18 +395,18 @@ TEST_CASE("reports error instead of throwing")
 }
 
 // LinDb (db/model/lin_db): the LDF flattened into what the LIN windows use.
-// Expected values are read off sample_ldf above, not from parser output.
+// Expected values are read off kSampleLdf above, not from parser output.
 namespace
 {
 
-[[nodiscard]] bool load(const std::string& text, LinDb& db)
+[[nodiscard]] bool Load(const std::string& text, LinDb& db)
 {
     const auto path = std::filesystem::temp_directory_path() / "kraken_ldf_parser_test.ldf";
     {
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         out << text;
     }
-    const bool ok = lin_db_load(db, path.string());
+    const bool ok = LinDbLoad(db, path.string());
     std::filesystem::remove(path);
     return ok;
 }
@@ -416,7 +416,7 @@ namespace
 TEST_CASE("lin_db_load flattens frames, signals and encodings")
 {
     LinDb db;
-    REQUIRE(load(sample_ldf, db));
+    REQUIRE(Load(kSampleLdf, db));
 
     CHECK(db.protocol_version == "2.1");
     CHECK(db.speed_bps == doctest::Approx(19200.0));
@@ -426,15 +426,15 @@ TEST_CASE("lin_db_load flattens frames, signals and encodings")
     CHECK(db.master_jitter_ms == doctest::Approx(0.1));
     CHECK(db.frames.size() == 2);
 
-    const LinFrame* master = lin_db_find_frame(db, "MasterFrame");
+    const LinFrame* master = LinDbFindFrame(db, "MasterFrame");
     REQUIRE(master != nullptr);
     CHECK(master->id == 0x10);
     CHECK(master->length == 4);
     CHECK(master->publisher == "MasterNode");
     REQUIRE(master->signals.size() == 2);
-    CHECK(lin_db_find_frame(db, "NoSuchFrame") == nullptr);
+    CHECK(LinDbFindFrame(db, "NoSuchFrame") == nullptr);
 
-    const LinSignal* speed = lin_frame_find_signal(*master, "MotorSpeed");
+    const LinSignal* speed = LinFrameFindSignal(*master, "MotorSpeed");
     REQUIRE(speed != nullptr);
     CHECK(speed->bit_offset == 0);
     CHECK(speed->bit_length == 16);
@@ -444,26 +444,26 @@ TEST_CASE("lin_db_load flattens frames, signals and encodings")
     CHECK(speed->max == doctest::Approx(65535.0));
     CHECK(speed->unit == "rpm");
 
-    const LinSignal* sw = lin_frame_find_signal(*master, "Switch");
+    const LinSignal* sw = LinFrameFindSignal(*master, "Switch");
     REQUIRE(sw != nullptr);
     CHECK(sw->bit_offset == 16);
     CHECK(sw->bit_length == 1);
     CHECK(sw->init_value == 1);
-    CHECK(lin_signal_value_name(*sw, 0) == "off");
-    CHECK(lin_signal_value_name(*sw, 1) == "on");
-    CHECK(lin_signal_value_name(*sw, 2).empty());
+    CHECK(LinSignalValueName(*sw, 0) == "off");
+    CHECK(LinSignalValueName(*sw, 1) == "on");
+    CHECK(LinSignalValueName(*sw, 2).empty());
 
     // Little-endian: MotorSpeed = 0x0028 = 40 -> 40 * 0.25 - 100, Switch = bit 16.
-    constexpr std::array<uint8_t, 4> payload = {0x28, 0x00, 0x01, 0x00};
-    CHECK(lin_signal_extract_raw(*speed, payload) == 40);
-    CHECK(lin_signal_extract_physical(*speed, payload) == doctest::Approx(-90.0));
-    CHECK(lin_signal_extract_raw(*sw, payload) == 1);
+    constexpr std::array<uint8_t, 4> kPayload = {0x28, 0x00, 0x01, 0x00};
+    CHECK(LinSignalExtractRaw(*speed, kPayload) == 40);
+    CHECK(LinSignalExtractPhysical(*speed, kPayload) == doctest::Approx(-90.0));
+    CHECK(LinSignalExtractRaw(*sw, kPayload) == 1);
     // Bits past the payload read as 0.
-    CHECK(lin_signal_extract_raw(*speed, std::span<const uint8_t>(payload).first(1)) == 0x28);
+    CHECK(LinSignalExtractRaw(*speed, std::span<const uint8_t>(kPayload).first(1)) == 0x28);
 
     // No Node_attributes in the sample: defaults.
-    CHECK(lin_db_node_nad(db, "SlaveA") == 0);
-    CHECK(lin_db_diag_timing(db, "SlaveA").p2_min_ms == 25);
+    CHECK(LinDbNodeNad(db, "SlaveA") == 0);
+    CHECK(LinDbDiagTiming(db, "SlaveA").p2_min_ms == 25);
 }
 
 // Only unconditional frames reach the schedule; diagnostic and configuration
@@ -471,7 +471,7 @@ TEST_CASE("lin_db_load flattens frames, signals and encodings")
 TEST_CASE("lin_db_load resolves schedule entries")
 {
     LinDb db;
-    REQUIRE(load(sample_ldf, db));
+    REQUIRE(Load(kSampleLdf, db));
     REQUIRE(db.schedule_tables.size() == 2);
 
     const LinScheduleTable& t = db.schedule_tables[0];
@@ -540,7 +540,7 @@ Schedule_tables {
 )";
 
     LinDb db;
-    REQUIRE(load(source, db));
+    REQUIRE(Load(source, db));
     REQUIRE(db.schedule_tables.size() == 1);
     const auto& entries = db.schedule_tables[0].entries;
     REQUIRE(entries.size() == 2);
@@ -554,19 +554,19 @@ Schedule_tables {
     CHECK(entries[1].is_sporadic);
     CHECK_FALSE(entries[1].is_master_publisher);
 
-    CHECK(lin_db_node_nad(db, "S") == 0x05);
-    CHECK(lin_db_diag_timing(db, "S").p2_min_ms == 50);
-    CHECK(lin_db_diag_timing(db, "S").st_min_ms == 10);
-    CHECK(lin_db_diag_timing(db, "S").n_as_ms == 1000);
-    CHECK(lin_db_diag_timing(db, "S").n_cr_ms == 2000);
+    CHECK(LinDbNodeNad(db, "S") == 0x05);
+    CHECK(LinDbDiagTiming(db, "S").p2_min_ms == 50);
+    CHECK(LinDbDiagTiming(db, "S").st_min_ms == 10);
+    CHECK(LinDbDiagTiming(db, "S").n_as_ms == 1000);
+    CHECK(LinDbDiagTiming(db, "S").n_cr_ms == 2000);
 }
 
 TEST_CASE("lin_db_load keeps the database on failure")
 {
     LinDb db;
-    REQUIRE(load(sample_ldf, db));
+    REQUIRE(Load(kSampleLdf, db));
 
-    CHECK_FALSE(lin_db_load(db, "/nonexistent/kraken.ldf"));
+    CHECK_FALSE(LinDbLoad(db, "/nonexistent/kraken.ldf"));
     CHECK_FALSE(db.last_error.empty());
     CHECK(db.frames.size() == 2);
     CHECK(db.master_node == "MasterNode");

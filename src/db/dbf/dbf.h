@@ -42,9 +42,9 @@
 
 #include "db/model/can_db.h"
 
-[[nodiscard]] bool dbf_parse(std::string_view text, CanDb& db, std::string* error = nullptr);
+[[nodiscard]] bool DbfParse(std::string_view text, CanDb& db, std::string* error = nullptr);
 // Sets db.path on success.
-[[nodiscard]] bool dbf_parse_file(const std::filesystem::path& path, CanDb& db, std::string* error = nullptr);
+[[nodiscard]] bool DbfParseFile(const std::filesystem::path& path, CanDb& db, std::string* error = nullptr);
 
-void dbf_write(const CanDb& db, std::ostream& out);
-[[nodiscard]] bool dbf_write_file(const CanDb& db, const std::filesystem::path& path, std::string* error);
+void DbfWrite(const CanDb& db, std::ostream& out);
+[[nodiscard]] bool DbfWriteFile(const CanDb& db, const std::filesystem::path& path, std::string* error);

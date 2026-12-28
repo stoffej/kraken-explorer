@@ -21,7 +21,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-extern const DriverOps socketcan_driver;
+extern const DriverOps kSocketcanDriver;
 #endif
 
 namespace
@@ -38,7 +38,7 @@ struct Fake
 };
 Fake fake;
 
-const DriverOps fake_driver = {
+const DriverOps kFakeDriver = {
     .name = "Fake",
     .enumerate = [](std::vector<IfaceInfo>& out) { out.push_back({.name = "fake0"}); },
     .open = [](Iface& iface, const IfaceConfig&) { ++fake.opened; return iface.info.name != "dead0"; },
@@ -69,7 +69,7 @@ const DriverOps fake_driver = {
 };
 
 // Polls the inbox until it holds `count` frames or 2 s pass.
-std::vector<BusMessage> wait_inbox(Inbox& inbox, std::size_t count)
+std::vector<BusMessage> WaitInbox(Inbox& inbox, std::size_t count)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     std::vector<BusMessage> got;
@@ -95,7 +95,7 @@ TEST_CASE("listener delivers read batches to consumers and inbox, stop closes")
 {
     std::deque<Iface> ifaces;
     auto& i = ifaces.emplace_back();
-    i.ops = &fake_driver;
+    i.ops = &kFakeDriver;
     i.info.name = "fake0";
 
     Setup setup;
@@ -103,24 +103,24 @@ TEST_CASE("listener delivers read batches to consumers and inbox, stop closes")
                               .interfaces = {{.driver = "Fake", .name = "fake0"}, {.driver = "Fake", .name = "gone"}}});
     const RxConsumer consumers[] = {{.fn = [](void*, const BusMessage&) { ++fake.consumed; }, .user = nullptr}};
 
-    CHECK_FALSE(iface_send(i, BusMessage{}));
-    CHECK(ifaces_start(ifaces, setup, consumers, nullptr) == 1);
+    CHECK_FALSE(IfaceSend(i, BusMessage{}));
+    CHECK(IfacesStart(ifaces, setup, consumers, nullptr) == 1);
     CHECK(setup.networks[0].interfaces[0].iface == 0);
     CHECK(setup.networks[0].interfaces[1].iface == -1);
     CHECK(fake.opened == 1);
 
-    const auto got = wait_inbox(i.inbox, 3);
+    const auto got = WaitInbox(i.inbox, 3);
     REQUIRE(got.size() == 3);
     CHECK(got[2].id == 0x102);
     CHECK(fake.consumed == 3);
     CHECK(i.total_bits > 0);
-    CHECK(iface_send(i, BusMessage{}));
+    CHECK(IfaceSend(i, BusMessage{}));
     CHECK(fake.sent == 1);
 
-    ifaces_stop(ifaces);
+    IfacesStop(ifaces);
     CHECK(fake.closed == 1);
     CHECK_FALSE(i.listener.joinable());
-    CHECK_FALSE(iface_send(i, BusMessage{}));
+    CHECK_FALSE(IfaceSend(i, BusMessage{}));
     CHECK(fake.sent == 1);
 }
 
@@ -130,7 +130,7 @@ TEST_CASE("an interface that fails to open is marked failed and not counted as u
     for (const char* name : {"fake0", "dead0", "fake1"})
     {
         auto& i = ifaces.emplace_back();
-        i.ops = &fake_driver;
+        i.ops = &kFakeDriver;
         i.info.name = name;
         i.index = static_cast<uint16_t>(ifaces.size() - 1);
     }
@@ -141,14 +141,14 @@ TEST_CASE("an interface that fails to open is marked failed and not counted as u
                                              {.driver = "Fake", .name = "fake1", .enabled = false},
                                              {.driver = "Fake", .name = "gone"}}});
 
-    CHECK(ifaces_start(ifaces, setup, {}, nullptr) == 1);
+    CHECK(IfacesStart(ifaces, setup, {}, nullptr) == 1);
     CHECK_FALSE(ifaces[0].failed);
     CHECK(ifaces[1].failed);
     CHECK_FALSE(ifaces[1].open);
-    const auto c = ifaces_link_count(ifaces, setup);
+    const auto c = IfacesLinkCount(ifaces, setup);
     CHECK(c.up == 1);
     CHECK(c.total == 3); // disabled fake1 left out, missing "gone" counts as down
-    ifaces_stop(ifaces);
+    IfacesStop(ifaces);
 }
 
 TEST_CASE("default setup leaves out interfaces that are down")
@@ -157,12 +157,12 @@ TEST_CASE("default setup leaves out interfaces that are down")
     for (const char* name : {"up0", "down0", "up1"})
     {
         auto& i = ifaces.emplace_back();
-        i.ops = &fake_driver;
+        i.ops = &kFakeDriver;
         i.info.name = name;
         i.info.up = std::strcmp(name, "down0") != 0;
     }
     Setup setup;
-    ifaces_default_setup(ifaces, setup);
+    IfacesDefaultSetup(ifaces, setup);
     REQUIRE(setup.networks.size() == 2);
     CHECK(setup.networks[0].interfaces[0].name == "up0");
     CHECK(setup.networks[1].name == "Network 2");
@@ -176,11 +176,11 @@ TEST_CASE("a read error closes the interface and the listener reopens it a secon
     fake.reads = 1; // no first-read batch
     std::deque<Iface> ifaces;
     auto& i = ifaces.emplace_back();
-    i.ops = &fake_driver;
+    i.ops = &kFakeDriver;
     i.info.name = "fake0";
     Setup setup;
     setup.networks.push_back({.interfaces = {{.driver = "Fake", .name = "fake0"}}});
-    REQUIRE(ifaces_start(ifaces, setup, {}, nullptr) == 1);
+    REQUIRE(IfacesStart(ifaces, setup, {}, nullptr) == 1);
     const auto wait_failed = [&](bool failed)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
@@ -193,11 +193,11 @@ TEST_CASE("a read error closes the interface and the listener reopens it a secon
     fake.fail = true;
     REQUIRE(wait_failed(true));
     CHECK(fake.closed == 1);
-    CHECK_FALSE(iface_send(i, BusMessage{})); // closed meanwhile
+    CHECK_FALSE(IfaceSend(i, BusMessage{})); // closed meanwhile
     REQUIRE(wait_failed(false));
     CHECK(fake.opened == 2);
-    CHECK(iface_send(i, BusMessage{}));
-    ifaces_stop(ifaces);
+    CHECK(IfaceSend(i, BusMessage{}));
+    IfacesStop(ifaces);
     CHECK(fake.closed == 2);
 }
 
@@ -210,20 +210,20 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
         return;
     }
     std::vector<IfaceInfo> found;
-    socketcan_driver.enumerate(found);
+    kSocketcanDriver.enumerate(found);
     const auto it = std::find_if(found.begin(), found.end(), [](const IfaceInfo& f) { return f.name == "vcan0"; });
     REQUIRE(it != found.end());
     CHECK(it->details == "vcan");
-    CHECK((it->capabilities & iface_cap::canfd) != 0);
+    CHECK((it->capabilities & iface_cap::kCanfd) != 0);
 
     std::deque<Iface> ifaces;
     auto& i = ifaces.emplace_back();
-    i.ops = &socketcan_driver;
+    i.ops = &kSocketcanDriver;
     i.info = *it;
     i.index = 7;
     Setup setup;
     setup.networks.push_back({.interfaces = {{.driver = "SocketCAN", .name = "vcan0"}}});
-    REQUIRE(ifaces_start(ifaces, setup, {}, nullptr) == 1);
+    REQUIRE(IfacesStart(ifaces, setup, {}, nullptr) == 1);
 
     // An independent raw socket plays the other node, like cangen.
     const int peer = socket(PF_CAN, SOCK_RAW, CAN_RAW);
@@ -261,11 +261,11 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
     std::memcpy(&err.data[4], &pid, sizeof(pid));
     REQUIRE(write(peer, &err, sizeof(err)) == CAN_MTU);
 
-    BusMessage tx{.id = 0x321, .flags = bus_flag::extended};
-    set_length(tx, 6);
+    BusMessage tx{.id = 0x321, .flags = bus_flag::kExtended};
+    SetLength(tx, 6);
     tx.data[0] = 0x42;
     std::memcpy(&tx.data[2], &pid, sizeof(pid));
-    REQUIRE(iface_send(i, tx));
+    REQUIRE(IfaceSend(i, tx));
 
     auto ours = [pid](const std::vector<BusMessage>& all)
     {
@@ -275,7 +275,7 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
         for (const auto& m : all)
         {
             if ((m.id == 0x123 && tagged(m, 3)) || (m.id == 0x1ABCDEF0 && tagged(m, 0)) ||
-                (m.id == 0x321 && tagged(m, 2)) || (is_error_frame(m) && tagged(m, 4)))
+                (m.id == 0x321 && tagged(m, 2)) || (IsErrorFrame(m) && tagged(m, 4)))
             {
                 out.push_back(m);
             }
@@ -285,7 +285,7 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
     std::vector<BusMessage> got;
     for (int tries = 0; tries < 20 && got.size() < 4; ++tries)
     {
-        const auto more = ours(wait_inbox(i.inbox, 4 - got.size()));
+        const auto more = ours(WaitInbox(i.inbox, 4 - got.size()));
         got.insert(got.end(), more.begin(), more.end());
     }
 
@@ -293,14 +293,14 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
     // SO_RXQ_OVFL only reaches us on a received frame, so drops after the last
     // burst frame show up on a trailing sentinel (0x7AC), resent until one lands.
     IfaceStats stats;
-    REQUIRE(iface_stats(i, stats));
+    REQUIRE(ReadIfaceStats(i, stats));
     const auto drops_before = stats.rx_overruns;
-    constexpr int burst = 5000;
+    constexpr int kBurst = 5000;
     can_frame b{};
     b.can_id = 0x7AB;
     b.len = 5;
     std::memcpy(&b.data[1], &pid, sizeof(pid));
-    for (int k = 0; k < burst; ++k)
+    for (int k = 0; k < kBurst; ++k)
     {
         b.data[0] = static_cast<uint8_t>(k);
         REQUIRE(write(peer, &b, sizeof(b)) == CAN_MTU);
@@ -317,22 +317,22 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
     while (!sentinel_seen && std::chrono::steady_clock::now() < deadline)
     {
         REQUIRE(write(peer, &sentinel, sizeof(sentinel)) == CAN_MTU);
-        for (const auto& m : wait_inbox(i.inbox, 1))
+        for (const auto& m : WaitInbox(i.inbox, 1))
         {
             burst_got += m.id == 0x7AB && mine(m) ? 1 : 0;
             sentinel_seen = sentinel_seen || (m.id == 0x7AC && mine(m));
         }
     }
-    REQUIRE(iface_stats(i, stats));
-    ifaces_stop(ifaces);
+    REQUIRE(ReadIfaceStats(i, stats));
+    IfacesStop(ifaces);
     close(peer);
     const auto drops = static_cast<int>(stats.rx_overruns - drops_before);
     MESSAGE("burst: ", burst_got, " received, ", drops, " dropped");
     CHECK(sentinel_seen);
-    CHECK(burst_got <= burst);
+    CHECK(burst_got <= kBurst);
     // Foreign vcan0 traffic (other test runs) can add to the drop count, never subtract.
-    CHECK(burst_got + drops >= burst);
-    CHECK(stats.state == IfaceState::Ok);
+    CHECK(burst_got + drops >= kBurst);
+    CHECK(stats.state == IfaceState::kOk);
     REQUIRE(got.size() == 4);
 
     CHECK(got[0].id == 0x123);
@@ -343,16 +343,16 @@ TEST_CASE("SocketCAN on vcan0: RX from another socket, TX echo, error frames")
     CHECK(got[0].ts_ns > 0);
 
     CHECK(got[1].id == 0x1ABCDEF0);
-    CHECK(got[1].flags == (bus_flag::extended | bus_flag::fd | bus_flag::brs));
+    CHECK(got[1].flags == (bus_flag::kExtended | bus_flag::kFd | bus_flag::kBrs));
     CHECK(got[1].len == 12);
     CHECK(got[1].dlc == 9);
     CHECK(got[1].data[11] == 0x5A);
 
     CHECK(got[2].id == 0);
-    CHECK(got[2].errors == (bus_error::ack | bus_error::bus_off));
+    CHECK(got[2].errors == (bus_error::kAck | bus_error::kBusOff));
 
     CHECK(got[3].id == 0x321);
-    CHECK(got[3].flags == (bus_flag::extended | bus_flag::tx));
+    CHECK(got[3].flags == (bus_flag::kExtended | bus_flag::kTx));
     CHECK(got[3].len == 6);
     CHECK(got[3].data[0] == 0x42);
 }
@@ -365,10 +365,10 @@ TEST_CASE("SocketCAN read: one batched read returns at most max, the rest stays 
         return;
     }
     Iface i;
-    i.ops = &socketcan_driver;
+    i.ops = &kSocketcanDriver;
     i.info.name = "vcan0";
     i.info.details = "vcan"; // as enumerate: never `ip link set` (pkexec) the shared vcan
-    REQUIRE(socketcan_driver.open(i, IfaceConfig{.driver = "SocketCAN", .name = "vcan0"}));
+    REQUIRE(kSocketcanDriver.open(i, IfaceConfig{.driver = "SocketCAN", .name = "vcan0"}));
 
     const int peer = socket(PF_CAN, SOCK_RAW, CAN_RAW);
     REQUIRE(peer >= 0);
@@ -377,12 +377,12 @@ TEST_CASE("SocketCAN read: one batched read returns at most max, the rest stays 
     addr.can_ifindex = static_cast<int>(if_nametoindex("vcan0"));
     REQUIRE(bind(peer, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
     const auto pid = static_cast<uint32_t>(getpid());
-    constexpr int count = 10;
+    constexpr int kCount = 10;
     can_frame f{};
     f.can_id = 0x7AD;
     f.len = 5;
     std::memcpy(&f.data[1], &pid, sizeof(pid));
-    for (int k = 0; k < count; ++k)
+    for (int k = 0; k < kCount; ++k)
     {
         f.data[0] = static_cast<uint8_t>(k);
         REQUIRE(write(peer, &f, sizeof(f)) == CAN_MTU);
@@ -391,9 +391,9 @@ TEST_CASE("SocketCAN read: one batched read returns at most max, the rest stays 
     std::vector<int> seq;
     BusMessage out[3];
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (seq.size() < count && std::chrono::steady_clock::now() < deadline)
+    while (seq.size() < kCount && std::chrono::steady_clock::now() < deadline)
     {
-        const int n = socketcan_driver.read(i, out, 3, 100);
+        const int n = kSocketcanDriver.read(i, out, 3, 100);
         REQUIRE(n >= 0);
         CHECK(n <= 3);
         for (int k = 0; k < n; ++k)
@@ -404,10 +404,10 @@ TEST_CASE("SocketCAN read: one batched read returns at most max, the rest stays 
             }
         }
     }
-    socketcan_driver.close(i);
+    kSocketcanDriver.close(i);
     close(peer);
-    REQUIRE(seq.size() == count);
-    for (int k = 0; k < count; ++k)
+    REQUIRE(seq.size() == kCount);
+    for (int k = 0; k < kCount; ++k)
     {
         CHECK(seq[k] == k);
     }
@@ -420,13 +420,13 @@ TEST_CASE("SocketCAN stats report the controller's bitrate: can0 at 250k, 0 for 
     {
         std::deque<Iface> ifaces;
         auto& i = ifaces.emplace_back();
-        i.ops = &socketcan_driver;
+        i.ops = &kSocketcanDriver;
         i.info.name = name;
         IfaceStats st;
         // configure = false: never `ip link set` (pkexec) the bench adapter, just read it.
-        REQUIRE(socketcan_driver.open(i, IfaceConfig{.driver = "SocketCAN", .name = name, .configure = false}));
-        socketcan_driver.stats(i, st);
-        socketcan_driver.close(i);
+        REQUIRE(kSocketcanDriver.open(i, IfaceConfig{.driver = "SocketCAN", .name = name, .configure = false}));
+        kSocketcanDriver.stats(i, st);
+        kSocketcanDriver.close(i);
         return st;
     };
     if (if_nametoindex("vcan0") != 0)
@@ -439,7 +439,7 @@ TEST_CASE("SocketCAN stats report the controller's bitrate: can0 at 250k, 0 for 
     {
         MESSAGE("vcan0 not up, skipped");
     }
-    if (!socketcan_link_up("can0"))
+    if (!SocketcanLinkUp("can0"))
     {
         MESSAGE("can0 not up, skipped");
         return;
@@ -453,64 +453,64 @@ TEST_CASE("SocketCAN stats report the controller's bitrate: can0 at 250k, 0 for 
 TEST_CASE("SocketCAN link commands (GUI up/down, vcan add/delete)")
 {
     using V = std::vector<std::string>;
-    CHECK(ip_link_args(LinkOp::Up, "vcan0") == V{"link", "set", "vcan0", "up"}); // vcan: no bit timing
+    CHECK(IpLinkArgs(LinkOp::kUp, "vcan0") == V{"link", "set", "vcan0", "up"}); // vcan: no bit timing
     // Physical CAN: bit timing in the same call, ip-link(8) `type can` syntax.
     const IfaceConfig classic{.bitrate = 500000, .sample_point = 875};
-    CHECK(ip_link_args(LinkOp::Up, "can0", &classic)
+    CHECK(IpLinkArgs(LinkOp::kUp, "can0", &classic)
           == V{"link", "set", "can0", "up", "type", "can", "bitrate", "500000", "sample-point", "0.875",
                "listen-only", "off", "restart-ms", "0"});
     const IfaceConfig fd{.bitrate = 250000, .sample_point = 800, .can_fd = true, .fd_bitrate = 2000000,
                          .fd_sample_point = 750, .auto_restart = true, .auto_restart_ms = 100};
-    CHECK(ip_link_args(LinkOp::Up, "can1", &fd)
+    CHECK(IpLinkArgs(LinkOp::kUp, "can1", &fd)
           == V{"link", "set", "can1", "up", "type", "can", "bitrate", "250000", "sample-point", "0.800",
                "dbitrate", "2000000", "dsample-point", "0.750", "fd", "on", "listen-only", "off", "restart-ms", "100"});
-    CHECK(ip_link_args(LinkOp::Down, "can0") == V{"link", "set", "can0", "down"});
-    CHECK(ip_link_args(LinkOp::AddVcan, "vcan2") == V{"link", "add", "dev", "vcan2", "up", "type", "vcan"});
-    CHECK(ip_link_args(LinkOp::Delete, "vcan2") == V{"link", "delete", "vcan2"});
+    CHECK(IpLinkArgs(LinkOp::kDown, "can0") == V{"link", "set", "can0", "down"});
+    CHECK(IpLinkArgs(LinkOp::kAddVcan, "vcan2") == V{"link", "add", "dev", "vcan2", "up", "type", "vcan"});
+    CHECK(IpLinkArgs(LinkOp::kDelete, "vcan2") == V{"link", "delete", "vcan2"});
 
-    const V as_user = ip_command({"link", "delete", "vcan2"}, false);
+    const V as_user = IpCommand({"link", "delete", "vcan2"}, false);
     REQUIRE(as_user.size() == 5);
     CHECK(as_user[0] == "pkexec");
     CHECK(as_user[1].ends_with("ip")); // absolute when found: the polkit rule matches on the path
     CHECK(V(as_user.begin() + 2, as_user.end()) == V{"link", "delete", "vcan2"});
-    const V as_root = ip_command({"link", "set", "can0", "up"}, true);
+    const V as_root = IpCommand({"link", "set", "can0", "up"}, true);
     CHECK(as_root[0] == as_user[1]);
     CHECK(as_root.size() == 5);
 
-    CHECK(next_vcan_name([](const std::string&) { return false; }) == "vcan0");
-    CHECK(next_vcan_name([](const std::string& n) { return n == "vcan0" || n == "vcan1" || n == "vcan3"; }) == "vcan2");
+    CHECK(NextVcanName([](const std::string&) { return false; }) == "vcan0");
+    CHECK(NextVcanName([](const std::string& n) { return n == "vcan0" || n == "vcan1" || n == "vcan3"; }) == "vcan2");
 
-    CHECK_FALSE(socketcan_link_exists("nosuchcan9"));
-    CHECK_FALSE(socketcan_link_up("nosuchcan9"));
+    CHECK_FALSE(SocketcanLinkExists("nosuchcan9"));
+    CHECK_FALSE(SocketcanLinkUp("nosuchcan9"));
 #ifdef __linux__ // elsewhere no link exists
-    CHECK(socketcan_link_exists("lo"));
-    CHECK(socketcan_link_up("lo"));
+    CHECK(SocketcanLinkExists("lo"));
+    CHECK(SocketcanLinkUp("lo"));
 #endif
 }
 
 TEST_CASE("pkexec exit status and stderr classify the ip failure")
 {
     // Strings and exit codes from pkexec(1) in a sway session without a polkit agent.
-    CHECK(ip_result_classify(0, "") == IpResult::ok);
-    CHECK(ip_result_classify(127, "Error creating textual authentication agent: Error opening current "
+    CHECK(IpResultClassify(0, "") == IpResult::kOk);
+    CHECK(IpResultClassify(127, "Error creating textual authentication agent: Error opening current "
                                   "controlling terminal for the process (`/dev/tty'): No such device or address\n")
-          == IpResult::no_agent);
-    CHECK(ip_result_classify(127, "==== AUTHENTICATION FAILED ====\nError executing command as another user: "
+          == IpResult::kNoAgent);
+    CHECK(IpResultClassify(127, "==== AUTHENTICATION FAILED ====\nError executing command as another user: "
                                   "No authentication agent found.\n")
-          == IpResult::no_agent);
-    CHECK(ip_result_classify(126, "Error executing command as another user: Not authorized\n") == IpResult::denied);
-    CHECK(ip_result_classify(127, "") == IpResult::failed); // command not found
-    CHECK(ip_result_classify(2, "RTNETLINK answers: Operation not permitted\n") == IpResult::failed);
-    CHECK(ip_result_classify(-1, "") == IpResult::failed); // killed by a signal
+          == IpResult::kNoAgent);
+    CHECK(IpResultClassify(126, "Error executing command as another user: Not authorized\n") == IpResult::kDenied);
+    CHECK(IpResultClassify(127, "") == IpResult::kFailed); // command not found
+    CHECK(IpResultClassify(2, "RTNETLINK answers: Operation not permitted\n") == IpResult::kFailed);
+    CHECK(IpResultClassify(-1, "") == IpResult::kFailed); // killed by a signal
 }
 
 TEST_CASE("auto-baud hits on frames without error frames")
 {
     // Wrong rates show error frames, an idle rate shows nothing.
-    CHECK(autobaud_hit({.frames = 40, .errors = 0}));
-    CHECK_FALSE(autobaud_hit({.frames = 0, .errors = 7}));
-    CHECK_FALSE(autobaud_hit({.frames = 1, .errors = 3}));
-    CHECK_FALSE(autobaud_hit({})); // idle
-    CHECK_FALSE(autobaud_hit({.frames = 1, .errors = 0})); // one frame could be a fluke
-    CHECK_FALSE(autobaud_hit({.frames = 12, .errors = 1}));
+    CHECK(AutobaudHit({.frames = 40, .errors = 0}));
+    CHECK_FALSE(AutobaudHit({.frames = 0, .errors = 7}));
+    CHECK_FALSE(AutobaudHit({.frames = 1, .errors = 3}));
+    CHECK_FALSE(AutobaudHit({})); // idle
+    CHECK_FALSE(AutobaudHit({.frames = 1, .errors = 0})); // one frame could be a fluke
+    CHECK_FALSE(AutobaudHit({.frames = 12, .errors = 1}));
 }

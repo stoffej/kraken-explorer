@@ -84,7 +84,7 @@ Left:
 Performance (numbers in `docs/performance-baseline.md`): playing into the trace runs at 14–19M
 frames/s against 41–45M on Linux and the first decode over a mapped cache is about 10x slower.
 Not yet profiled; page faults on the mapping and on fresh trace memory are the first suspect.
-There is no RAM-backed cache build on Windows (`file_ram` returns none), every first load writes
+There is no RAM-backed cache build on Windows (`FileRam` returns none), every first load writes
 the cache to disk.
 
 Deliberate simplifications in the Windows code are mostly not marked `// ponytail:` yet (markers

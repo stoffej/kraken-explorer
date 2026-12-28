@@ -15,24 +15,24 @@ TEST_CASE("open recent keeps 8 unique paths, newest first")
     MainMenu menu;
     for (int i = 0; i < 10; ++i)
     {
-        menu_add_recent(menu, "/w/" + std::to_string(i) + ".kraken");
+        MenuAddRecent(menu, "/w/" + std::to_string(i) + ".kraken");
     }
-    menu_add_recent(menu, "/w/5.kraken");
-    REQUIRE(menu.recent_files.size() == max_recent_files);
+    MenuAddRecent(menu, "/w/5.kraken");
+    REQUIRE(menu.recent_files.size() == kMaxRecentFiles);
     CHECK(menu.recent_files[0] == "/w/5.kraken");
     CHECK(menu.recent_files[1] == "/w/9.kraken");
     CHECK(menu.recent_files.back() == "/w/2.kraken"); // 0 and 1 fell off
 }
 
-static void frame(App& app)
+static void Frame(App& app)
 {
     ImGui::NewFrame();
-    draw_main_menu(app);
+    DrawMainMenu(app);
     ImGui::EndFrame();
 }
 
 // Presses chord for one frame (routes are resolved from the previous frame, so warm up first).
-static void press(App& app, ImGuiKeyChord chord)
+static void Press(App& app, ImGuiKeyChord chord)
 {
     ImGuiIO& io = ImGui::GetIO();
     const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
@@ -46,7 +46,7 @@ static void press(App& app, ImGuiKeyChord chord)
             }
         }
         io.AddKeyEvent(key, down);
-        frame(app);
+        Frame(app);
     }
 }
 
@@ -55,45 +55,45 @@ TEST_CASE("shortcuts of mainwindow.cpp trigger their commands")
     const UiTest ui;
     {
         App app;
-        frame(app);
+        Frame(app);
 
-        press(app, ImGuiKey_F5);
-        CHECK(menu_take(app.menu, Command::MeasurementStart));
-        CHECK_FALSE(menu_take(app.menu, Command::MeasurementStart)); // taken once
+        Press(app, ImGuiKey_F5);
+        CHECK(MenuTake(app.menu, Command::kMeasurementStart));
+        CHECK_FALSE(MenuTake(app.menu, Command::kMeasurementStart)); // taken once
 
         app.measuring = true; // Start and Setup are disabled while measuring
-        press(app, ImGuiKey_F5);
-        press(app, ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_S);
-        CHECK_FALSE(menu_take(app.menu, Command::MeasurementStart));
-        CHECK_FALSE(menu_take(app.menu, Command::Setup));
-        press(app, ImGuiMod_Shift | ImGuiKey_F5);
-        CHECK(menu_take(app.menu, Command::MeasurementStop));
+        Press(app, ImGuiKey_F5);
+        Press(app, ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_S);
+        CHECK_FALSE(MenuTake(app.menu, Command::kMeasurementStart));
+        CHECK_FALSE(MenuTake(app.menu, Command::kSetup));
+        Press(app, ImGuiMod_Shift | ImGuiKey_F5);
+        CHECK(MenuTake(app.menu, Command::kMeasurementStop));
 
-        press(app, ImGuiMod_Ctrl | ImGuiKey_R);
+        Press(app, ImGuiMod_Ctrl | ImGuiKey_R);
         CHECK(app.menu.record_armed);
-        press(app, ImGuiMod_Ctrl | ImGuiKey_R);
+        Press(app, ImGuiMod_Ctrl | ImGuiKey_R);
         CHECK_FALSE(app.menu.record_armed);
 
-        press(app, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S);
-        CHECK(menu_take(app.menu, Command::WorkspaceSaveAs));
-        CHECK_FALSE(menu_take(app.menu, Command::WorkspaceSave));
-        press(app, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B);
-        CHECK(menu_take(app.menu, Command::StandaloneGraph));
+        Press(app, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S);
+        CHECK(MenuTake(app.menu, Command::kWorkspaceSaveAs));
+        CHECK_FALSE(MenuTake(app.menu, Command::kWorkspaceSave));
+        Press(app, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B);
+        CHECK(MenuTake(app.menu, Command::kStandaloneGraph));
 
         const BusMessage m{.id = 0x123};
-        trace_append(app.trace, {&m, 1});
-        press(app, ImGuiKey_Escape);
-        CHECK(trace_size(app.trace) == 0);
-        CHECK(menu_take(app.menu, Command::TraceClear));
+        TraceAppend(app.trace, {&m, 1});
+        Press(app, ImGuiKey_Escape);
+        CHECK(TraceSize(app.trace) == 0);
+        CHECK(MenuTake(app.menu, Command::kTraceClear));
 
-        press(app, ImGuiMod_Alt | ImGuiKey_F4);
+        Press(app, ImGuiMod_Alt | ImGuiKey_F4);
         CHECK(app.quit);
     }
 }
 
 // Moves the mouse along the control bar until the item with id is hovered, then clicks it.
 // Disabled items are hovered too (ImGui sets HoveredId for their tooltips) but ignore the click.
-static bool click_control_bar(App& app, const char* id, const char* inner = nullptr)
+static bool ClickControlBar(App& app, const char* id, const char* inner = nullptr)
 {
     ImGuiIO& io = ImGui::GetIO();
     ImGuiWindow* bar = ImGui::FindWindowByName("##control_bar");
@@ -104,13 +104,13 @@ static bool click_control_bar(App& app, const char* id, const char* inner = null
         for (float x = bar->Pos.x + 2.0f; x < bar->Pos.x + bar->Size.x; x += 6.0f)
         {
             io.AddMousePosEvent(x, y);
-            frame(app);
+            Frame(app);
             if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame == target)
             {
                 io.AddMouseButtonEvent(0, true);
-                frame(app);
+                Frame(app);
                 io.AddMouseButtonEvent(0, false);
-                frame(app);
+                Frame(app);
                 return true;
             }
         }
@@ -127,8 +127,8 @@ TEST_CASE("control bar buttons trigger their commands, also when it wraps")
         CAPTURE(width);
         io.DisplaySize = {width, 800};
         App app;
-        frame(app);
-        frame(app); // the bar takes last frame's content height
+        Frame(app);
+        Frame(app); // the bar takes last frame's content height
 
         const ImGuiWindow* bar = ImGui::FindWindowByName("##control_bar");
         const float height = bar->Size.y;
@@ -138,32 +138,32 @@ TEST_CASE("control bar buttons trigger their commands, also when it wraps")
         }
 
         // Icon + text buttons: the id is "##icon_text" under the label.
-        REQUIRE(click_control_bar(app, "Open", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::WorkspaceOpen));
+        REQUIRE(ClickControlBar(app, "Open", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kWorkspaceOpen));
         CHECK(app.menu.pending.none()); // nothing else fired while the mouse moved
-        REQUIRE(click_control_bar(app, "Save", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::WorkspaceSave));
+        REQUIRE(ClickControlBar(app, "Save", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kWorkspaceSave));
 
         // The Start pill is taller than a normal frame, so the bar is too.
         CHECK(height > ImGui::GetFrameHeight() + 8.0f);
-        REQUIRE(click_control_bar(app, "Release the Kraken", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::MeasurementStart));
+        REQUIRE(ClickControlBar(app, "Release the Kraken", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kMeasurementStart));
 
-        REQUIRE(click_control_bar(app, "Record", "##icon_text"));
+        REQUIRE(ClickControlBar(app, "Record", "##icon_text"));
         CHECK(app.menu.record_armed);
-        CHECK(menu_take(app.menu, Command::Record));
+        CHECK(MenuTake(app.menu, Command::kRecord));
 
-        REQUIRE(click_control_bar(app, "Setup Interface...", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::Setup));
-        REQUIRE(click_control_bar(app, "Replay", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::NewReplayView));
-        REQUIRE(click_control_bar(app, "DBC Editor", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::NewDbcEditor));
-        REQUIRE(click_control_bar(app, "Convert", "##icon_text"));
-        CHECK(menu_take(app.menu, Command::Convert));
+        REQUIRE(ClickControlBar(app, "Setup Interface...", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kSetup));
+        REQUIRE(ClickControlBar(app, "Replay", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kNewReplayView));
+        REQUIRE(ClickControlBar(app, "DBC Editor", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kNewDbcEditor));
+        REQUIRE(ClickControlBar(app, "Convert", "##icon_text"));
+        CHECK(MenuTake(app.menu, Command::kConvert));
         app.measuring = true; // disabled like the menu item while measuring (still hovered)
-        REQUIRE(click_control_bar(app, "Setup Interface...", "##icon_text"));
-        CHECK_FALSE(menu_take(app.menu, Command::Setup));
+        REQUIRE(ClickControlBar(app, "Setup Interface...", "##icon_text"));
+        CHECK_FALSE(MenuTake(app.menu, Command::kSetup));
     }
 }
 
@@ -171,26 +171,26 @@ TEST_CASE("control bar buttons trigger their commands, also when it wraps")
 TEST_CASE("shortcuts: chord names parse back, user overrides win, labels find commands")
 {
     const UiTest ui;
-    CHECK(chord_parse("Ctrl+Shift+T") == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T));
-    CHECK(chord_parse("F5") == ImGuiKey_F5);
-    CHECK(chord_parse("None") == ImGuiKey_None);
-    CHECK(chord_parse("") == ImGuiKey_None);
-    CHECK(chord_parse("Ctrl+Nope") == -1);
-    CHECK(chord_parse("Bogus+T") == -1);
+    CHECK(ChordParse("Ctrl+Shift+T") == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T));
+    CHECK(ChordParse("F5") == ImGuiKey_F5);
+    CHECK(ChordParse("None") == ImGuiKey_None);
+    CHECK(ChordParse("") == ImGuiKey_None);
+    CHECK(ChordParse("Ctrl+Nope") == -1);
+    CHECK(ChordParse("Bogus+T") == -1);
     for (const int chord : {ImGuiMod_Ctrl | ImGuiKey_R, ImGuiMod_Alt | ImGuiKey_F4, ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_S, int{ImGuiKey_Escape}})
     {
-        CHECK(chord_parse(chord_name(chord)) == chord);
+        CHECK(ChordParse(ChordName(chord)) == chord);
     }
     MainMenu menu;
-    CHECK(command_chord(menu, Command::NewTraceView) == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T));
-    menu.chords[static_cast<std::size_t>(Command::NewTraceView)] = ImGuiMod_Ctrl | ImGuiKey_K;
-    CHECK(command_chord(menu, Command::NewTraceView) == (ImGuiMod_Ctrl | ImGuiKey_K));
-    CHECK(std::string(command_shortcut(menu, Command::NewTraceView)) == "Ctrl+K");
-    menu.chords[static_cast<std::size_t>(Command::NewTraceView)] = ImGuiKey_None;
-    CHECK(std::string(command_shortcut(menu, Command::NewTraceView)).empty());
-    CHECK(command_by_label("Tab") == Command::NewTraceView);
-    CHECK(command_by_label("Graph View") == Command::NewGraphView); // not the "##widget" one
-    CHECK(command_by_label("Nope") == Command::Count);
+    CHECK(CommandChord(menu, Command::kNewTraceView) == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T));
+    menu.chords[static_cast<std::size_t>(Command::kNewTraceView)] = ImGuiMod_Ctrl | ImGuiKey_K;
+    CHECK(CommandChord(menu, Command::kNewTraceView) == (ImGuiMod_Ctrl | ImGuiKey_K));
+    CHECK(std::string(CommandShortcut(menu, Command::kNewTraceView)) == "Ctrl+K");
+    menu.chords[static_cast<std::size_t>(Command::kNewTraceView)] = ImGuiKey_None;
+    CHECK(std::string(CommandShortcut(menu, Command::kNewTraceView)).empty());
+    CHECK(CommandByLabel("Tab") == Command::kNewTraceView);
+    CHECK(CommandByLabel("Graph View") == Command::kNewGraphView); // not the "##widget" one
+    CHECK(CommandByLabel("Nope") == Command::kCount);
 }
 
 TEST_CASE("shortcuts: every capturable key round-trips through chord_name / chord_parse with any modifiers")
@@ -202,7 +202,7 @@ TEST_CASE("shortcuts: every capturable key round-trips through chord_name / chor
         const auto key = static_cast<ImGuiKey>(k);
         const bool modifier = (key >= ImGuiKey_LeftCtrl && key <= ImGuiKey_RightSuper) || key >= ImGuiKey_ReservedForModCtrl;
         const bool mouse = key >= ImGuiKey_MouseLeft && key <= ImGuiKey_MouseWheelY;
-        if (modifier || mouse) // chord_capture never returns these
+        if (modifier || mouse) // ChordCapture never returns these
         {
             continue;
         }
@@ -210,16 +210,16 @@ TEST_CASE("shortcuts: every capturable key round-trips through chord_name / chor
                                ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiMod_Alt | ImGuiMod_Super})
         {
             const int chord = mods | k;
-            const std::string name = chord_name(chord);
+            const std::string name = ChordName(chord);
             INFO("key ", k, " name '", name, "'");
-            CHECK(chord_parse(name) == chord); // what Settings writes to the ini must read back
+            CHECK(ChordParse(name) == chord); // what Settings writes to the ini must read back
             ++checked;
         }
     }
     CHECK(checked > 400);
-    CHECK(chord_parse("Shift+Ctrl+T") == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T)); // any modifier order
-    CHECK(chord_parse("Ctrl+") == -1);
-    CHECK(chord_parse("+T") == -1);
-    CHECK(chord_parse("Ctrl+Ctrl+T") == (ImGuiMod_Ctrl | ImGuiKey_T));
-    CHECK(chord_parse("ctrl+t") == -1); // case matters, as GetKeyName spells them
+    CHECK(ChordParse("Shift+Ctrl+T") == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T)); // any modifier order
+    CHECK(ChordParse("Ctrl+") == -1);
+    CHECK(ChordParse("+T") == -1);
+    CHECK(ChordParse("Ctrl+Ctrl+T") == (ImGuiMod_Ctrl | ImGuiKey_T));
+    CHECK(ChordParse("ctrl+t") == -1); // case matters, as GetKeyName spells them
 }

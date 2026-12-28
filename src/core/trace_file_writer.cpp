@@ -44,18 +44,18 @@
 namespace
 {
 
-void write_bytes(std::ostream& out, const std::vector<uint8_t>& bytes)
+void WriteBytes(std::ostream& out, const std::vector<uint8_t>& bytes)
 {
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 }
 
-void append_raw(std::vector<uint8_t>& out, std::string_view s)
+void AppendRaw(std::vector<uint8_t>& out, std::string_view s)
 {
     out.insert(out.end(), s.begin(), s.end());
 }
 
 // TXBLOCK / MDBLOCK size: 24-byte header + text + NUL, padded to 8 bytes.
-[[nodiscard]] constexpr uint64_t mdf_text_block_size(std::string_view text) noexcept
+[[nodiscard]] constexpr uint64_t MdfTextBlockSize(std::string_view text) noexcept
 {
     return (24 + static_cast<uint64_t>(text.size()) + 1 + 7) & ~uint64_t{7};
 }
@@ -75,24 +75,24 @@ struct MdfChannel
 };
 
 
-[[nodiscard]] int64_t now_ns()
+[[nodiscard]] int64_t NowNs()
 {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-constexpr std::size_t line_chunk = std::size_t{1} << 16; // frames per chunk; a chunk starts at a multiple
+constexpr std::size_t kLineChunk = std::size_t{1} << 16; // frames per chunk; a chunk starts at a multiple
 
-// Every frame's bytes, encoded on up to 16 threads in chunks of line_chunk frames and handed to
+// Every frame's bytes, encoded on up to 16 threads in chunks of kLineChunk frames and handed to
 // sink in file order: one thread formatted ~3.7M text lines/s (a 2 GB candump took 12 s), the
 // binary records are as independent. encode(buf, m, i) appends frame i's bytes and may only read
 // shared state. Exceptions from a chunk (a stopped write) reach the caller.
 template <class Buffer, class Frames, class Encode, class Sink>
-void encode_parallel(const Frames& messages, const Encode& encode, const Sink& sink)
+void EncodeParallel(const Frames& messages, const Encode& encode, const Sink& sink)
 {
-    constexpr std::size_t chunk = line_chunk;
+    constexpr std::size_t kChunk = kLineChunk;
     const std::size_t n = std::ranges::size(messages);
-    const std::size_t chunks = (n + chunk - 1) / chunk;
+    const std::size_t chunks = (n + kChunk - 1) / kChunk;
     const std::size_t threads = std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 16);
     std::vector<Buffer> bufs(threads);
     std::vector<std::future<void>> inflight(threads);
@@ -102,7 +102,7 @@ void encode_parallel(const Frames& messages, const Encode& encode, const Sink& s
         {
             Buffer& b = bufs[k % threads];
             b.clear();
-            for (std::size_t i = k * chunk; i < std::min(n, (k + 1) * chunk); ++i)
+            for (std::size_t i = k * kChunk; i < std::min(n, (k + 1) * kChunk); ++i)
             {
                 encode(b, messages[i], i);
             }
@@ -124,20 +124,20 @@ void encode_parallel(const Frames& messages, const Encode& encode, const Sink& s
 }
 
 template <class Frames, class Line>
-void write_lines(std::ostream& out, const Frames& messages, const Line& line)
+void WriteLines(std::ostream& out, const Frames& messages, const Line& line)
 {
-    encode_parallel<std::string>(messages, line, [&](const std::string& t) { out.write(t.data(), static_cast<std::streamsize>(t.size())); });
+    EncodeParallel<std::string>(messages, line, [&](const std::string& t) { out.write(t.data(), static_cast<std::streamsize>(t.size())); });
 }
 
 template <class Frames, class Encode>
-void write_records(std::ostream& out, const Frames& messages, const Encode& encode)
+void WriteRecords(std::ostream& out, const Frames& messages, const Encode& encode)
 {
-    encode_parallel<std::vector<uint8_t>>(messages, encode, [&](const std::vector<uint8_t>& b) { write_bytes(out, b); });
+    EncodeParallel<std::vector<uint8_t>>(messages, encode, [&](const std::vector<uint8_t>& b) { WriteBytes(out, b); });
 }
 
 // Linux candump -L lines.
 template <class Frames>
-void write_candump(std::ostream& out, const Frames& messages, const IfaceNameFn& iface_name)
+void WriteCandump(std::ostream& out, const Frames& messages, const IfaceNameFn& iface_name)
 {
     std::vector<std::string> names; // iface_name per interface, looked up once (it returns a new string)
     for (const BusMessage& m : messages)
@@ -151,9 +151,9 @@ void write_candump(std::ostream& out, const Frames& messages, const IfaceNameFn&
             names[m.iface] = iface_name(m.iface);
         }
     }
-    write_lines(out, messages, [&](std::string& t, const BusMessage& m, std::size_t)
+    WriteLines(out, messages, [&](std::string& t, const BusMessage& m, std::size_t)
     {
-        append_candump_line(t, m, names[m.iface]);
+        AppendCandumpLine(t, m, names[m.iface]);
         t += '\n';
     });
 }
@@ -161,11 +161,11 @@ void write_candump(std::ostream& out, const Frames& messages, const IfaceNameFn&
 // Vector ASC; times relative to the earliest message (the trace may be unsorted), channels numbered 1.. in order
 // of first appearance. An empty trace still gets header and footer.
 template <class Frames>
-void write_vector_asc(std::ostream& out, const Frames& messages)
+void WriteVectorAsc(std::ostream& out, const Frames& messages)
 {
     using namespace std::chrono;
     // One pass for the earliest time and the channel numbers (1.. in order of first appearance).
-    int64_t start_ns = messages.empty() ? now_ns() : INT64_MAX;
+    int64_t start_ns = messages.empty() ? NowNs() : INT64_MAX;
     std::vector<int> channel; // per iface, 0 = not seen
     int channels = 0;
     for (const BusMessage& m : messages)
@@ -182,25 +182,25 @@ void write_vector_asc(std::ostream& out, const Frames& messages)
     }
 
     std::string line;
-    append_asc_header(line, system_clock::time_point(duration_cast<system_clock::duration>(nanoseconds(start_ns))));
+    AppendAscHeader(line, system_clock::time_point(duration_cast<system_clock::duration>(nanoseconds(start_ns))));
     out << line;
-    write_lines(out, messages, [&](std::string& t, const BusMessage& m, std::size_t)
+    WriteLines(out, messages, [&](std::string& t, const BusMessage& m, std::size_t)
     {
-        append_asc_line(t, m, start_ns, channel[m.iface]);
+        AppendAscLine(t, m, start_ns, channel[m.iface]);
         t += '\n';
     });
-    out << asc_footer << '\n';
+    out << kAscFooter << '\n';
 }
 
 // PEAK PCAN trace 2.1; like ASC, times relative to the earliest message and buses numbered 1.. in order of first
 // appearance. LIN frames have no TRC representation and are left out.
 template <class Frames>
-void write_trc(std::ostream& out, const Frames& messages)
+void WriteTrc(std::ostream& out, const Frames& messages)
 {
     // One pass for the earliest time, the bus numbers (1.. in order of first appearance) and the
     // message numbers (CAN frames only) at each 64k-frame mark, so the lines format in parallel.
-    constexpr std::size_t mark = line_chunk;
-    int64_t start_ns = messages.empty() ? now_ns() : INT64_MAX;
+    constexpr std::size_t kMark = kLineChunk;
+    int64_t start_ns = messages.empty() ? NowNs() : INT64_MAX;
     std::vector<int> bus;
     int buses = 0;
     std::vector<uint64_t> number_at; // CAN frames before frame k * mark
@@ -208,12 +208,12 @@ void write_trc(std::ostream& out, const Frames& messages)
     std::size_t i = 0;
     for (const BusMessage& m : messages)
     {
-        if (i++ % mark == 0)
+        if (i++ % kMark == 0)
         {
             number_at.push_back(can_frames);
         }
         start_ns = std::min(start_ns, m.ts_ns);
-        if (m.type != BusType::CAN)
+        if (m.type != BusType::kCan)
         {
             continue;
         }
@@ -229,20 +229,20 @@ void write_trc(std::ostream& out, const Frames& messages)
     }
 
     std::string line;
-    append_trc_header(line, start_ns);
+    AppendTrcHeader(line, start_ns);
     out << line;
-    write_lines(out, messages, [&](std::string& t, const BusMessage& m, std::size_t index)
+    WriteLines(out, messages, [&](std::string& t, const BusMessage& m, std::size_t index)
     {
         static thread_local uint64_t number = 0; // this thread's chunk: CAN frames so far
-        if (index % line_chunk == 0)
+        if (index % kLineChunk == 0)
         {
-            number = number_at[index / mark];
+            number = number_at[index / kMark];
         }
-        if (m.type != BusType::CAN)
+        if (m.type != BusType::kCan)
         {
             return;
         }
-        append_trc_line(t, m, ++number, start_ns, bus[m.iface]);
+        AppendTrcLine(t, m, ++number, start_ns, bus[m.iface]);
         t += "\r\n";
     });
 }
@@ -252,28 +252,28 @@ void write_trc(std::ostream& out, const Frames& messages)
 //   | CAN_ID (canid_t, see core/socket_can.h: flags, error classes for error frames)
 //   | DLC (payload length) | Dir (0 = Rx, 1 = Tx) | DataBytes (64-byte array)
 template <class Frames>
-void write_vector_mdf(std::ostream& out, const Frames& messages)
+void WriteVectorMdf(std::ostream& out, const Frames& messages)
 {
     // The master channel t must be non-decreasing; frames of several interfaces may not be.
     if (!std::ranges::is_sorted(messages, {}, &BusMessage::ts_ns))
     {
         std::vector<BusMessage> sorted(messages.begin(), messages.end());
         std::ranges::stable_sort(sorted, {}, &BusMessage::ts_ns);
-        write_vector_mdf(out, std::span<const BusMessage>(sorted));
+        WriteVectorMdf(out, std::span<const BusMessage>(sorted));
         return;
     }
-    const int64_t t_start_ns = messages.empty() ? now_ns() / 1000000 * 1000000 : messages.front().ts_ns;
+    const int64_t t_start_ns = messages.empty() ? NowNs() / 1000000 * 1000000 : messages.front().ts_ns;
     std::vector<uint8_t> b;
-    (void)append_mdf_header(b, t_start_ns, static_cast<uint64_t>(messages.size()), false);
-    write_bytes(out, b);
-    write_records(out, messages, [&](std::vector<uint8_t>& r, const BusMessage& m, std::size_t)
+    (void)AppendMdfHeader(b, t_start_ns, static_cast<uint64_t>(messages.size()), false);
+    WriteBytes(out, b);
+    WriteRecords(out, messages, [&](std::vector<uint8_t>& r, const BusMessage& m, std::size_t)
     {
-        append_mdf_record(r, m, t_start_ns);
+        AppendMdfRecord(r, m, t_start_ns);
     });
 }
 
 // Windows SYSTEMTIME of a UTC ns timestamp: year, month, day of week, day, hour, minute, second, ms.
-void append_systemtime(std::vector<uint8_t>& b, int64_t ns)
+void AppendSystemtime(std::vector<uint8_t>& b, int64_t ns)
 {
     using namespace std::chrono;
     const sys_time<nanoseconds> t{nanoseconds{ns}};
@@ -285,7 +285,7 @@ void append_systemtime(std::vector<uint8_t>& b, int64_t ns)
                              static_cast<unsigned>(hms.hours().count()), static_cast<unsigned>(hms.minutes().count()),
                              static_cast<unsigned>(hms.seconds().count()), static_cast<unsigned>(hms.subseconds().count())})
     {
-        append_le(b, static_cast<uint16_t>(v));
+        AppendLe(b, static_cast<uint16_t>(v));
     }
 }
 
@@ -297,34 +297,34 @@ void append_systemtime(std::vector<uint8_t>& b, int64_t ns)
 // goes out as a LIN_MESSAGE (Vector has LIN_RCV_ERROR for it).
 // One BLF object (CAN, CAN FD, error, LIN, LIN sleep/wakeup) of m, padded as the readers expect.
 // Returns its size, so a first pass can size the file without building it.
-std::size_t append_blf_object(std::vector<uint8_t>* inner_ptr, const BusMessage& m, int64_t start)
+std::size_t AppendBlfObject(std::vector<uint8_t>* inner_ptr, const BusMessage& m, int64_t start)
 {
-    const bool fd = has_flag(m, bus_flag::fd);
-    const bool lin = m.type == BusType::LIN;
-    const uint32_t type = lin ? (has_flag(m, bus_flag::lin_sleep | bus_flag::lin_wakeup) ? 20
-                                 : (m.errors & bus_error::lin_checksum_error) != 0 ? 12 : 11)
-                              : is_error_frame(m) ? 73 : fd ? 101 : 1;
+    const bool fd = HasFlag(m, bus_flag::kFd);
+    const bool lin = m.type == BusType::kLin;
+    const uint32_t type = lin ? (HasFlag(m, bus_flag::kLinSleep | bus_flag::kLinWakeup) ? 20
+                                 : (m.errors & bus_error::kLinChecksumError) != 0 ? 12 : 11)
+                              : IsErrorFrame(m) ? 73 : fd ? 101 : 1;
     const uint32_t body = type == 73 ? 32 : type == 101 ? 40u + m.len : type == 20 ? 8 : lin ? 24 : 16;
-    const uint32_t id = can_id(m) | (has_flag(m, bus_flag::extended) ? 0x80000000u : 0);
+    const uint32_t id = CanId(m) | (HasFlag(m, bus_flag::kExtended) ? 0x80000000u : 0);
     if (inner_ptr == nullptr)
     {
         return 32 + body + body % 4;
     }
     std::vector<uint8_t>& inner = *inner_ptr;
-    append_raw(inner, "LOBJ");
-    append_le(inner, uint16_t{32});        // header size
-    append_le(inner, uint16_t{1});         // header version
-    append_le(inner, uint32_t{32 + body}); // object size
-    append_le(inner, type);
-    append_le(inner, uint32_t{2});         // flags: TIME_ONE_NANS
-    append_le(inner, uint16_t{0});         // client index
-    append_le(inner, uint16_t{0});         // object version
-    append_le(inner, static_cast<uint64_t>(std::max<int64_t>(0, m.ts_ns - start)));
+    AppendRaw(inner, "LOBJ");
+    AppendLe(inner, uint16_t{32});        // header size
+    AppendLe(inner, uint16_t{1});         // header version
+    AppendLe(inner, uint32_t{32 + body}); // object size
+    AppendLe(inner, type);
+    AppendLe(inner, uint32_t{2});         // flags: TIME_ONE_NANS
+    AppendLe(inner, uint16_t{0});         // client index
+    AppendLe(inner, uint16_t{0});         // object version
+    AppendLe(inner, static_cast<uint64_t>(std::max<int64_t>(0, m.ts_ns - start)));
     const auto channel = static_cast<uint16_t>(m.iface + 1);
     if (type == 73)
     {
-        append_le(inner, channel);
-        append_le(inner, uint16_t{0});     // length
+        AppendLe(inner, channel);
+        AppendLe(inner, uint16_t{0});     // length
         inner.resize(inner.size() + 28);   // flags, ecc, position, dlc, frame length, id, ext flags, data
     }
     else if (type == 101)
@@ -333,39 +333,39 @@ std::size_t append_blf_object(std::vector<uint8_t>* inner_ptr, const BusMessage&
         inner.push_back(m.dlc);
         inner.push_back(m.len);            // valid data bytes
         inner.push_back(0);                // tx count
-        append_le(inner, id);
-        append_le(inner, uint32_t{0});     // frame length
-        append_le(inner, uint32_t{0x1000u | (has_flag(m, bus_flag::brs) ? 0x2000u : 0u)}); // EDL, BRS
+        AppendLe(inner, id);
+        AppendLe(inner, uint32_t{0});     // frame length
+        AppendLe(inner, uint32_t{0x1000u | (HasFlag(m, bus_flag::kBrs) ? 0x2000u : 0u)}); // EDL, BRS
         inner.resize(inner.size() + 18);   // bit timings, offsets, bit count
-        inner.push_back(has_flag(m, bus_flag::tx) ? 1 : 0);
+        inner.push_back(HasFlag(m, bus_flag::kTx) ? 1 : 0);
         inner.push_back(0);                // ext data offset
-        append_le(inner, uint32_t{0});     // crc
+        AppendLe(inner, uint32_t{0});     // crc
         inner.insert(inner.end(), m.data.begin(), m.data.begin() + m.len);
     }
     else if (type == 20)
     {
-        append_le(inner, channel);
+        AppendLe(inner, channel);
         inner.push_back(0);                // reason
-        inner.push_back(has_flag(m, bus_flag::lin_wakeup) ? 0x02 : 0); // flags bit 1: awake after this event
-        append_le(inner, uint32_t{0});
+        inner.push_back(HasFlag(m, bus_flag::kLinWakeup) ? 0x02 : 0); // flags bit 1: awake after this event
+        AppendLe(inner, uint32_t{0});
     }
     else if (lin)
     {
-        append_le(inner, channel);
+        AppendLe(inner, channel);
         inner.push_back(static_cast<uint8_t>(m.id));
         inner.push_back(m.len);
         inner.insert(inner.end(), m.data.begin(), m.data.begin() + 8);
         inner.resize(inner.size() + 4);    // fsm id, fsm state, header time, full time
-        append_le(inner, uint16_t{0});     // crc
-        inner.push_back(has_flag(m, bus_flag::tx) ? 1 : 0);
+        AppendLe(inner, uint16_t{0});     // crc
+        inner.push_back(HasFlag(m, bus_flag::kTx) ? 1 : 0);
         inner.resize(inner.size() + 5);    // reserved
     }
     else
     {
-        append_le(inner, channel);
-        inner.push_back(static_cast<uint8_t>((has_flag(m, bus_flag::tx) ? 0x01 : 0) | (has_flag(m, bus_flag::rtr) ? 0x80 : 0)));
+        AppendLe(inner, channel);
+        inner.push_back(static_cast<uint8_t>((HasFlag(m, bus_flag::kTx) ? 0x01 : 0) | (HasFlag(m, bus_flag::kRtr) ? 0x80 : 0)));
         inner.push_back(m.dlc);
-        append_le(inner, id);
+        AppendLe(inner, id);
         inner.insert(inner.end(), m.data.begin(), m.data.begin() + 8);
     }
     inner.resize(inner.size() + body % 4); // padding, as the readers expect
@@ -373,9 +373,9 @@ std::size_t append_blf_object(std::vector<uint8_t>* inner_ptr, const BusMessage&
 }
 
 template <class Frames>
-void write_blf(std::ostream& out, const Frames& messages)
+void WriteBlf(std::ostream& out, const Frames& messages)
 {
-    const int64_t first = messages.empty() ? now_ns() : messages.front().ts_ns;
+    const int64_t first = messages.empty() ? NowNs() : messages.front().ts_ns;
     const int64_t start = first - (first % 1'000'000 + 1'000'000) % 1'000'000;
     // First pass: the objects' total size and count, for the file header; then the containers are
     // written as they fill (objects may straddle two containers, as in Vector's files).
@@ -383,52 +383,52 @@ void write_blf(std::ostream& out, const Frames& messages)
     uint32_t count = 0;
     for (const BusMessage& m : messages)
     {
-        total += append_blf_object(nullptr, m, start);
+        total += AppendBlfObject(nullptr, m, start);
         ++count;
     }
 
-    constexpr std::size_t chunk = 128 * 1024;
+    constexpr std::size_t kChunk = 128 * 1024;
     std::vector<uint8_t> b;
-    append_raw(b, "LOGG");
-    append_le(b, uint32_t{144});               // header size
+    AppendRaw(b, "LOGG");
+    AppendLe(b, uint32_t{144});               // header size
     b.insert(b.end(), {0, 0, 0, 0, 2, 6, 8, 1}); // application id + version, BLF 2.6.8.1
-    const uint64_t containers = (total + chunk - 1) / chunk;
-    const uint64_t tail = total - (containers == 0 ? 0 : (containers - 1) * chunk);
-    append_le(b, static_cast<uint64_t>(144 + containers * 32 + total + tail % 4)); // file size
-    append_le(b, static_cast<uint64_t>(144 + containers * 32 + total));            // uncompressed size
-    append_le(b, count);
-    append_le(b, uint32_t{0});                 // objects read
-    append_systemtime(b, start);
-    append_systemtime(b, messages.empty() ? start : messages.back().ts_ns);
+    const uint64_t containers = (total + kChunk - 1) / kChunk;
+    const uint64_t tail = total - (containers == 0 ? 0 : (containers - 1) * kChunk);
+    AppendLe(b, static_cast<uint64_t>(144 + containers * 32 + total + tail % 4)); // file size
+    AppendLe(b, static_cast<uint64_t>(144 + containers * 32 + total));            // uncompressed size
+    AppendLe(b, count);
+    AppendLe(b, uint32_t{0});                 // objects read
+    AppendSystemtime(b, start);
+    AppendSystemtime(b, messages.empty() ? start : messages.back().ts_ns);
     b.resize(144);
-    write_bytes(out, b);
+    WriteBytes(out, b);
 
     std::vector<uint8_t> inner;
     const auto container = [&](const uint8_t* bytes, std::size_t n)
     {
         b.clear();
-        append_raw(b, "LOBJ");
-        append_le(b, uint16_t{16});            // base header only
-        append_le(b, uint16_t{1});
-        append_le(b, static_cast<uint32_t>(32 + n));
-        append_le(b, uint32_t{10});            // LOG_CONTAINER
-        append_le(b, uint16_t{0});             // stored
+        AppendRaw(b, "LOBJ");
+        AppendLe(b, uint16_t{16});            // base header only
+        AppendLe(b, uint16_t{1});
+        AppendLe(b, static_cast<uint32_t>(32 + n));
+        AppendLe(b, uint32_t{10});            // LOG_CONTAINER
+        AppendLe(b, uint16_t{0});             // stored
         b.resize(b.size() + 6);
-        append_le(b, static_cast<uint32_t>(n)); // uncompressed size
+        AppendLe(b, static_cast<uint32_t>(n)); // uncompressed size
         b.resize(b.size() + 4);
         b.insert(b.end(), bytes, bytes + n);
         b.resize(b.size() + n % 4);
-        write_bytes(out, b);
+        WriteBytes(out, b);
     };
-    encode_parallel<std::vector<uint8_t>>(
-        messages, [&](std::vector<uint8_t>& objects, const BusMessage& m, std::size_t) { append_blf_object(&objects, m, start); },
+    EncodeParallel<std::vector<uint8_t>>(
+        messages, [&](std::vector<uint8_t>& objects, const BusMessage& m, std::size_t) { AppendBlfObject(&objects, m, start); },
         [&](const std::vector<uint8_t>& objects)
         {
             inner.insert(inner.end(), objects.begin(), objects.end());
             std::size_t used = 0;
-            for (; inner.size() - used >= chunk; used += chunk)
+            for (; inner.size() - used >= kChunk; used += kChunk)
             {
-                container(inner.data() + used, chunk);
+                container(inner.data() + used, kChunk);
             }
             inner.erase(inner.begin(), inner.begin() + static_cast<std::ptrdiff_t>(used));
         });
@@ -440,23 +440,23 @@ void write_blf(std::ostream& out, const Frames& messages)
 
 // libpcap, microsecond timestamps, LINKTYPE_CAN_SOCKETCAN.
 template <class Frames>
-void write_pcap(std::ostream& out, const Frames& messages)
+void WritePcap(std::ostream& out, const Frames& messages)
 {
     std::vector<uint8_t> b;
-    append_le(b, uint32_t{0xA1B2C3D4});  // magic: microsecond timestamps
-    append_le(b, uint16_t{2});
-    append_le(b, uint16_t{4});
-    append_le(b, int32_t{0});            // thiszone: UTC
-    append_le(b, uint32_t{0});           // sigfigs
-    append_le(b, uint32_t{72});          // snaplen: CANFD_MTU
-    append_le(b, uint32_t{227});         // LINKTYPE_CAN_SOCKETCAN
+    AppendLe(b, uint32_t{0xA1B2C3D4});  // magic: microsecond timestamps
+    AppendLe(b, uint16_t{2});
+    AppendLe(b, uint16_t{4});
+    AppendLe(b, int32_t{0});            // thiszone: UTC
+    AppendLe(b, uint32_t{0});           // sigfigs
+    AppendLe(b, uint32_t{72});          // snaplen: CANFD_MTU
+    AppendLe(b, uint32_t{227});         // LINKTYPE_CAN_SOCKETCAN
 
-    write_bytes(out, b);
-    write_records(out, messages, [](std::vector<uint8_t>& r, const BusMessage& m, std::size_t)
+    WriteBytes(out, b);
+    WriteRecords(out, messages, [](std::vector<uint8_t>& r, const BusMessage& m, std::size_t)
     {
         const std::size_t at = r.size();
         r.resize(at + 16); // record header, filled in once the frame's size is known
-        append_socketcan_frame(r, m);
+        AppendSocketcanFrame(r, m);
         const auto size = static_cast<uint32_t>(r.size() - at - 16);
         const int64_t ts_us = m.ts_ns / 1000;
         const uint32_t head[4] = {static_cast<uint32_t>(ts_us / 1000000), static_cast<uint32_t>(ts_us % 1000000), size, size}; // incl_len, orig_len
@@ -470,7 +470,7 @@ void write_pcap(std::ostream& out, const Frames& messages)
 // pcapng: one section, one interface description per interface in order of
 // first appearance, then one enhanced packet per message.
 template <class Frames>
-void write_pcapng(std::ostream& out, const Frames& messages, const IfaceNameFn& iface_name)
+void WritePcapng(std::ostream& out, const Frames& messages, const IfaceNameFn& iface_name)
 {
     std::unordered_map<uint16_t, uint32_t> index;
     std::vector<uint16_t> order;
@@ -483,27 +483,27 @@ void write_pcapng(std::ostream& out, const Frames& messages, const IfaceNameFn& 
     }
 
     std::vector<uint8_t> b;
-    pcapng_append_section_header(b);
+    PcapngAppendSectionHeader(b);
     for (const uint16_t iface : order)
     {
-        pcapng_append_interface(b, iface_name(iface));
+        PcapngAppendInterface(b, iface_name(iface));
     }
-    write_bytes(out, b);
-    write_records(out, messages, [&](std::vector<uint8_t>& r, const BusMessage& m, std::size_t) { pcapng_append_packet(r, m, index.at(m.iface)); });
+    WriteBytes(out, b);
+    WriteRecords(out, messages, [&](std::vector<uint8_t>& r, const BusMessage& m, std::size_t) { PcapngAppendPacket(r, m, index.at(m.iface)); });
 }
 
 template <class Frames>
-void write_frames(std::ostream& out, TraceFileFormat format, const Frames& messages, const IfaceNameFn& iface_name)
+void WriteFrames(std::ostream& out, TraceFileFormat format, const Frames& messages, const IfaceNameFn& iface_name)
 {
     switch (format)
     {
-        case TraceFileFormat::CanDump:   write_candump(out, messages, iface_name); return;
-        case TraceFileFormat::VectorAsc: write_vector_asc(out, messages); return;
-        case TraceFileFormat::VectorMdf: write_vector_mdf(out, messages); return;
-        case TraceFileFormat::Pcap:      write_pcap(out, messages); return;
-        case TraceFileFormat::PcapNg:    write_pcapng(out, messages, iface_name); return;
-        case TraceFileFormat::Trc:       write_trc(out, messages); return;
-        case TraceFileFormat::Blf:       write_blf(out, messages); return;
+        case TraceFileFormat::kCanDump:   WriteCandump(out, messages, iface_name); return;
+        case TraceFileFormat::kVectorAsc: WriteVectorAsc(out, messages); return;
+        case TraceFileFormat::kVectorMdf: WriteVectorMdf(out, messages); return;
+        case TraceFileFormat::kPcap:      WritePcap(out, messages); return;
+        case TraceFileFormat::kPcapNg:    WritePcapng(out, messages, iface_name); return;
+        case TraceFileFormat::kTrc:       WriteTrc(out, messages); return;
+        case TraceFileFormat::kBlf:       WriteBlf(out, messages); return;
     }
 }
 
@@ -513,17 +513,17 @@ struct WriteStopped
 
 } // namespace
 
-MdfLayout append_mdf_header(std::vector<uint8_t>& out, int64_t start_ns, uint64_t record_count, bool unfinalized)
+MdfLayout AppendMdfHeader(std::vector<uint8_t>& out, int64_t start_ns, uint64_t record_count, bool unfinalized)
 {
     MdfLayout layout;
     // Block sizes follow the ASAM MDF 4.1 block definitions: 24-byte common
     // header, 8 bytes per link, then the block's data section.
-    constexpr uint64_t sz_id = 64;
-    constexpr uint64_t sz_hd = 104;  // 6 links + 32 data
-    constexpr uint64_t sz_fh = 56;   // 2 links + 16 data
-    constexpr uint64_t sz_dg = 64;   // 4 links + 8 data
-    constexpr uint64_t sz_cg = 104;  // 6 links + 32 data
-    constexpr uint64_t sz_cn = 160;  // 8 links + 72 data
+    constexpr uint64_t kSzId = 64;
+    constexpr uint64_t kSzHd = 104;  // 6 links + 32 data
+    constexpr uint64_t kSzFh = 56;   // 2 links + 16 data
+    constexpr uint64_t kSzDg = 64;   // 4 links + 8 data
+    constexpr uint64_t kSzCg = 104;  // 6 links + 32 data
+    constexpr uint64_t kSzCn = 160;  // 8 links + 72 data
 
     // Microsecond resolution, as the trace timestamps always had.
     const auto start_time_ns = static_cast<uint64_t>(start_ns / 1000) * 1000;
@@ -533,7 +533,7 @@ MdfLayout append_mdf_header(std::vector<uint8_t>& out, int64_t start_ns, uint64_
         std::string("<FHcomment xmlns=\"http://www.asam.net/mdf/v4\"><TX>Kraken Explorer trace export</TX>"
                     "<tool_id>Kraken Explorer</tool_id><tool_vendor>Kraken Explorer</tool_vendor><tool_version>")
         + VERSION_STRING + "</tool_version></FHcomment>";
-    constexpr std::string_view acquisition_name = "CAN";
+    constexpr std::string_view kAcquisitionName = "CAN";
 
     std::array<MdfChannel, 5> channels = {{
         { "t",         "s", 2, 1, 4,  0,  64  },
@@ -544,19 +544,19 @@ MdfLayout append_mdf_header(std::vector<uint8_t>& out, int64_t start_ns, uint64_
     }};
 
     // --- Block offsets ---
-    uint64_t off = sz_id + sz_hd;
-    const uint64_t o_fh = off;      off += sz_fh;
-    const uint64_t o_md_fh = off;   off += mdf_text_block_size(fh_comment);
-    const uint64_t o_dg = off;      off += sz_dg;
-    const uint64_t o_cg = off;      off += sz_cg;
-    const uint64_t o_tx_cg = off;   off += mdf_text_block_size(acquisition_name);
+    uint64_t off = kSzId + kSzHd;
+    const uint64_t o_fh = off;      off += kSzFh;
+    const uint64_t o_md_fh = off;   off += MdfTextBlockSize(fh_comment);
+    const uint64_t o_dg = off;      off += kSzDg;
+    const uint64_t o_cg = off;      off += kSzCg;
+    const uint64_t o_tx_cg = off;   off += MdfTextBlockSize(kAcquisitionName);
     for (MdfChannel& ch : channels)
     {
-        ch.offset = off;            off += sz_cn;
-        ch.name_offset = off;       off += mdf_text_block_size(ch.name);
+        ch.offset = off;            off += kSzCn;
+        ch.name_offset = off;       off += MdfTextBlockSize(ch.name);
         if (!ch.unit.empty())
         {
-            ch.unit_offset = off;   off += mdf_text_block_size(ch.unit);
+            ch.unit_offset = off;   off += MdfTextBlockSize(ch.unit);
         }
     }
     const uint64_t o_dt = off;
@@ -567,112 +567,112 @@ MdfLayout append_mdf_header(std::vector<uint8_t>& out, int64_t start_ns, uint64_
     auto zeros = [&b](size_t count) { b.insert(b.end(), count, 0); };
     auto block_header = [&b](std::string_view id, uint64_t length, uint64_t link_count)
     {
-        append_raw(b, id);
-        append_le(b, uint32_t{0});  // reserved
-        append_le(b, length);
-        append_le(b, link_count);
+        AppendRaw(b, id);
+        AppendLe(b, uint32_t{0});  // reserved
+        AppendLe(b, length);
+        AppendLe(b, link_count);
     };
     auto text_block = [&](std::string_view id, std::string_view text)
     {
-        const uint64_t size = mdf_text_block_size(text);
+        const uint64_t size = MdfTextBlockSize(text);
         block_header(id, size, 0);
-        append_raw(b, text);
+        AppendRaw(b, text);
         zeros(static_cast<size_t>(size - 24 - text.size()));  // NUL terminator + padding
     };
 
     // ===== IDBLOCK (no common header) =====
-    append_raw(b, unfinalized ? "UnFinMF " : "MDF     ");
-    append_raw(b, "4.10    ");
-    append_raw(b, "Kraken  ");  // id_prog: 8 chars, space padded
+    AppendRaw(b, unfinalized ? "UnFinMF " : "MDF     ");
+    AppendRaw(b, "4.10    ");
+    AppendRaw(b, "Kraken  ");  // id_prog: 8 chars, space padded
     zeros(4);                        // id_reserved1
-    append_le(b, uint16_t{410});     // id_ver
+    AppendLe(b, uint16_t{410});     // id_ver
     zeros(30);                       // id_reserved2
-    append_le(b, uint16_t{unfinalized ? mdf_unfin_flags : uint16_t{0}}); // id_unfin_flags
-    append_le(b, uint16_t{0});       // id_custom_unfin_flags
+    AppendLe(b, uint16_t{unfinalized ? kMdfUnfinFlags : uint16_t{0}}); // id_unfin_flags
+    AppendLe(b, uint16_t{0});       // id_custom_unfin_flags
 
     // ===== HDBLOCK =====
-    block_header("##HD", sz_hd, 6);
-    append_le(b, o_dg);              // hd_dg_first
-    append_le(b, o_fh);              // hd_fh_first
-    append_le(b, uint64_t{0});       // hd_ch_first
-    append_le(b, uint64_t{0});       // hd_at_first
-    append_le(b, uint64_t{0});       // hd_ev_first
-    append_le(b, uint64_t{0});       // hd_md_comment
-    append_le(b, start_time_ns);     // hd_start_time_ns (UTC)
-    append_le(b, int16_t{0});        // hd_tz_offset_min
-    append_le(b, int16_t{0});        // hd_dst_offset_min
-    append_le(b, uint8_t{0});        // hd_time_flags: UTC, offsets not valid
-    append_le(b, uint8_t{0});        // hd_time_class: local PC reference time
-    append_le(b, uint8_t{0});        // hd_flags: start angle / distance not valid
-    append_le(b, uint8_t{0});        // hd_reserved
-    append_le(b, 0.0);               // hd_start_angle_rad
-    append_le(b, 0.0);               // hd_start_distance_m
+    block_header("##HD", kSzHd, 6);
+    AppendLe(b, o_dg);              // hd_dg_first
+    AppendLe(b, o_fh);              // hd_fh_first
+    AppendLe(b, uint64_t{0});       // hd_ch_first
+    AppendLe(b, uint64_t{0});       // hd_at_first
+    AppendLe(b, uint64_t{0});       // hd_ev_first
+    AppendLe(b, uint64_t{0});       // hd_md_comment
+    AppendLe(b, start_time_ns);     // hd_start_time_ns (UTC)
+    AppendLe(b, int16_t{0});        // hd_tz_offset_min
+    AppendLe(b, int16_t{0});        // hd_dst_offset_min
+    AppendLe(b, uint8_t{0});        // hd_time_flags: UTC, offsets not valid
+    AppendLe(b, uint8_t{0});        // hd_time_class: local PC reference time
+    AppendLe(b, uint8_t{0});        // hd_flags: start angle / distance not valid
+    AppendLe(b, uint8_t{0});        // hd_reserved
+    AppendLe(b, 0.0);               // hd_start_angle_rad
+    AppendLe(b, 0.0);               // hd_start_distance_m
 
     // ===== FHBLOCK =====
-    block_header("##FH", sz_fh, 2);
-    append_le(b, uint64_t{0});       // fh_fh_next
-    append_le(b, o_md_fh);           // fh_md_comment
-    append_le(b, start_time_ns);     // fh_time_ns
-    append_le(b, int16_t{0});        // fh_tz_offset_min
-    append_le(b, int16_t{0});        // fh_dst_offset_min
-    append_le(b, uint8_t{0});        // fh_time_flags
+    block_header("##FH", kSzFh, 2);
+    AppendLe(b, uint64_t{0});       // fh_fh_next
+    AppendLe(b, o_md_fh);           // fh_md_comment
+    AppendLe(b, start_time_ns);     // fh_time_ns
+    AppendLe(b, int16_t{0});        // fh_tz_offset_min
+    AppendLe(b, int16_t{0});        // fh_dst_offset_min
+    AppendLe(b, uint8_t{0});        // fh_time_flags
     zeros(3);                        // fh_reserved
     text_block("##MD", fh_comment);
 
     // ===== DGBLOCK =====
-    block_header("##DG", sz_dg, 4);
-    append_le(b, uint64_t{0});       // dg_dg_next
-    append_le(b, o_cg);              // dg_cg_first
-    append_le(b, o_dt);              // dg_data
-    append_le(b, uint64_t{0});       // dg_md_comment
-    append_le(b, uint8_t{0});        // dg_rec_id_size: single channel group
+    block_header("##DG", kSzDg, 4);
+    AppendLe(b, uint64_t{0});       // dg_dg_next
+    AppendLe(b, o_cg);              // dg_cg_first
+    AppendLe(b, o_dt);              // dg_data
+    AppendLe(b, uint64_t{0});       // dg_md_comment
+    AppendLe(b, uint8_t{0});        // dg_rec_id_size: single channel group
     zeros(7);                        // dg_reserved
 
     // ===== CGBLOCK =====
-    block_header("##CG", sz_cg, 6);
-    append_le(b, uint64_t{0});       // cg_cg_next
-    append_le(b, channels[0].offset);// cg_cn_first
-    append_le(b, o_tx_cg);           // cg_tx_acq_name
-    append_le(b, uint64_t{0});       // cg_si_acq_source
-    append_le(b, uint64_t{0});       // cg_sr_first
-    append_le(b, uint64_t{0});       // cg_md_comment
-    append_le(b, uint64_t{0});       // cg_record_id
+    block_header("##CG", kSzCg, 6);
+    AppendLe(b, uint64_t{0});       // cg_cg_next
+    AppendLe(b, channels[0].offset);// cg_cn_first
+    AppendLe(b, o_tx_cg);           // cg_tx_acq_name
+    AppendLe(b, uint64_t{0});       // cg_si_acq_source
+    AppendLe(b, uint64_t{0});       // cg_sr_first
+    AppendLe(b, uint64_t{0});       // cg_md_comment
+    AppendLe(b, uint64_t{0});       // cg_record_id
     layout.cycle_count_at = b.size() - base;
-    append_le(b, record_count);      // cg_cycle_count
-    append_le(b, uint16_t{0});       // cg_flags
-    append_le(b, uint16_t{0});       // cg_path_separator
+    AppendLe(b, record_count);      // cg_cycle_count
+    AppendLe(b, uint16_t{0});       // cg_flags
+    AppendLe(b, uint16_t{0});       // cg_path_separator
     zeros(4);                        // cg_reserved
-    append_le(b, mdf_record_size);   // cg_data_bytes
-    append_le(b, uint32_t{0});       // cg_inval_bytes
-    text_block("##TX", acquisition_name);
+    AppendLe(b, kMdfRecordSize);   // cg_data_bytes
+    AppendLe(b, uint32_t{0});       // cg_inval_bytes
+    text_block("##TX", kAcquisitionName);
 
     // ===== CNBLOCKs =====
     for (size_t i = 0; i < channels.size(); ++i)
     {
         const MdfChannel& ch = channels[i];
-        block_header("##CN", sz_cn, 8);
-        append_le(b, i + 1 < channels.size() ? channels[i + 1].offset : uint64_t{0});  // cn_cn_next
-        append_le(b, uint64_t{0});   // cn_composition
-        append_le(b, ch.name_offset);// cn_tx_name
-        append_le(b, uint64_t{0});   // cn_si_source
-        append_le(b, uint64_t{0});   // cn_cc_conversion
-        append_le(b, uint64_t{0});   // cn_data
-        append_le(b, ch.unit_offset);// cn_md_unit
-        append_le(b, uint64_t{0});   // cn_md_comment
-        append_le(b, ch.type);
-        append_le(b, ch.sync_type);
-        append_le(b, ch.data_type);
-        append_le(b, uint8_t{0});    // cn_bit_offset
-        append_le(b, ch.byte_offset);
-        append_le(b, ch.bit_count);
-        append_le(b, uint32_t{0});   // cn_flags: ranges and limits not valid
-        append_le(b, uint32_t{0});   // cn_inval_bit_pos
-        append_le(b, uint8_t{0});    // cn_precision
-        append_le(b, uint8_t{0});    // cn_reserved
-        append_le(b, uint16_t{0});   // cn_attachment_count
+        block_header("##CN", kSzCn, 8);
+        AppendLe(b, i + 1 < channels.size() ? channels[i + 1].offset : uint64_t{0});  // cn_cn_next
+        AppendLe(b, uint64_t{0});   // cn_composition
+        AppendLe(b, ch.name_offset);// cn_tx_name
+        AppendLe(b, uint64_t{0});   // cn_si_source
+        AppendLe(b, uint64_t{0});   // cn_cc_conversion
+        AppendLe(b, uint64_t{0});   // cn_data
+        AppendLe(b, ch.unit_offset);// cn_md_unit
+        AppendLe(b, uint64_t{0});   // cn_md_comment
+        AppendLe(b, ch.type);
+        AppendLe(b, ch.sync_type);
+        AppendLe(b, ch.data_type);
+        AppendLe(b, uint8_t{0});    // cn_bit_offset
+        AppendLe(b, ch.byte_offset);
+        AppendLe(b, ch.bit_count);
+        AppendLe(b, uint32_t{0});   // cn_flags: ranges and limits not valid
+        AppendLe(b, uint32_t{0});   // cn_inval_bit_pos
+        AppendLe(b, uint8_t{0});    // cn_precision
+        AppendLe(b, uint8_t{0});    // cn_reserved
+        AppendLe(b, uint16_t{0});   // cn_attachment_count
         for (int k = 0; k < 6; ++k)
         {
-            append_le(b, 0.0);       // value range, limit, extended limit
+            AppendLe(b, 0.0);       // value range, limit, extended limit
         }
         text_block("##TX", ch.name);
         if (!ch.unit.empty())
@@ -683,58 +683,58 @@ MdfLayout append_mdf_header(std::vector<uint8_t>& out, int64_t start_ns, uint64_
 
     // ===== DTBLOCK =====
     layout.dt_length_at = b.size() - base + 8;
-    block_header("##DT", 24 + (unfinalized ? 0 : record_count * mdf_record_size), 0);
+    block_header("##DT", 24 + (unfinalized ? 0 : record_count * kMdfRecordSize), 0);
     return layout;
 }
 
-void append_mdf_record(std::vector<uint8_t>& r, const BusMessage& m, int64_t start_ns)
+void AppendMdfRecord(std::vector<uint8_t>& r, const BusMessage& m, int64_t start_ns)
 {
     const uint8_t len = std::min<uint8_t>(m.len, 64);
     // canid_t as in <linux/can.h>: standard and extended frames with the same
     // number stay distinct, error frames keep their error class.
     // Microsecond resolution, as the trace timestamps always had.
-    append_le(r, static_cast<double>(m.ts_ns / 1000 - start_ns / 1000) / 1e6);
-    append_le(r, socket_can::frame_id(m));
-    append_le(r, len);
-    append_le(r, uint8_t{has_flag(m, bus_flag::tx) ? uint8_t{1} : uint8_t{0}});
+    AppendLe(r, static_cast<double>(m.ts_ns / 1000 - start_ns / 1000) / 1e6);
+    AppendLe(r, socket_can::FrameId(m));
+    AppendLe(r, len);
+    AppendLe(r, uint8_t{HasFlag(m, bus_flag::kTx) ? uint8_t{1} : uint8_t{0}});
     r.insert(r.end(), m.data.begin(), m.data.begin() + len);
     r.resize(r.size() + 64 - len);
 }
 
-bool mdf_finalize(std::ostream& out, const MdfLayout& layout, uint64_t record_count)
+bool MdfFinalize(std::ostream& out, const MdfLayout& layout, uint64_t record_count)
 {
     std::vector<uint8_t> b;
     const auto patch = [&](uint64_t at, auto value)
     {
         b.clear();
-        append_le(b, value);
+        AppendLe(b, value);
         out.seekp(static_cast<std::streamoff>(at));
-        write_bytes(out, b);
+        WriteBytes(out, b);
     };
     const auto end = out.tellp();
     out.seekp(0);
     out.write("MDF     ", 8);
     patch(60, uint16_t{0}); // id_unfin_flags
     patch(layout.cycle_count_at, record_count);
-    patch(layout.dt_length_at, uint64_t{24} + record_count * mdf_record_size);
+    patch(layout.dt_length_at, uint64_t{24} + record_count * kMdfRecordSize);
     out.seekp(end);
     return static_cast<bool>(out);
 }
 
-void write_trace_file(std::ostream& out, TraceFileFormat format, std::span<const BusMessage> messages,
+void WriteTraceFile(std::ostream& out, TraceFileFormat format, std::span<const BusMessage> messages,
                       const IfaceNameFn& iface_name)
 {
-    write_frames(out, format, messages, iface_name);
+    WriteFrames(out, format, messages, iface_name);
 }
 
-bool write_trace_file(std::ostream& out, TraceFileFormat format, std::span<const FrameCacheRec> recs,
+bool WriteTraceFile(std::ostream& out, TraceFileFormat format, std::span<const FrameCacheRec> recs,
                       std::span<const FrameCachePayload> overflow, const IfaceNameFn& iface_name,
                       std::atomic<uint64_t>* done, const std::stop_token& stop)
 {
     // Every writer but candump and pcap reads the frames twice (start time, sizes or interfaces
     // first): progress counts reads, reported as frames.
-    const uint64_t passes = format == TraceFileFormat::CanDump || format == TraceFileFormat::Pcap ? 1 : 2;
-    // Text formats decode on several threads (write_lines): each thread counts its own reads and adds
+    const uint64_t passes = format == TraceFileFormat::kCanDump || format == TraceFileFormat::kPcap ? 1 : 2;
+    // Text formats decode on several threads (WriteLines): each thread counts its own reads and adds
     // them in batches. The binary writers read on this thread only and keep a plain counter, which
     // measured faster (thread_local per frame cost them ~50 %).
     std::atomic<uint64_t> reads{0};
@@ -750,12 +750,12 @@ bool write_trace_file(std::ostream& out, TraceFileFormat format, std::span<const
             done->store(std::min<uint64_t>(total / passes, recs.size()), std::memory_order_relaxed);
         }
     };
-    const bool text = format == TraceFileFormat::CanDump || format == TraceFileFormat::VectorAsc || format == TraceFileFormat::Trc;
+    const bool text = format == TraceFileFormat::kCanDump || format == TraceFileFormat::kVectorAsc || format == TraceFileFormat::kTrc;
     try
     {
         if (text)
         {
-            write_frames(out, format, recs | std::views::transform([&](const FrameCacheRec& r)
+            WriteFrames(out, format, recs | std::views::transform([&](const FrameCacheRec& r)
             {
                 static thread_local uint32_t mine = 0;
                 if (++mine == 0x10000)
@@ -763,20 +763,20 @@ bool write_trace_file(std::ostream& out, TraceFileFormat format, std::span<const
                     mine = 0;
                     batch();
                 }
-                return frame_cache_decode(r, overflow);
+                return FrameCacheDecode(r, overflow);
             }), iface_name);
         }
         else
         {
             uint32_t mine = 0;
-            write_frames(out, format, recs | std::views::transform([&](const FrameCacheRec& r)
+            WriteFrames(out, format, recs | std::views::transform([&](const FrameCacheRec& r)
             {
                 if (++mine == 0x10000)
                 {
                     mine = 0;
                     batch();
                 }
-                return frame_cache_decode(r, overflow);
+                return FrameCacheDecode(r, overflow);
             }), iface_name);
         }
     }

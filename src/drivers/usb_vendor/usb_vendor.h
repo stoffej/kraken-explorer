@@ -38,9 +38,9 @@ struct libusb_device_handle;
 
 enum class UsbStatus : uint8_t
 {
-    Ok,
-    Timeout,
-    Error,
+    kOk,
+    kTimeout,
+    kError,
 };
 
 struct UsbVendorId
@@ -50,7 +50,7 @@ struct UsbVendorId
     uint8_t protocol; // bInterfaceProtocol
 };
 
-// Not copyable or movable (mutex). Closed with usb_vendor_close().
+// Not copyable or movable (mutex). Closed with UsbVendorClose().
 struct UsbVendor
 {
     uint8_t itf = 0;
@@ -66,30 +66,30 @@ struct UsbVendor
 };
 
 // Number of attached devices exposing the interface.
-[[nodiscard]] int usb_vendor_count(const UsbVendorId& id);
+[[nodiscard]] int UsbVendorCount(const UsbVendorId& id);
 
 // Opens the index-th device exposing the interface and claims it.
-[[nodiscard]] bool usb_vendor_open(UsbVendor& usb, const UsbVendorId& id, int index);
-void usb_vendor_close(UsbVendor& usb);
+[[nodiscard]] bool UsbVendorOpen(UsbVendor& usb, const UsbVendorId& id, int index);
+void UsbVendorClose(UsbVendor& usb);
 
-UsbStatus usb_vendor_bulk_read(UsbVendor& usb, void* data, int len, int& transferred, unsigned timeout_ms);
-UsbStatus usb_vendor_bulk_write(UsbVendor& usb, const void* data, int len, unsigned timeout_ms);
+UsbStatus UsbVendorBulkRead(UsbVendor& usb, void* data, int len, int& transferred, unsigned timeout_ms);
+UsbStatus UsbVendorBulkWrite(UsbVendor& usb, const void* data, int len, unsigned timeout_ms);
 
 // Vendor requests addressed to this interface (wIndex = interface number).
-UsbStatus usb_vendor_control_in(UsbVendor& usb, uint8_t request, uint16_t value, void* data, uint16_t len,
+UsbStatus UsbVendorControlIn(UsbVendor& usb, uint8_t request, uint16_t value, void* data, uint16_t len,
                                 unsigned timeout_ms);
-UsbStatus usb_vendor_control_out(UsbVendor& usb, uint8_t request, uint16_t value, const void* data, uint16_t len,
+UsbStatus UsbVendorControlOut(UsbVendor& usb, uint8_t request, uint16_t value, const void* data, uint16_t len,
                                  unsigned timeout_ms);
 
 // Description of the most recent failure.
-[[nodiscard]] inline std::string usb_vendor_last_error(UsbVendor& usb)
+[[nodiscard]] inline std::string UsbVendorLastError(UsbVendor& usb)
 {
     std::lock_guard lock(usb.error_mutex);
     return usb.last_error;
 }
 
 // Records "context: reason" as the last error and returns status.
-inline UsbStatus usb_vendor_fail(UsbVendor& usb, UsbStatus status, const std::string& context,
+inline UsbStatus UsbVendorFail(UsbVendor& usb, UsbStatus status, const std::string& context,
                                  const std::string& reason)
 {
     std::lock_guard lock(usb.error_mutex);

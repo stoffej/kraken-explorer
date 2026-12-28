@@ -11,127 +11,127 @@
 namespace
 {
 
-void update(LogWindowState& s)
+void Update(LogWindowState& s)
 {
-    LogState& log = log_state();
+    LogState& log = GetLogState();
     const std::lock_guard lock(log.mutex);
-    log_window_update(s, log);
+    LogWindowUpdate(s, log);
 }
 
 // Texts of the shown lines, oldest first.
-std::vector<std::string> shown(const LogWindowState& s)
+std::vector<std::string> Shown(const LogWindowState& s)
 {
-    LogState& log = log_state();
+    LogState& log = GetLogState();
     const std::lock_guard lock(log.mutex);
     std::vector<std::string> out;
     for (const uint64_t a : s.rows)
     {
-        out.push_back(log_entry_at(log, a - s.base).text);
+        out.push_back(LogEntryAt(log, a - s.base).text);
     }
     return out;
 }
 
-void fill()
+void Fill()
 {
-    log_clear();
-    log_debug("probe tick");
-    log_info("opened vcan0");
-    log_info("measurement started");
-    log_warning("bus load 90%");
-    log_error("cannot open can1");
-    log_error("driver crashed");
+    LogClear();
+    LogDebug("probe tick");
+    LogInfo("opened vcan0");
+    LogInfo("measurement started");
+    LogWarning("bus load 90%");
+    LogError("cannot open can1");
+    LogError("driver crashed");
 }
 
 } // namespace
 
 TEST_CASE("level counts and toggles")
 {
-    fill();
+    Fill();
     LogWindowState s;
-    update(s);
+    Update(s);
     CHECK(s.counts == std::array<size_t, 4>{1, 2, 1, 2});
     CHECK(s.rows.size() == 6);
 
-    s.show[static_cast<size_t>(LogFilterLevel::Info)] = false;
-    update(s);
+    s.show[static_cast<size_t>(LogFilterLevel::kInfo)] = false;
+    Update(s);
     CHECK(s.rows.size() == 4);
-    s.show[static_cast<size_t>(LogFilterLevel::Debug)] = false;
-    s.show[static_cast<size_t>(LogFilterLevel::Warning)] = false;
-    update(s);
-    CHECK(shown(s) == std::vector<std::string>{"cannot open can1", "driver crashed"});
+    s.show[static_cast<size_t>(LogFilterLevel::kDebug)] = false;
+    s.show[static_cast<size_t>(LogFilterLevel::kWarning)] = false;
+    Update(s);
+    CHECK(Shown(s) == std::vector<std::string>{"cannot open can1", "driver crashed"});
     CHECK(s.counts == std::array<size_t, 4>{1, 2, 1, 2}); // counts ignore the filter
 
     s.show = {true, true, true, true};
-    update(s);
+    Update(s);
     CHECK(s.rows.size() == 6);
 }
 
 TEST_CASE("query: ripgrep smart-case substring")
 {
-    fill();
+    Fill();
     LogWindowState s;
     s.query = "open"; // lower case: any case
-    update(s);
-    CHECK(shown(s) == std::vector<std::string>{"opened vcan0", "cannot open can1"});
+    Update(s);
+    CHECK(Shown(s) == std::vector<std::string>{"opened vcan0", "cannot open can1"});
     s.query = "opcan"; // a substring, not a subsequence
-    update(s);
+    Update(s);
     CHECK(s.rows.empty());
     s.query = "Measurement"; // an upper-case letter: exact case
-    update(s);
+    Update(s);
     CHECK(s.rows.empty());
     s.query = "started";
-    update(s);
-    CHECK(shown(s) == std::vector<std::string>{"measurement started"});
+    Update(s);
+    CHECK(Shown(s) == std::vector<std::string>{"measurement started"});
     s.query = "zzz";
-    update(s);
+    Update(s);
     CHECK(s.rows.empty());
 }
 
 TEST_CASE("incremental filtering matches only new lines")
 {
-    fill();
+    Fill();
     LogWindowState s;
     s.query = "open";
-    update(s);
-    REQUIRE(shown(s).size() == 2);
+    Update(s);
+    REQUIRE(Shown(s).size() == 2);
     {
         // Change an old line behind the window's back: an incremental update must not re-match it.
-        LogState& log = log_state();
+        LogState& log = GetLogState();
         const std::lock_guard lock(log.mutex);
         log.entries[log.head + 1].text = "renamed";
     }
-    log_info("open again");
-    log_info("unrelated");
-    update(s);
+    LogInfo("open again");
+    LogInfo("unrelated");
+    Update(s);
     CHECK(s.rows.size() == 3); // old match kept, one new match appended
-    CHECK(shown(s).back() == "open again");
-    CHECK(s.counts[static_cast<size_t>(LogFilterLevel::Info)] == 4);
+    CHECK(Shown(s).back() == "open again");
+    CHECK(s.counts[static_cast<size_t>(LogFilterLevel::kInfo)] == 4);
 
     s.query = "ope"; // query change: full refilter now drops the renamed line
-    update(s);
-    CHECK(shown(s) == std::vector<std::string>{"cannot open can1", "open again"});
+    Update(s);
+    CHECK(Shown(s) == std::vector<std::string>{"cannot open can1", "open again"});
 
-    log_clear();
-    update(s);
+    LogClear();
+    Update(s);
     CHECK(s.rows.empty());
     CHECK(s.counts == std::array<size_t, 4>{});
 }
 
 TEST_CASE("ring wrap evicts rows and counts")
 {
-    log_clear();
+    LogClear();
     LogWindowState s;
-    log_error("first error");
-    update(s);
-    for (size_t i = 0; i < LogState::capacity; ++i)
+    LogError("first error");
+    Update(s);
+    for (size_t i = 0; i < LogState::kCapacity; ++i)
     {
-        log_info("x");
+        LogInfo("x");
     }
-    update(s);
-    CHECK(s.counts == std::array<size_t, 4>{0, LogState::capacity, 0, 0});
-    CHECK(s.rows.size() == LogState::capacity);
-    log_warning("w");
-    update(s);
-    CHECK(s.counts == std::array<size_t, 4>{0, LogState::capacity - 1, 1, 0});
-    CHECK(s.rows.size() == LogState::capacity);
+    Update(s);
+    CHECK(s.counts == std::array<size_t, 4>{0, LogState::kCapacity, 0, 0});
+    CHECK(s.rows.size() == LogState::kCapacity);
+    LogWarning("w");
+    Update(s);
+    CHECK(s.counts == std::array<size_t, 4>{0, LogState::kCapacity - 1, 1, 0});
+    CHECK(s.rows.size() == LogState::kCapacity);
 }

@@ -45,7 +45,7 @@ namespace
 
 using namespace std::chrono_literals;
 
-constexpr int port_baud = 1000000; // USB CDC: ignored by the device, any valid value works
+constexpr int kPortBaud = 1000000; // USB CDC: ignored by the device, any valid value works
 
 struct Slcan
 {
@@ -71,12 +71,12 @@ struct RateCmd
 };
 
 // Nominal bitrate -> 'S' command, FD data bitrate -> 'Y' command.
-constexpr RateCmd bitrate_cmds[] = {
+constexpr RateCmd kBitrateCmds[] = {
     {1000000, "S8"}, {800000, "S7"}, {500000, "S6"}, {250000, "S5"}, {125000, "S4"},
     {100000, "S3"},  {83333, "S9"},  {75000, "SA"},  {62500, "SB"},  {50000, "S2"},
     {33333, "SC"},   {20000, "S1"},  {10000, "S0"},  {5000, "SD"},
 };
-constexpr RateCmd fd_bitrate_cmds[] = {
+constexpr RateCmd kFdBitrateCmds[] = {
     {1000000, "Y1"}, {2000000, "Y2"}, {3000000, "Y3"}, {4000000, "Y4"}, {5000000, "Y5"},
 };
 
@@ -90,22 +90,22 @@ struct Model
     const char* details;
 };
 
-constexpr Model models[] = {
+constexpr Model kModels[] = {
     {0xAD50, 0x60C4, nullptr, false, false, "CANable with standard CAN support"},
     {0x0403, 0x6015, nullptr, false, false, "CANable with standard CAN support"},
     {0x16D0, 0x117E, nullptr, true, false, "CANable with CANFD support"},
     {0x0483, 0x5740, "AAA", true, true, "WeAct Studio USB2CAN with CANFD support"},
 };
 
-std::vector<CanTiming> model_bitrates(const Model& m)
+std::vector<CanTiming> ModelBitrates(const Model& m)
 {
-    static constexpr unsigned canable[] = {10000, 20000, 50000, 83333, 100000, 125000, 250000, 500000, 800000, 1000000};
-    static constexpr unsigned canable_fd[] = {2000000, 5000000};
-    static constexpr unsigned weact[] = {5000,   10000,  20000,  33333,  50000,  62500,  75000,
+    static constexpr unsigned kCanable[] = {10000, 20000, 50000, 83333, 100000, 125000, 250000, 500000, 800000, 1000000};
+    static constexpr unsigned kCanableFd[] = {2000000, 5000000};
+    static constexpr unsigned kWeact[] = {5000,   10000,  20000,  33333,  50000,  62500,  75000,
                                          83333,  100000, 125000, 250000, 500000, 800000, 1000000};
-    static constexpr unsigned weact_fd[] = {1000000, 2000000, 3000000, 4000000, 5000000};
-    const std::span<const unsigned> br = m.weact ? std::span<const unsigned>(weact) : canable;
-    const std::span<const unsigned> fd = m.weact ? std::span<const unsigned>(weact_fd) : canable_fd;
+    static constexpr unsigned kWeactFd[] = {1000000, 2000000, 3000000, 4000000, 5000000};
+    const std::span<const unsigned> br = m.weact ? std::span<const unsigned>(kWeact) : kCanable;
+    const std::span<const unsigned> fd = m.weact ? std::span<const unsigned>(kWeactFd) : kCanableFd;
     std::vector<CanTiming> out;
     for (unsigned b : br)
     {
@@ -117,35 +117,35 @@ std::vector<CanTiming> model_bitrates(const Model& m)
     return out;
 }
 
-void slcan_enumerate(std::vector<IfaceInfo>& out)
+void SlcanEnumerate(std::vector<IfaceInfo>& out)
 {
-    for (const auto& p : serial_list_ports())
+    for (const auto& p : SerialListPorts())
     {
-        for (const auto& m : models)
+        for (const auto& m : kModels)
         {
             if (p.vid != m.vid || p.pid != m.pid || (m.serial_prefix && !p.serial.starts_with(m.serial_prefix)))
             {
                 continue;
             }
-            uint32_t caps = m.weact ? iface_cap::listen_only | iface_cap::custom_bitrate | iface_cap::custom_canfd_bitrate
-                                    : iface_cap::config_os | iface_cap::auto_restart | iface_cap::listen_only;
+            uint32_t caps = m.weact ? iface_cap::kListenOnly | iface_cap::kCustomBitrate | iface_cap::kCustomCanfdBitrate
+                                    : iface_cap::kConfigOs | iface_cap::kAutoRestart | iface_cap::kListenOnly;
             if (m.canfd)
             {
-                caps |= iface_cap::canfd;
+                caps |= iface_cap::kCanfd;
             }
             // Workspaces store the bare port name ("ttyACM0", "COM3"), as the Qt version did.
             out.push_back({.name = std::filesystem::path(p.name).filename().string(),
                            .details = m.details,
                            .version = {},
-                           .bus_type = BusType::CAN,
+                           .bus_type = BusType::kCan,
                            .capabilities = caps,
-                           .bitrates = model_bitrates(m)});
+                           .bitrates = ModelBitrates(m)});
             break;
         }
     }
 }
 
-std::string port_path(const std::string& name)
+std::string PortPath(const std::string& name)
 {
 #ifdef _WIN32
     return name; // "COM7"
@@ -154,15 +154,15 @@ std::string port_path(const std::string& name)
 #endif
 }
 
-void write_cmd(Slcan& s, std::string_view cmd)
+void WriteCmd(Slcan& s, std::string_view cmd)
 {
     std::string line(cmd);
     line += '\r';
-    serial_write(s.port, line.data(), line.size());
+    SerialWrite(s.port, line.data(), line.size());
 }
 
 // Reads until '\r' or the timeout; returns the line without it.
-std::string read_reply(Slcan& s, std::chrono::milliseconds timeout)
+std::string ReadReply(Slcan& s, std::chrono::milliseconds timeout)
 {
     std::string reply;
     const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -170,7 +170,7 @@ std::string read_reply(Slcan& s, std::chrono::milliseconds timeout)
     while (std::chrono::steady_clock::now() < deadline)
     {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (serial_read(s.port, &c, 1, std::max(left, 1ms)) != 1 || c == '\r')
+        if (SerialRead(s.port, &c, 1, std::max(left, 1ms)) != 1 || c == '\r')
         {
             break;
         }
@@ -179,89 +179,89 @@ std::string read_reply(Slcan& s, std::chrono::milliseconds timeout)
     return reply;
 }
 
-void write_rate(Slcan& s, char prefix, bool custom, uint32_t custom_value, unsigned bitrate, std::span<const RateCmd> table,
+void WriteRate(Slcan& s, char prefix, bool custom, uint32_t custom_value, unsigned bitrate, std::span<const RateCmd> table,
                 const char* fallback)
 {
     if (custom)
     {
-        write_cmd(s, std::format("{}{:06X}", prefix, custom_value & 0xFFFFFF));
+        WriteCmd(s, std::format("{}{:06X}", prefix, custom_value & 0xFFFFFF));
         return;
     }
     for (const auto& e : table)
     {
         if (e.bitrate == bitrate)
         {
-            write_cmd(s, e.cmd);
+            WriteCmd(s, e.cmd);
             return;
         }
     }
-    write_cmd(s, fallback);
+    WriteCmd(s, fallback);
 }
 
-bool slcan_open(Iface& iface, const IfaceConfig& config)
+bool SlcanOpen(Iface& iface, const IfaceConfig& config)
 {
     auto s = std::make_unique<Slcan>();
-    const std::string path = port_path(iface.info.name);
-    if (!serial_open(s->port, path, port_baud))
+    const std::string path = PortPath(iface.info.name);
+    if (!SerialOpen(s->port, path, kPortBaud))
     {
-        log_error(std::format("SLCAN: failed to open {}: {}", path, s->port.error));
+        LogError(std::format("SLCAN: failed to open {}: {}", path, s->port.error));
         return false;
     }
-    serial_clear(s->port);
+    SerialClear(s->port);
 
     // Close any open channel; a device in confirm mode answers with CR (or BEL).
-    write_cmd(*s, "C");
+    WriteCmd(*s, "C");
     char buf[64];
-    s->no_confirm = serial_read(s->port, buf, sizeof(buf), 50ms) <= 0;
+    s->no_confirm = SerialRead(s->port, buf, sizeof(buf), 50ms) <= 0;
 
-    serial_clear(s->port);
-    write_cmd(*s, "V");
-    iface.info.version = read_reply(*s, 50ms);
+    SerialClear(s->port);
+    WriteCmd(*s, "V");
+    iface.info.version = ReadReply(*s, 50ms);
 
-    write_rate(*s, 'S', config.is_custom_bitrate, config.custom_bitrate, config.bitrate, bitrate_cmds, "S6");
-    if (iface.info.capabilities & iface_cap::canfd)
+    WriteRate(*s, 'S', config.is_custom_bitrate, config.custom_bitrate, config.bitrate, kBitrateCmds, "S6");
+    if (iface.info.capabilities & iface_cap::kCanfd)
     {
-        write_rate(*s, 'Y', config.is_custom_fd_bitrate, config.custom_fd_bitrate, config.fd_bitrate, fd_bitrate_cmds,
+        WriteRate(*s, 'Y', config.is_custom_fd_bitrate, config.custom_fd_bitrate, config.fd_bitrate, kFdBitrateCmds,
                    "Y2");
     }
-    write_cmd(*s, config.listen_only ? "M1" : "M0");
-    write_cmd(*s, "O");
+    WriteCmd(*s, config.listen_only ? "M1" : "M0");
+    WriteCmd(*s, "O");
     // Discard the replies to the setup commands.
-    while (serial_read(s->port, buf, sizeof(buf), 10ms) > 0)
+    while (SerialRead(s->port, buf, sizeof(buf), 10ms) > 0)
     {
     }
-    iface_set_impl(iface, std::move(s));
+    IfaceSetImpl(iface, std::move(s));
     return true;
 }
 
-void slcan_close(Iface& iface)
+void SlcanClose(Iface& iface)
 {
     auto* s = static_cast<Slcan*>(iface.impl.get());
-    if (!s || !serial_is_open(s->port))
+    if (!s || !SerialIsOpen(s->port))
     {
         return;
     }
-    write_cmd(*s, "C");
+    WriteCmd(*s, "C");
     char buf[64];
-    (void)serial_read(s->port, buf, sizeof(buf), 20ms);
-    serial_clear(s->port);
-    serial_close(s->port);
+    (void)SerialRead(s->port, buf, sizeof(buf), 20ms);
+    SerialClear(s->port);
+    SerialClose(s->port);
 }
 
 // SLCAN line incl. the trailing CR; empty if the frame cannot be expressed.
-std::string encode_frame(const BusMessage& msg)
+std::string EncodeFrame(const BusMessage& msg)
 {
-    const bool ext = has_flag(msg, bus_flag::extended);
-    const bool fd = has_flag(msg, bus_flag::fd);
-    const bool rtr = has_flag(msg, bus_flag::rtr);
-    if (msg.len > bus_max_data_bytes || (fd && rtr) || (!fd && msg.len > 8))
+    const bool ext = HasFlag(msg, bus_flag::kExtended);
+    const bool fd = HasFlag(msg, bus_flag::kFd);
+    const bool rtr = HasFlag(msg, bus_flag::kRtr);
+    if (msg.len > kBusMaxDataBytes || (fd && rtr) || (!fd && msg.len > 8))
     {
         return {};
     }
     char type = 't';
     if (fd)
     {
-        type = has_flag(msg, bus_flag::brs) ? 'b' : 'd';
+        type = HasFlag(msg, bus_flag::kBrs) ? 'b' : 'd';
     }
     else if (rtr)
     {
@@ -269,34 +269,34 @@ std::string encode_frame(const BusMessage& msg)
     }
     if (ext)
     {
-        type = static_cast<char>(type - 'a' + 'A'); // same letters parse_frame_line() reads
+        type = static_cast<char>(type - 'a' + 'A'); // same letters ParseFrameLine() reads
     }
-    const int id_len = ext ? slcan::ext_id_len : slcan::std_id_len;
+    const int id_len = ext ? slcan::kExtIdLen : slcan::kStdIdLen;
     std::string line(1, type);
-    uint32_t id = can_id(msg);
+    uint32_t id = CanId(msg);
     line.resize(1 + id_len);
     for (int i = id_len; i >= 1; --i, id >>= 4)
     {
-        line[i] = slcan::hex_nibble(static_cast<uint8_t>(id & 0xF));
+        line[i] = slcan::HexNibble(static_cast<uint8_t>(id & 0xF));
     }
-    const uint8_t dlc = bus_length_to_dlc(msg.len);
-    line += slcan::hex_nibble(dlc);
+    const uint8_t dlc = BusLengthToDlc(msg.len);
+    line += slcan::HexNibble(dlc);
     if (!rtr)
     {
-        for (int i = 0; i < bus_dlc_lengths[dlc]; ++i) // FD lengths round up, data is zero-padded
+        for (int i = 0; i < kBusDlcLengths[dlc]; ++i) // FD lengths round up, data is zero-padded
         {
-            line += slcan::hex_nibble(msg.data[i] >> 4);
-            line += slcan::hex_nibble(msg.data[i] & 0xF);
+            line += slcan::HexNibble(msg.data[i] >> 4);
+            line += slcan::HexNibble(msg.data[i] & 0xF);
         }
     }
     line += '\r';
     return line;
 }
 
-bool slcan_send(Iface& iface, const BusMessage& msg)
+bool SlcanSend(Iface& iface, const BusMessage& msg)
 {
-    auto& s = iface_impl<Slcan>(iface);
-    const std::string line = encode_frame(msg);
+    auto& s = IfaceImpl<Slcan>(iface);
+    const std::string line = EncodeFrame(msg);
     if (line.empty())
     {
         ++s.tx_dropped;
@@ -304,22 +304,22 @@ bool slcan_send(Iface& iface, const BusMessage& msg)
     }
     // Held across the write so a confirmation can never overtake the queue entry.
     std::scoped_lock lock(s.tx_mutex);
-    if (!serial_write(s.port, line.data(), line.size()))
+    if (!SerialWrite(s.port, line.data(), line.size()))
     {
         ++s.tx_errors;
         ++s.tx_dropped;
-        log_error(std::format("SLCAN: error writing to {}: {}", iface.info.name, s.port.error));
+        LogError(std::format("SLCAN: error writing to {}: {}", iface.info.name, s.port.error));
         return false;
     }
     BusMessage tx = msg;
-    tx.flags |= bus_flag::tx;
+    tx.flags |= bus_flag::kTx;
     tx.iface = iface.index;
     (s.no_confirm ? s.tx_done : s.tx_wait).push_back(tx);
     return true;
 }
 
 // Moves the oldest unconfirmed TX frame to out (ACK) or counts it failed (NACK).
-void confirm_tx(Slcan& s, BusMessage* out, int& n, bool ok)
+void ConfirmTx(Slcan& s, BusMessage* out, int& n, bool ok)
 {
     std::scoped_lock lock(s.tx_mutex);
     if (s.tx_wait.empty())
@@ -333,18 +333,18 @@ void confirm_tx(Slcan& s, BusMessage* out, int& n, bool ok)
         ++s.tx_errors;
         return;
     }
-    tx.ts_ns = now_ns();
+    tx.ts_ns = NowNs();
     out[n++] = tx;
     ++s.tx_frames;
 }
 
-int slcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
+int SlcanRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
-    auto& s = iface_impl<Slcan>(iface);
+    auto& s = IfaceImpl<Slcan>(iface);
     int n = 0;
     {
         std::scoped_lock lock(s.tx_mutex);
-        const int64_t ts = now_ns();
+        const int64_t ts = NowNs();
         for (; n < max && !s.tx_done.empty(); ++n)
         {
             out[n] = s.tx_done.front();
@@ -361,13 +361,13 @@ int slcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
     // Every byte completes at most one frame, so max - n bytes can never overflow out.
     char buf[4096];
     const auto want = std::min<std::size_t>(sizeof(buf), static_cast<std::size_t>(max - n));
-    const long got = serial_read(s.port, buf, want, std::chrono::milliseconds(n > 0 ? 0 : timeout_ms));
+    const long got = SerialRead(s.port, buf, want, std::chrono::milliseconds(n > 0 ? 0 : timeout_ms));
     if (got < 0)
     {
-        log_error(std::format("SLCAN: {} lost: {}", iface.info.name, s.port.error));
+        LogError(std::format("SLCAN: {} lost: {}", iface.info.name, s.port.error));
         return -1;
     }
-    const int64_t ts = now_ns();
+    const int64_t ts = NowNs();
     for (long i = 0; i < got; ++i)
     {
         const char c = buf[i];
@@ -377,10 +377,10 @@ int slcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
             {
                 if (!s.no_confirm)
                 {
-                    confirm_tx(s, out, n, true);
+                    ConfirmTx(s, out, n, true);
                 }
             }
-            else if (BusMessage msg; slcan::parse_frame_line(s.rx_line, msg))
+            else if (BusMessage msg; slcan::ParseFrameLine(s.rx_line, msg))
             {
                 msg.iface = iface.index;
                 msg.ts_ns = ts;
@@ -401,7 +401,7 @@ int slcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
             }
             else if (!s.no_confirm)
             {
-                confirm_tx(s, out, n, false);
+                ConfirmTx(s, out, n, false);
             }
             s.rx_line.clear();
         }
@@ -413,10 +413,10 @@ int slcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
     return n;
 }
 
-void slcan_stats(Iface& iface, IfaceStats& out)
+void SlcanStats(Iface& iface, IfaceStats& out)
 {
-    auto& s = iface_impl<Slcan>(iface);
-    out.state = IfaceState::Ok;
+    auto& s = IfaceImpl<Slcan>(iface);
+    out.state = IfaceState::kOk;
     out.rx_frames = s.rx_frames;
     out.rx_errors = s.rx_errors;
     out.tx_frames = s.tx_frames;
@@ -426,12 +426,12 @@ void slcan_stats(Iface& iface, IfaceStats& out)
 
 } // namespace
 
-extern const DriverOps slcan_driver = {
+extern const DriverOps kSlcanDriver = {
     .name = "SLCAN",
-    .enumerate = slcan_enumerate,
-    .open = slcan_open,
-    .close = slcan_close,
-    .send = slcan_send,
-    .read = slcan_read,
-    .stats = slcan_stats,
+    .enumerate = SlcanEnumerate,
+    .open = SlcanOpen,
+    .close = SlcanClose,
+    .send = SlcanSend,
+    .read = SlcanRead,
+    .stats = SlcanStats,
 };

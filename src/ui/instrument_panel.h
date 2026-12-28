@@ -24,25 +24,25 @@ namespace pugi
 class xml_node;
 }
 
-// Display widgets first, then input widgets (instrument_is_input). Saved by name, so the order may change.
-enum class InstrumentKind : uint8_t { Gauge, Bar, Led, Numeric, Text, Trend, Button, Slider, Checkbox, Knob, Lever, Count };
+// Display widgets first, then input widgets (InstrumentIsInput). Saved by name, so the order may change.
+enum class InstrumentKind : uint8_t { kGauge, kBar, kLed, kNumeric, kText, kTrend, kButton, kSlider, kCheckbox, kKnob, kLever, kCount };
 // LED lit when: value != 0, value > threshold, value < threshold.
-enum class LedCondition : uint8_t { NonZero, Above, Below };
+enum class LedCondition : uint8_t { kNonZero, kAbove, kBelow };
 
-[[nodiscard]] const char* instrument_kind_name(InstrumentKind kind) noexcept;
+[[nodiscard]] const char* InstrumentKindName(InstrumentKind kind) noexcept;
 // The reading as shown: the DBC value text (if names and the value has one), else the number with
 // `decimals` (or the DBC's resolution) and the unit; "-" before the first value.
-[[nodiscard]] std::string instrument_value_text(const struct Instrument& inst);
-[[nodiscard]] constexpr bool instrument_is_input(InstrumentKind kind) noexcept
+[[nodiscard]] std::string InstrumentValueText(const struct Instrument& inst);
+[[nodiscard]] constexpr bool InstrumentIsInput(InstrumentKind kind) noexcept
 {
-    return kind >= InstrumentKind::Button && kind < InstrumentKind::Count;
+    return kind >= InstrumentKind::kButton && kind < InstrumentKind::kCount;
 }
 
 struct Instrument
 {
-    InstrumentKind kind = InstrumentKind::Gauge;
+    InstrumentKind kind = InstrumentKind::kGauge;
     std::string label;          // empty: the signal name
-    Icon icon = Icon::Count;    // left of the title; Count: none
+    Icon icon = Icon::kCount;    // left of the title; Count: none
     int col = 0;                // grid cell of the top-left corner
     int row = 0;
     int col_span = 1;
@@ -58,13 +58,13 @@ struct Instrument
     double max = 100.0;
     double red_from = 80.0;      // gauge red zone [red_from, max]; >= max = none
     bool vertical = false;       // bar, slider
-    LedCondition led = LedCondition::NonZero;
+    LedCondition led = LedCondition::kNonZero;
     double threshold = 0.0;      // LED Above / Below
     bool toggle = false;         // button: latching instead of momentary
     double on_value = 1.0;       // button / checkbox physical values sent
     double off_value = 0.0;
     int trend_len = 100;         // trend: samples kept
-    int decimals = -1;           // digits after the point; -1: from the DBC factor (can_signal_format)
+    int decimals = -1;           // digits after the point; -1: from the DBC factor (CanSignalFormat)
     bool names = true;           // a value with a DBC value-table entry shows its text
     bool numbers = true;         // gauge: the value and the scale's min / max as text
     // Runtime, not saved.
@@ -93,16 +93,16 @@ struct InstrumentPanel
 
 // Clamps `physical` to [min, max] and, for an integer signal, rounds it to the signal's resolution
 // (offset + n * factor).
-[[nodiscard]] double instrument_snap(const Instrument& inst, double physical);
+[[nodiscard]] double InstrumentSnap(const Instrument& inst, double physical);
 // Lever value at `frac` (0 = bottom = min, 1 = top = max): the nearest DBC
 // value-table entry inside min..max when the signal has some (its detents), otherwise snapped.
-[[nodiscard]] double instrument_lever_value(const Instrument& inst, double frac);
+[[nodiscard]] double InstrumentLeverValue(const Instrument& inst, double frac);
 // Edit-mode layout: moves item `i` to cell (col, row); an item covering that cell takes i's old place.
-void instrument_panel_move(InstrumentPanel& p, std::size_t i, int col, int row);
+void InstrumentPanelMove(InstrumentPanel& p, std::size_t i, int col, int row);
 // No widget overlaps another or sticks out past `columns`: item `keep` stays (clamped into the
 // columns), the others in order move down to the first free row. Run after every move / resize.
-void instrument_panel_settle(InstrumentPanel& p, std::size_t keep = SIZE_MAX);
-void instrument_resize(Instrument& inst, int col_span, int row_span);
+void InstrumentPanelSettle(InstrumentPanel& p, std::size_t keep = SIZE_MAX);
+void InstrumentResize(Instrument& inst, int col_span, int row_span);
 
 // Gauge layout inside a w x h area (below the title line), relative to its top-left. Text widths
 // are measured at font size fs. The value sits below the dial centre inside the dial, scaled by
@@ -125,23 +125,23 @@ struct GaugeLayout
     InstrumentRect lo;
     InstrumentRect hi;
 };
-[[nodiscard]] GaugeLayout instrument_gauge_layout(float w, float h, float fs, float value_w, float lo_w, float hi_w);
+[[nodiscard]] GaugeLayout InstrumentGaugeLayout(float w, float h, float fs, float value_w, float lo_w, float hi_w);
 
 // Re-resolves every binding against `setup`; unresolved instruments stay (shown unbound).
-void instrument_panel_resolve(InstrumentPanel& p, const Setup& setup);
+void InstrumentPanelResolve(InstrumentPanel& p, const Setup& setup);
 // Decodes the trace frames appended since the last call into the instruments' last values; an
 // input widget's position (Instrument::input) follows them too, so it shows what is on the bus.
 // O(new frames x instruments); drawing never touches the trace.
-void instrument_panel_ingest(InstrumentPanel& p, const Setup& setup, const Trace& trace);
+void InstrumentPanelIngest(InstrumentPanel& p, const Setup& setup, const Trace& trace);
 // Frame that sets the instrument's signal to `physical`: the last seen frame of its message,
 // otherwise a zeroed frame of the DBC length. Requires a resolved binding.
-[[nodiscard]] BusMessage instrument_encode(const Instrument& inst, double physical);
+[[nodiscard]] BusMessage InstrumentEncode(const Instrument& inst, double physical);
 // Encodes and sends on inst.iface. False when unbound, no interface, or iface_send fails.
-bool instrument_send(App& app, Instrument& inst, double physical);
+bool InstrumentSend(App& app, Instrument& inst, double physical);
 
 // The "Instrument Panel" window of `tab` while p.open.
-void draw_instrument_panel(App& app, const WorkspaceTab& tab, InstrumentPanel& p);
+void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p);
 
 // Workspace persistence; the interface is saved as driver + name and resolved on load.
-void instrument_panel_save_xml(const InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el);
-void instrument_panel_load_xml(InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void InstrumentPanelSaveXml(const InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void InstrumentPanelLoadXml(InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el);

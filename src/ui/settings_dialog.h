@@ -13,9 +13,9 @@ struct SettingsDialogState
 {
     bool canblaster = false;
     int max_trace_size = 500000;
-    ThemeMode saved_theme = ThemeMode::System; // app.settings when the dialog opened
+    ThemeMode saved_theme = ThemeMode::kSystem; // app.settings when the dialog opened
     int saved_font_scale_pct = 110;
     int capture = -1; // Command whose shortcut is being recorded, -1 = none
 };
 
-void draw_settings_dialog(App& app, SettingsDialogState& s);
+void DrawSettingsDialog(App& app, SettingsDialogState& s);

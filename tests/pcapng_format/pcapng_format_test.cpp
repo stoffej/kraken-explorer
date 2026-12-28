@@ -47,7 +47,7 @@ namespace
 using Bytes = std::vector<uint8_t>;
 
 // "0A0D 0D0A" -> bytes; spaces are ignored.
-Bytes hex(std::string_view spaced)
+Bytes Hex(std::string_view spaced)
 {
     Bytes out;
     int hi = -1;
@@ -64,28 +64,28 @@ Bytes hex(std::string_view spaced)
     return out;
 }
 
-BusMessage frame(uint32_t id, bool extended, int64_t timestamp_us, const Bytes& data)
+BusMessage Frame(uint32_t id, bool extended, int64_t timestamp_us, const Bytes& data)
 {
     BusMessage m{ .id = id, .ts_ns = timestamp_us * 1000 };
-    if (extended) { m.flags |= bus_flag::extended; }
-    set_length(m, static_cast<int>(data.size()));
+    if (extended) { m.flags |= bus_flag::kExtended; }
+    SetLength(m, static_cast<int>(data.size()));
     std::ranges::copy(data, m.data.begin());
     return m;
 }
 
-Bytes packet(const BusMessage& m, uint32_t iface)
+Bytes Packet(const BusMessage& m, uint32_t iface)
 {
     Bytes out;
-    pcapng_append_packet(out, m, iface);
+    PcapngAppendPacket(out, m, iface);
     return out;
 }
 
-Bytes mid(const Bytes& b, size_t offset, size_t count)
+Bytes Mid(const Bytes& b, size_t offset, size_t count)
 {
     return Bytes(b.begin() + static_cast<ptrdiff_t>(offset), b.begin() + static_cast<ptrdiff_t>(offset + count));
 }
 
-uint32_t le32(const Bytes& b, size_t offset)
+uint32_t Le32(const Bytes& b, size_t offset)
 {
     return uint32_t{b[offset]} | uint32_t{b[offset + 1]} << 8 | uint32_t{b[offset + 2]} << 16 | uint32_t{b[offset + 3]} << 24;
 }
@@ -94,7 +94,7 @@ uint32_t le32(const Bytes& b, size_t offset)
 
 TEST_CASE("section header block")
 {
-    const Bytes expected = hex(
+    const Bytes expected = Hex(
         "0A0D0D0A"            // block type SHB
         "34000000"            // total length 52
         "4D3C2B1A"            // byte-order magic, little-endian
@@ -102,35 +102,35 @@ TEST_CASE("section header block")
         "FFFFFFFFFFFFFFFF"    // section length unspecified
         "0400 0F00"           // shb_userappl, 15 bytes
         "4B72616B656E204578706C6F726572 00"  // "Kraken Explorer" + 1 pad byte
-        "0000 0000"           // opt_endofopt
+        "0000 0000"           // kOptEndofopt
         "34000000");          // total length again
     Bytes out;
-    pcapng_append_section_header(out);
+    PcapngAppendSectionHeader(out);
     CHECK(out == expected);
 }
 
 TEST_CASE("interface description block")
 {
-    const Bytes expected = hex(
+    const Bytes expected = Hex(
         "01000000"            // block type IDB
         "24000000"            // total length 36
         "E300 0000"           // LINKTYPE_CAN_SOCKETCAN (227), reserved
         "48000000"            // snaplen 72 (CANFD_MTU)
         "0200 0500"           // if_name, 5 bytes
         "7663616E30 000000"   // "vcan0" + padding to 4
-        "0000 0000"           // opt_endofopt
+        "0000 0000"           // kOptEndofopt
         "24000000");
     Bytes out;
-    pcapng_append_interface(out, "vcan0");
+    PcapngAppendInterface(out, "vcan0");
     CHECK(out == expected);
 }
 
 TEST_CASE("classic frame enhanced packet block")
 {
     // 0x100000002 us: exercises both timestamp halves.
-    const BusMessage m = frame(0x123, false, 0x100000002LL, { 0xAA, 0xBB, 0xCC });
+    const BusMessage m = Frame(0x123, false, 0x100000002LL, { 0xAA, 0xBB, 0xCC });
 
-    const Bytes expected = hex(
+    const Bytes expected = Hex(
         "06000000"            // block type EPB
         "30000000"            // total length 48
         "01000000"            // interface index 1
@@ -140,13 +140,13 @@ TEST_CASE("classic frame enhanced packet block")
         "03 000000"           // can_dlc + padding
         "AABBCC0000000000"    // data[8]
         "30000000");
-    CHECK(packet(m, 1) == expected);
+    CHECK(Packet(m, 1) == expected);
 }
 
 TEST_CASE("can_id flags")
 {
     struct Row { const char* name; uint32_t id; bool extended, rtr, error; const char* can_id; };
-    constexpr Row rows[] = {
+    constexpr Row kRows[] = {
         { "standard",       0x123,      false, false, false, "00000123" },
         { "extended",       0x18DAF110, true,  false, false, "98DAF110" },
         { "extended + RTR", 0x18DAF110, true,  true,  false, "D8DAF110" },
@@ -154,13 +154,13 @@ TEST_CASE("can_id flags")
         // the message's own identifier plays no part in an error frame.
         { "error frame",    0x040,      false, false, true,  "20000080" },
     };
-    for (const Row& r : rows)
+    for (const Row& r : kRows)
     {
         CAPTURE(r.name);
-        BusMessage m = frame(r.id, r.extended, 0, {});
-        if (r.rtr)   { m.flags |= bus_flag::rtr; }
-        if (r.error) { m.errors = bus_error::generic; }
-        CHECK(mid(packet(m, 0), 28, 4) == hex(r.can_id));
+        BusMessage m = Frame(r.id, r.extended, 0, {});
+        if (r.rtr)   { m.flags |= bus_flag::kRtr; }
+        if (r.error) { m.errors = bus_error::kGeneric; }
+        CHECK(Mid(Packet(m, 0), 28, 4) == Hex(r.can_id));
     }
 }
 
@@ -171,22 +171,22 @@ TEST_CASE("CAN FD frame")
     {
         data.push_back(static_cast<uint8_t>(i + 1));
     }
-    BusMessage m = frame(0x456, false, 0, data);
-    m.flags |= bus_flag::fd | bus_flag::brs;
+    BusMessage m = Frame(0x456, false, 0, data);
+    m.flags |= bus_flag::kFd | bus_flag::kBrs;
 
-    const Bytes block = packet(m, 0);
+    const Bytes block = Packet(m, 0);
 
     REQUIRE(block.size() == 104);            // 28 header + CANFD_MTU 72 + 4 trailer
-    CHECK(le32(block, 4) == 104);
-    CHECK(le32(block, 100) == 104);
-    CHECK(le32(block, 20) == 72);            // captured length
-    CHECK(le32(block, 24) == 72);            // original length
-    CHECK(mid(block, 28, 4) == hex("00000456"));
+    CHECK(Le32(block, 4) == 104);
+    CHECK(Le32(block, 100) == 104);
+    CHECK(Le32(block, 20) == 72);            // captured length
+    CHECK(Le32(block, 24) == 72);            // original length
+    CHECK(Mid(block, 28, 4) == Hex("00000456"));
     CHECK(block[32] == 48);                  // len
     CHECK(block[33] == 0x01);                // flags: CANFD_BRS
-    CHECK(mid(block, 34, 2) == hex("0000"));
-    CHECK(mid(block, 36, 48) == data);
-    CHECK(mid(block, 84, 16) == Bytes(16, 0)); // unused payload zeroed
+    CHECK(Mid(block, 34, 2) == Hex("0000"));
+    CHECK(Mid(block, 36, 48) == data);
+    CHECK(Mid(block, 84, 16) == Bytes(16, 0)); // unused payload zeroed
 }
 
 TEST_CASE("decode_frame: a remote frame keeps its DLC and no payload (T87b a1 F7)")
@@ -194,9 +194,9 @@ TEST_CASE("decode_frame: a remote frame keeps its DLC and no payload (T87b a1 F7
     // struct can_frame (linux/can.h): can_id 0x124 | CAN_RTR_FLAG, can_dlc 3, pad, data garbage
     const std::uint8_t bytes[16] = {0x24, 0x01, 0x00, 0x40, 3, 0, 0, 0, 0xAA, 0xBB, 0xCC, 0, 0, 0, 0, 0};
     BusMessage m{};
-    socket_can::decode_frame(bytes, sizeof(bytes), m);
+    socket_can::DecodeFrame(bytes, sizeof(bytes), m);
     CHECK(m.id == 0x124);
-    CHECK(has_flag(m, bus_flag::rtr));
+    CHECK(HasFlag(m, bus_flag::kRtr));
     CHECK(m.len == 3);
     CHECK(std::all_of(m.data.begin(), m.data.end(), [](std::uint8_t b) { return b == 0; }));
 }

@@ -40,20 +40,20 @@ struct App;
 
 enum class UpdateStatus
 {
-    Idle,        // not checked yet / checks off
-    Checking,
-    UpToDate,
-    Available,
-    Downloading,
-    Ready,       // the new version is in place (AppImage) or its installer downloaded (Windows)
-    Failed,      // check or download failed: message says why
+    kIdle,        // not checked yet / checks off
+    kChecking,
+    kUpToDate,
+    kAvailable,
+    kDownloading,
+    kReady,       // the new version is in place (AppImage) or its installer downloaded (Windows)
+    kFailed,      // check or download failed: message says why
 };
 
 enum class InstallKind
 {
-    Manual,    // .deb, zip, a build tree: the release page
-    AppImage,  // $APPIMAGE is replaced
-    Installer, // Windows Inno Setup install: the new setup.exe runs silently
+    kManual,    // .deb, zip, a build tree: the release page
+    kAppImage,  // $APPIMAGE is replaced
+    kInstaller, // Windows Inno Setup install: the new setup.exe runs silently
 };
 
 struct UpdateAsset
@@ -76,7 +76,7 @@ struct UpdateRelease
 struct UpdateShared
 {
     mutable std::mutex mutex;
-    UpdateStatus status = UpdateStatus::Idle;
+    UpdateStatus status = UpdateStatus::kIdle;
     UpdateRelease release;
     UpdateAsset asset;               // the one for this install; empty url: update by hand
     std::filesystem::path download;  // being written / done
@@ -88,26 +88,26 @@ struct Updater
 {
     bool enabled = false;       // main.cpp turns it on (with the setting); tests never check
     bool popup = false;         // the update window is open
-    InstallKind kind = InstallKind::Manual;
+    InstallKind kind = InstallKind::kManual;
     std::filesystem::path self; // $APPIMAGE / the installed exe's directory
     std::chrono::steady_clock::time_point next_check{};
     std::shared_ptr<UpdateShared> shared = std::make_shared<UpdateShared>();
 };
 
 // The latest release from the GitHub API's JSON; version empty when it does not parse.
-[[nodiscard]] UpdateRelease updater_parse_release(std::string_view json);
+[[nodiscard]] UpdateRelease UpdaterParseRelease(std::string_view json);
 // a > b, dotted numbers ("0.0.10" > "0.0.9"); a leading 'v' is skipped.
-[[nodiscard]] bool updater_newer(std::string_view a, std::string_view b);
+[[nodiscard]] bool UpdaterNewer(std::string_view a, std::string_view b);
 // The asset an install of kind takes, nullptr when it has none.
-[[nodiscard]] const UpdateAsset* updater_pick_asset(const UpdateRelease& r, InstallKind kind);
+[[nodiscard]] const UpdateAsset* UpdaterPickAsset(const UpdateRelease& r, InstallKind kind);
 
 // Detects the install kind; main.cpp, once.
-void updater_init(Updater& u, bool enabled);
+void UpdaterInit(Updater& u, bool enabled);
 // Starts a check now (manual) or when due; every frame.
-void updater_poll(App& app, Updater& u, bool now = false);
+void UpdaterPoll(App& app, Updater& u, bool now = false);
 // Menu bar label, empty when there is nothing to show; highlight: an update to act on.
-[[nodiscard]] std::string updater_label(const Updater& u, bool& highlight);
+[[nodiscard]] std::string UpdaterLabel(const Updater& u, bool& highlight);
 // A download runs: main.cpp keeps the 4 Hz tick so its progress shows.
-[[nodiscard]] bool updater_downloading(const Updater& u);
+[[nodiscard]] bool UpdaterDownloading(const Updater& u);
 // The update window while u.popup.
-void draw_updater(App& app, Updater& u);
+void DrawUpdater(App& app, Updater& u);

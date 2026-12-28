@@ -22,9 +22,9 @@
 // Streams every trace message to disk while armed and a measurement runs, so
 // long recordings are not limited by the in-memory trace.
 //
-// recorder_enqueue() is called from the RX threads (register recorder_rx_consumer
+// RecorderEnqueue() is called from the RX threads (register RecorderRxConsumer
 // in App::rx_consumers) and only copies the message into a queue. Everything else,
-// including recorder_drain() every drain_interval, runs on the main thread.
+// including RecorderDrain() every kDrainInterval, runs on the main thread.
 
 #include <atomic>
 #include <chrono>
@@ -43,18 +43,18 @@ struct RecordingConfig
 {
     std::string folder;
     std::string file_name_pattern = "trace_{date}_{time}";
-    TraceFileFormat format = TraceFileFormat::VectorAsc;
+    TraceFileFormat format = TraceFileFormat::kVectorAsc;
     int split_size_mb = 0;    // 0 = never start a new file
     bool stay_armed = true;   // keep recording armed for the next measurement
 };
 
 struct Recorder
 {
-    static constexpr std::chrono::milliseconds drain_interval{250};
-    static constexpr size_t max_pending = 1000000;
+    static constexpr std::chrono::milliseconds kDrainInterval{250};
+    static constexpr size_t kMaxPending = 1000000;
     // ponytail: a frame reaching the queue later than this behind a newer one of another
     // interface is still written out of order; raise it if a slow driver shows that.
-    static constexpr std::chrono::milliseconds reorder_window{50};
+    static constexpr std::chrono::milliseconds kReorderWindow{50};
 
     IfaceNameFn iface_name;   // labels candump lines and pcapng interfaces
     RecordingConfig config;   // takes effect with the next recording
@@ -73,7 +73,7 @@ struct Recorder
     std::chrono::local_seconds session_start{};
     std::map<uint16_t, int> channels;              // ASC channel per interface, stable across parts
     std::map<uint16_t, uint32_t> pcap_interfaces;  // IDB index per interface in the current file
-    MdfLayout mdf;                                 // MF4: what finish_file patches to finalize
+    MdfLayout mdf;                                 // MF4: what FinishFile patches to finalize
     int64_t file_start_ns = 0;
     int file_index = 0;
     int64_t file_bytes = 0;
@@ -82,34 +82,34 @@ struct Recorder
     uint64_t frames_written = 0;
 };
 
-[[nodiscard]] constexpr bool recorder_format_supported(TraceFileFormat format) noexcept
+[[nodiscard]] constexpr bool RecorderFormatSupported(TraceFileFormat format) noexcept
 {
-    return format == TraceFileFormat::VectorAsc || format == TraceFileFormat::CanDump
-        || format == TraceFileFormat::PcapNg || format == TraceFileFormat::Trc || format == TraceFileFormat::VectorMdf;
+    return format == TraceFileFormat::kVectorAsc || format == TraceFileFormat::kCanDump
+        || format == TraceFileFormat::kPcapNg || format == TraceFileFormat::kTrc || format == TraceFileFormat::kVectorMdf;
 }
 
 // File name (without folder) of part `index` (1-based) of a recording that
 // started at local time `start`. Placeholders: {date}, {time}, {index}.
-[[nodiscard]] std::string recorder_file_name(const RecordingConfig& config, std::chrono::local_seconds start, int index);
+[[nodiscard]] std::string RecorderFileName(const RecordingConfig& config, std::chrono::local_seconds start, int index);
 
 // Arming while `measurement_running` starts recording immediately; disarming stops it.
-void recorder_set_armed(Recorder& r, bool armed, bool measurement_running);
+void RecorderSetArmed(Recorder& r, bool armed, bool measurement_running);
 
 // Called before the listeners start / after they have finished, so no frame at
 // either end of a measurement is missed.
-void recorder_measurement_starting(Recorder& r);
-void recorder_measurement_stopped(Recorder& r);
-// The measurement that recorder_measurement_starting began never started (no interface opened):
+void RecorderMeasurementStarting(Recorder& r);
+void RecorderMeasurementStopped(Recorder& r);
+// The measurement that RecorderMeasurementStarting began never started (no interface opened):
 // the recording file, empty, is removed and the arming kept, as if Start had not been pressed.
-void recorder_measurement_aborted(Recorder& r);
+void RecorderMeasurementAborted(Recorder& r);
 
 // Thread-safe.
-void recorder_enqueue(Recorder& r, const BusMessage& m);
-inline void recorder_rx_consumer(void* user, const BusMessage& m)
+void RecorderEnqueue(Recorder& r, const BusMessage& m);
+inline void RecorderRxConsumer(void* user, const BusMessage& m)
 {
-    recorder_enqueue(*static_cast<Recorder*>(user), m);
+    RecorderEnqueue(*static_cast<Recorder*>(user), m);
 }
 
-// Writes the queued frames in time order, all but the newest reorder_window (written by the
-// next drain or at the end of the recording). Main thread, every Recorder::drain_interval.
-void recorder_drain(Recorder& r);
+// Writes the queued frames in time order, all but the newest kReorderWindow (written by the
+// next drain or at the end of the recording). Main thread, every Recorder::kDrainInterval.
+void RecorderDrain(Recorder& r);

@@ -37,7 +37,7 @@ set(ICON_SVGS # Lucide (ISC, src/assets/icons/LICENSE), same order as enum class
     icons/zap.svg icons/droplet.svg icons/fan.svg icons/wind.svg
     icons/anchor.svg icons/compass.svg icons/waves.svg icons/timer.svg
     icons/power.svg icons/lightbulb.svg icons/triangle-alert.svg icons/activity.svg)
-set(icon_inc "const char* const icon_svgs[] = {\n")
+set(icon_inc "const char* const kIconSvgs[] = {\n")
 foreach(svg IN LISTS ICON_SVGS)
     file(READ ${icon_dir}/${svg} svg_text)
     string(APPEND icon_inc "R\"svg(${svg_text})svg\",\n")
@@ -48,7 +48,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/icons/icons_data.inc CONTENT "
 # App icon (ui/theme.cpp theme_app_icon): full colour, so not part of the tinted atlas above.
 file(READ ${icon_dir}/kraken.svg svg_text)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/icons/kraken_svg.inc
-     CONTENT "const char* const kraken_svg = R\"svg(${svg_text})svg\";\n" @ONLY)
+     CONTENT "const char* const kKrakenSvg = R\"svg(${svg_text})svg\";\n" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${icon_dir}/kraken.svg)
 target_include_directories(kraken_ui PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/icons)
 target_link_libraries(kraken_ui PRIVATE nanosvg imgui_knobs)

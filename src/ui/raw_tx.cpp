@@ -16,9 +16,9 @@ namespace
 {
 
 // Toggles one bus_flag bit with a checkbox.
-bool flag_checkbox(const char* label, BusMessage& msg, uint16_t flag)
+bool FlagCheckbox(const char* label, BusMessage& msg, uint16_t flag)
 {
-    bool on = has_flag(msg, flag);
+    bool on = HasFlag(msg, flag);
     if (!ImGui::Checkbox(label, &on))
     {
         return false;
@@ -29,7 +29,7 @@ bool flag_checkbox(const char* label, BusMessage& msg, uint16_t flag)
 
 } // namespace
 
-bool draw_iface_combo(const char* id, App& app, uint16_t& iface, std::optional<BusType> bus)
+bool DrawIfaceCombo(const char* id, App& app, uint16_t& iface, std::optional<BusType> bus)
 {
     const std::string current = iface < app.ifaces.size() ? app.ifaces[iface].info.name : std::string{};
     bool changed = false;
@@ -39,7 +39,7 @@ bool draw_iface_combo(const char* id, App& app, uint16_t& iface, std::optional<B
         {
             for (const SetupInterface& si : net.interfaces)
             {
-                const int index = ifaces_find(app.ifaces, si.driver, si.name);
+                const int index = IfacesFind(app.ifaces, si.driver, si.name);
                 if (index < 0 || (bus && si.bus_type != *bus))
                 {
                     continue;
@@ -57,22 +57,22 @@ bool draw_iface_combo(const char* id, App& app, uint16_t& iface, std::optional<B
     return changed;
 }
 
-void rx_id_width_update(App& app)
+void RxIdWidthUpdate(App& app)
 {
     for (const BusMessage& m : app.rx_scratch)
     {
-        if (m.type == BusType::CAN && !has_flag(m, bus_flag::tx) && !is_error_frame(m))
+        if (m.type == BusType::kCan && !HasFlag(m, bus_flag::kTx) && !IsErrorFrame(m))
         {
             if (m.iface >= app.rx_id_width.size())
             {
                 app.rx_id_width.resize(m.iface + std::size_t{1});
             }
-            ++app.rx_id_width[m.iface][has_flag(m, bus_flag::extended) ? 1 : 0];
+            ++app.rx_id_width[m.iface][HasFlag(m, bus_flag::kExtended) ? 1 : 0];
         }
     }
 }
 
-std::optional<bool> iface_rx_extended(const App& app, uint16_t iface)
+std::optional<bool> IfaceRxExtended(const App& app, uint16_t iface)
 {
     if (iface >= app.rx_id_width.size() || app.rx_id_width[iface][0] + app.rx_id_width[iface][1] == 0)
     {
@@ -81,9 +81,9 @@ std::optional<bool> iface_rx_extended(const App& app, uint16_t iface)
     return app.rx_id_width[iface][1] > app.rx_id_width[iface][0];
 }
 
-bool draw_id_width(const App& app, uint16_t iface, bool& extended)
+bool DrawIdWidth(const App& app, uint16_t iface, bool& extended)
 {
-    const std::optional<bool> traffic = iface_rx_extended(app, iface);
+    const std::optional<bool> traffic = IfaceRxExtended(app, iface);
     bool changed = false;
     for (const bool ext : {false, true})
     {
@@ -113,11 +113,11 @@ bool draw_id_width(const App& app, uint16_t iface, bool& extended)
     return changed;
 }
 
-bool draw_raw_tx(App& app, BusMessage& msg, const CanDbMessage* db)
+bool DrawRawTx(App& app, BusMessage& msg, const CanDbMessage* db)
 {
     const float px = ImGui::GetFontSize() / 15.0f;
     bool changed = false;
-    const bool canfd = msg.iface < app.ifaces.size() && (app.ifaces[msg.iface].info.capabilities & iface_cap::canfd) != 0;
+    const bool canfd = msg.iface < app.ifaces.size() && (app.ifaces[msg.iface].info.capabilities & iface_cap::kCanfd) != 0;
 
     // --- Header: ID, DLC, flags, interface ---
     ImGui::AlignTextToFramePadding();
@@ -128,10 +128,10 @@ bool draw_raw_tx(App& app, BusMessage& msg, const CanDbMessage* db)
     if (ImGui::InputScalar("##id", ImGuiDataType_U32, &id, nullptr, nullptr, "%X",
                            ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase))
     {
-        msg.id = std::min(id, can_id_mask_extended);
-        if (msg.id > can_id_mask_standard)
+        msg.id = std::min(id, kCanIdMaskExtended);
+        if (msg.id > kCanIdMaskStandard)
         {
-            msg.flags |= bus_flag::extended;
+            msg.flags |= bus_flag::kExtended;
         }
         changed = true;
     }
@@ -141,16 +141,16 @@ bool draw_raw_tx(App& app, BusMessage& msg, const CanDbMessage* db)
     ImGui::SetNextItemWidth(60.0f * px);
     if (ImGui::BeginCombo("##dlc", std::to_string(msg.len).c_str()))
     {
-        const int options = canfd || has_flag(msg, bus_flag::fd) ? 16 : 9;
+        const int options = canfd || HasFlag(msg, bus_flag::kFd) ? 16 : 9;
         for (int d = 0; d < options; ++d)
         {
-            const int len = bus_dlc_lengths[static_cast<std::size_t>(d)];
+            const int len = kBusDlcLengths[static_cast<std::size_t>(d)];
             if (ImGui::Selectable(std::to_string(len).c_str(), len == msg.len))
             {
-                set_length(msg, len);
+                SetLength(msg, len);
                 if (len > 8)
                 {
-                    msg.flags = static_cast<uint16_t>((msg.flags | bus_flag::fd) & ~bus_flag::rtr);
+                    msg.flags = static_cast<uint16_t>((msg.flags | bus_flag::kFd) & ~bus_flag::kRtr);
                 }
                 changed = true;
             }
@@ -159,46 +159,46 @@ bool draw_raw_tx(App& app, BusMessage& msg, const CanDbMessage* db)
     }
     ImGui::SameLine();
     // An id above 0x7FF only exists as extended: unticking would send a different (masked) id.
-    ImGui::BeginDisabled(msg.id > can_id_mask_standard);
-    bool ext = has_flag(msg, bus_flag::extended);
-    if (draw_id_width(app, msg.iface, ext))
+    ImGui::BeginDisabled(msg.id > kCanIdMaskStandard);
+    bool ext = HasFlag(msg, bus_flag::kExtended);
+    if (DrawIdWidth(app, msg.iface, ext))
     {
-        msg.flags = static_cast<uint16_t>(ext ? msg.flags | bus_flag::extended : msg.flags & ~bus_flag::extended);
+        msg.flags = static_cast<uint16_t>(ext ? msg.flags | bus_flag::kExtended : msg.flags & ~bus_flag::kExtended);
         changed = true;
     }
     ImGui::EndDisabled();
-    if (msg.id > can_id_mask_standard)
+    if (msg.id > kCanIdMaskStandard)
     {
         ImGui::SetItemTooltip("Ids above 7FF are always 29-bit");
     }
     ImGui::SameLine();
-    const bool fd = has_flag(msg, bus_flag::fd);
+    const bool fd = HasFlag(msg, bus_flag::kFd);
     ImGui::BeginDisabled(fd);
-    changed |= flag_checkbox("RTR", msg, bus_flag::rtr);
+    changed |= FlagCheckbox("RTR", msg, bus_flag::kRtr);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!canfd || msg.len > 8); // more than 8 bytes forces FD
-    if (flag_checkbox("FD", msg, bus_flag::fd))
+    if (FlagCheckbox("FD", msg, bus_flag::kFd))
     {
-        msg.flags = static_cast<uint16_t>(has_flag(msg, bus_flag::fd) ? msg.flags & ~bus_flag::rtr : msg.flags & ~bus_flag::brs);
+        msg.flags = static_cast<uint16_t>(HasFlag(msg, bus_flag::kFd) ? msg.flags & ~bus_flag::kRtr : msg.flags & ~bus_flag::kBrs);
         changed = true;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(!has_flag(msg, bus_flag::fd));
-    changed |= flag_checkbox("BRS", msg, bus_flag::brs);
+    ImGui::BeginDisabled(!HasFlag(msg, bus_flag::kFd));
+    changed |= FlagCheckbox("BRS", msg, bus_flag::kBrs);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::TextUnformatted("Interface:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(180.0f * px);
-    changed |= draw_iface_combo("##iface", app, msg.iface);
+    changed |= DrawIfaceCombo("##iface", app, msg.iface);
 
     // --- Data hex grid: 8 bytes per row, row header = offset ---
     const int rows = std::max(1, (msg.len + 7) / 8);
-    constexpr ImGuiTableFlags grid_flags = ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
+    constexpr ImGuiTableFlags kGridFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
     ImGui::PushFont(app.fonts.mono, 0.0f);
-    if (ImGui::BeginTable("##data", 9, grid_flags))
+    if (ImGui::BeginTable("##data", 9, kGridFlags))
     {
         const float cell_w = ImGui::CalcTextSize("000").x + ImGui::GetStyle().FramePadding.x * 2.0f;
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00").x);
@@ -234,9 +234,9 @@ bool draw_raw_tx(App& app, BusMessage& msg, const CanDbMessage* db)
     // --- Signal table (only with a DBC message) ---
     if (db != nullptr && !db->signals.empty())
     {
-        constexpr ImGuiTableFlags sig_flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable
+        constexpr ImGuiTableFlags kSigFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable
                                               | ImGuiTableFlags_ScrollY;
-        if (ImGui::BeginTable("##signals", 3, sig_flags))
+        if (ImGui::BeginTable("##signals", 3, kSigFlags))
         {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Signal", ImGuiTableColumnFlags_WidthStretch);
@@ -252,21 +252,21 @@ bool draw_raw_tx(App& app, BusMessage& msg, const CanDbMessage* db)
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(sig.name.c_str());
                 ImGui::TableNextColumn();
-                double value = can_signal_extract_physical(sig, msg);
+                double value = CanSignalExtractPhysical(sig, msg);
                 ImGui::SetNextItemWidth(-FLT_MIN);
-                if (ImGui::InputDouble("##v", &value, 0.0, 0.0, can_signal_printf(sig).c_str())) // 1e-07 scales stay visible
+                if (ImGui::InputDouble("##v", &value, 0.0, 0.0, CanSignalPrintf(sig).c_str())) // 1e-07 scales stay visible
                 {
-                    tx_signal_set(sig, msg, value); // clamped to the DBC range, as the Generator row editor
+                    TxSignalSet(sig, msg, value); // clamped to the DBC range, as the Generator row editor
                     changed = true;
                 }
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(sig.unit.c_str());
-                vim_yank_table_row({{.label = "Signal", .text = sig.name},
-                                    {.label = "Value", .text = can_signal_format(sig, can_signal_extract_physical(sig, msg))},
+                VimYankTableRow({{.label = "Signal", .text = sig.name},
+                                    {.label = "Value", .text = CanSignalFormat(sig, CanSignalExtractPhysical(sig, msg))},
                                     {.label = "Unit", .text = sig.unit}});
                 ImGui::PopID();
             }
-            vim_yank_end_table();
+            VimYankEndTable();
         }
     }
     return changed;

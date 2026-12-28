@@ -16,7 +16,7 @@ struct Stats
 
 // Reorders v (std::nth_element) to find the median, so pass a scratch copy you may shuffle.
 // Even count: mean of the two middle values. Empty span: all zero.
-[[nodiscard]] inline Stats stats_of(std::span<double> v) noexcept
+[[nodiscard]] inline Stats StatsOf(std::span<double> v) noexcept
 {
     if (v.empty())
     {

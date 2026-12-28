@@ -31,22 +31,22 @@ struct Iface;
 struct Setup;
 struct WorkspaceTab;
 
-// Saved by name in the workspace (graph_save_xml), so the order is free.
-enum class GraphView : uint8_t { TimeSeries, XY, Text, Gauge };
-enum class GraphSignalKind : uint8_t { Can, Lin, BusLoad };
+// Saved by name in the workspace (GraphSaveXml), so the order is free.
+enum class GraphView : uint8_t { kTimeSeries, kXy, kText, kGauge };
+enum class GraphSignalKind : uint8_t { kCan, kLin, kBusLoad };
 
-// Plot slots: slot / graph_axes_per_plot = subplot row, slot % graph_axes_per_plot = Y1..Y3.
-inline constexpr int graph_axes_per_plot = 3;
+// Plot slots: slot / kGraphAxesPerPlot = subplot row, slot % kGraphAxesPerPlot = Y1..Y3.
+inline constexpr int kGraphAxesPerPlot = 3;
 
 // File view: min/max pyramid of a signal's whole series, so a window at any zoom costs
 // O(pixels) and no spike is lost. Level 0 is the series; level L > 0 holds, per bucket of
-// graph_lod_fan consecutive points of level L - 1, that bucket's minimum and maximum sample
+// kGraphLodFan consecutive points of level L - 1, that bucket's minimum and maximum sample
 // (their own timestamps, in time order), so a window read at a level keeps every extreme as
 // long as its buckets are narrower than a pixel.
 // ponytail: level 0 is doubles (88 MB for a 5.5 M-sample signal); float32 values, or dropping
 // level 0 and decoding fine zooms from the frame cache, when memory shows up.
-inline constexpr std::size_t graph_lod_fan = 64;
-inline constexpr std::size_t graph_lod_top = 4096; // no level above one with fewer buckets than this
+inline constexpr std::size_t kGraphLodFan = 64;
+inline constexpr std::size_t kGraphLodTop = 4096; // no level above one with fewer buckets than this
 
 struct GraphLod
 {
@@ -54,12 +54,12 @@ struct GraphLod
     std::vector<std::vector<double>> v;
 };
 
-// Level 0 = (t, v), then levels of graph_lod_fan while the next one would have >= top buckets.
-[[nodiscard]] GraphLod graph_lod_build(std::vector<double> t, std::vector<double> v, std::size_t top = graph_lod_top);
+// Level 0 = (t, v), then levels of kGraphLodFan while the next one would have >= top buckets.
+[[nodiscard]] GraphLod GraphLodBuild(std::vector<double> t, std::vector<double> v, std::size_t top = kGraphLodTop);
 // Coarsest level with at least 4 * pixels buckets (level 0: samples) inside [x0, x1], else 0.
-[[nodiscard]] std::size_t graph_lod_level(const GraphLod& lod, double x0, double x1, int pixels);
-// Points of `level` in [x0, x1] plus one neighbour each side, into out_* (as graph_decimate).
-void graph_lod_window(const GraphLod& lod, std::size_t level, double x0, double x1, std::vector<double>& out_t,
+[[nodiscard]] std::size_t GraphLodLevel(const GraphLod& lod, double x0, double x1, int pixels);
+// Points of `level` in [x0, x1] plus one neighbour each side, into out_* (as GraphDecimate).
+void GraphLodWindow(const GraphLod& lod, std::size_t level, double x0, double x1, std::vector<double>& out_t,
                       std::vector<double>& out_v);
 
 struct FrameCache;
@@ -74,7 +74,7 @@ struct GraphLodJob
 
 struct GraphSignal
 {
-    GraphSignalKind kind = GraphSignalKind::Can;
+    GraphSignalKind kind = GraphSignalKind::kCan;
     std::string network;                 // frames of other networks' interfaces are ignored
     const CanDbMessage* can_msg = nullptr; // Can; re-resolved when Setup::generation changes
     const CanDbSignal* can_sig = nullptr;
@@ -100,11 +100,11 @@ struct GraphSignal
     double load_emitted = -1.0;
     std::array<double, 5> stats{};       // Statistics columns: min, max, mean, median, std dev (NaN = none)
     std::array<double, 4> stats_key{0.0, 0.0, -1.0, 0.0}; // (x_min, x_max, samples, newest t) of `stats`
-    double stats_wall = -1e9;            // wall_seconds() of the last recompute
-    std::vector<double> dec_t;           // decimated points of the last plot (graph_decimate), reused while
+    double stats_wall = -1e9;            // WallSeconds() of the last recompute
+    std::vector<double> dec_t;           // decimated points of the last plot (GraphDecimate), reused while
     std::vector<double> dec_v;           // the window, the pixel width and the samples are unchanged
     std::array<double, 5> dec_key{};     // (x_min, x_max, buckets, samples, downsample) of dec_*
-    std::array<double, 3> at_cursor{};   // value at cursor A, at B, B - A (NaN = none); graph_cursor_values
+    std::array<double, 3> at_cursor{};   // value at cursor A, at B, B - A (NaN = none); GraphCursorValues
     std::array<double, 4> cursor_key{0.0, 0.0, -1.0, 0.0}; // (A, B, samples, newest t) of `at_cursor`
     std::shared_ptr<const GraphLod> lod; // file view: pyramid of the whole file, t and v are a window of it
     std::shared_ptr<GraphLodJob> lod_job; // the pyramid being built; nothing is drawn meanwhile
@@ -113,14 +113,14 @@ struct GraphSignal
 };
 
 // "Export to PNG" options (the graph's export dialog).
-enum class GraphPngStyle : uint8_t { Kraken, Light, Print, Transparent };
+enum class GraphPngStyle : uint8_t { kKraken, kLight, kPrint, kTransparent };
 struct GraphPngOptions
 {
     int size = 0;         // index in graph_png_sizes: 0 = as on screen, last = custom
     int width = 1920;     // custom size
     int height = 1080;
     int scale = 0;        // index in graph_png_scales: 0 = auto (by the height)
-    GraphPngStyle style = GraphPngStyle::Kraken;
+    GraphPngStyle style = GraphPngStyle::kKraken;
     std::string title;    // empty = the visible signals' names
     bool subtitle = true; // time range and signal count
     bool legend = true;
@@ -129,9 +129,9 @@ struct GraphPngOptions
 };
 
 // Width x height of size index i (0: the plot as on screen, w / h; last: the custom size).
-[[nodiscard]] std::pair<int, int> graph_png_size(const GraphPngOptions& o, float screen_w, float screen_h);
+[[nodiscard]] std::pair<int, int> GraphPngSize(const GraphPngOptions& o, float screen_w, float screen_h);
 // Text and line scale for o at height h (auto: 1x per ~900 px, 1..4).
-[[nodiscard]] float graph_png_scale(const GraphPngOptions& o, int h);
+[[nodiscard]] float GraphPngScale(const GraphPngOptions& o, int h);
 
 struct GraphState
 {
@@ -139,7 +139,7 @@ struct GraphState
     bool open = true;
     bool standalone = false;  // own OS window (Window > Standalone Graph)
     unsigned dock_into = 0;   // dock node to appear in as a tab ("+" beside the Graph tab), 0 = none
-    GraphView view = GraphView::TimeSeries;
+    GraphView view = GraphView::kTimeSeries;
     int duration = 1;         // index into the duration combo (All, 1 min, ...)
     int columns = 2;          // text / gauge grid
     int x_signal = 0;         // XY: index into signals of the X signal, the others are Y
@@ -154,14 +154,14 @@ struct GraphState
     uint64_t trace_clears = 0;
     uint64_t setup_generation = 0;
     int64_t start_ns = -1;    // time base, earliest frame of the first batch
-    int64_t show_t0_ns = -1;  // graph_show_range before the time base existed (a New Graph): applied
+    int64_t show_t0_ns = -1;  // GraphShowRange before the time base existed (a New Graph): applied
     int64_t show_t1_ns = -1;  // once start_ns is set, -1 = none
     double last_t = 0.0;      // newest frame time
     double last_wall = 0.0;   // steady-clock seconds when last_t was seen
     double x_min = 0.0;
     double x_max = 60.0;
     bool follow = true;       // X follows the newest data; off after user zoom/pan
-    int fit_y = 0;            // frames left of fitting Y to the visible samples after centre_on (follow is off then)
+    int fit_y = 0;            // frames left of fitting Y to the visible samples after CentreOn (follow is off then)
     bool cursor_on = false;   // "Cursors": drag lines A and B, value per signal at each and the difference
     double cursor_a = 0.0;    // seconds since start_ns, as the X axis
     double cursor_b = 0.0;
@@ -173,7 +173,7 @@ struct GraphState
     bool place_cursor_y = false; // the checkbox was just ticked: put Y1 / Y2 into the visible range
     bool dots = true;         // sample markers on the curves (XY: the latest point)
     int downsample = 1;       // keep every Nth sample before decimation
-    std::vector<int> slots;   // graph_assign_slots(signals), recomputed when the signal set or an axis changes
+    std::vector<int> slots;   // GraphAssignSlots(signals), recomputed when the signal set or an axis changes
     bool slots_dirty = true;
     std::vector<double> stride_t; // downsampled points, reused every frame
     std::vector<double> stride_v;
@@ -197,60 +197,60 @@ struct GraphState
 // Plot slot per signal (same order): manual `axis` wins. Automatic ones share a slot when they
 // share a unit and their DBC ranges (max - min) differ by at most 10x; otherwise they take the
 // next free Y axis of the first plot, and once Y1..Y3 are taken the slot whose range is nearest.
-[[nodiscard]] std::vector<int> graph_assign_slots(std::span<const GraphSignal> signals);
+[[nodiscard]] std::vector<int> GraphAssignSlots(std::span<const GraphSignal> signals);
 
 // Points of (t, v) visible in [x0, x1], plus one neighbour on each side, into out_*.
 // More than 2 * buckets points are reduced to min and max per bucket, in time order.
-void graph_decimate(std::span<const double> t, std::span<const double> v, double x0, double x1, int buckets,
+void GraphDecimate(std::span<const double> t, std::span<const double> v, double x0, double x1, int buckets,
                     std::vector<double>& out_t, std::vector<double>& out_v);
 
 // XY pairing, sample-and-hold: for each Y sample with time in [t0, t1], the latest X value at
 // or before that time. Y samples before the first X sample are skipped. Both t spans sorted.
-void graph_xy_pair(std::span<const double> x_t, std::span<const double> x_v, std::span<const double> y_t,
+void GraphXyPair(std::span<const double> x_t, std::span<const double> x_v, std::span<const double> y_t,
                    std::span<const double> y_v, double t0, double t1, std::vector<double>& out_x,
                    std::vector<double>& out_y);
 
 // Sample-and-hold value at `time`: the latest sample at or before it, NaN before the first.
-[[nodiscard]] double graph_value_at(std::span<const double> t, std::span<const double> v, double time);
+[[nodiscard]] double GraphValueAt(std::span<const double> t, std::span<const double> v, double time);
 
 // s.at_cursor for cursors a and b, recomputed only when a cursor moved or samples were added.
-const std::array<double, 3>& graph_cursor_values(GraphSignal& s, double a, double b);
+const std::array<double, 3>& GraphCursorValues(GraphSignal& s, double a, double b);
 
 // "Δt = 12.5 ms  (1/Δt = 80 Hz)" for cursors a and b; "-" as frequency when they coincide.
-[[nodiscard]] std::string graph_delta_t_text(double a, double b);
+[[nodiscard]] std::string GraphDeltaTText(double a, double b);
 
-// Value text: CAN signals at their resolution (can_signal_format), others %.6g; NaN = "-".
-[[nodiscard]] std::string graph_format_value(const GraphSignal& s, double v);
+// Value text: CAN signals at their resolution (CanSignalFormat), others %.6g; NaN = "-".
+[[nodiscard]] std::string GraphFormatValue(const GraphSignal& s, double v);
 // "Message.Signal" as the signal search / REST API name it, so equal signal names of different
 // messages tell apart; Bus Load signals keep their own name.
-[[nodiscard]] std::string graph_signal_label(const GraphSignal& s);
+[[nodiscard]] std::string GraphSignalLabel(const GraphSignal& s);
 // First colormap colour no signal of g uses (needs an ImPlot context).
-[[nodiscard]] uint32_t graph_next_color(const GraphState& g);
+[[nodiscard]] uint32_t GraphNextColor(const GraphState& g);
 // Removes signal i; the XY X signal keeps pointing at the same signal.
-void graph_remove_signal(GraphState& g, std::size_t i);
+void GraphRemoveSignal(GraphState& g, std::size_t i);
 
 // Adds e (unless present) and shows [t0, t1] (absolute ns) with some margin, cursors A and B on
 // its ends: Value Search hits.
-void graph_show_range(GraphState& g, const Setup& setup, const SignalEntry& e, int64_t t0_ns, int64_t t1_ns);
+void GraphShowRange(GraphState& g, const Setup& setup, const SignalEntry& e, int64_t t0_ns, int64_t t1_ns);
 // The "Export plot to *.csv" button: signal, unit, time_s, value per sample of every visible signal.
-void graph_export_csv(const GraphState& g, const std::string& path);
+void GraphExportCsv(const GraphState& g, const std::string& path);
 // A new graph window of the tab (the next free "Graph <id>").
-GraphState& graph_new(WorkspaceTab& tab);
+GraphState& GraphNew(WorkspaceTab& tab);
 // Adds e unless the graph already plots it (the trace window's "Add to Graph").
-void graph_add_signal(GraphState& g, const Setup& setup, const SignalEntry& e);
+void GraphAddSignal(GraphState& g, const Setup& setup, const SignalEntry& e);
 // True when the graph already plots the signal `e` points at.
-[[nodiscard]] bool graph_has_signal(const GraphState& g, const Setup& setup, const SignalEntry& e);
+[[nodiscard]] bool GraphHasSignal(const GraphState& g, const Setup& setup, const SignalEntry& e);
 
 // One <graph> child of the workspace <tab> per open graph: view settings and the signals by
 // name (network + message + signal, bus load by driver + interface), not their samples.
-void graph_save_xml(std::span<const GraphState> graphs, const std::deque<Iface>& ifaces, pugi::xml_node tab);
+void GraphSaveXml(std::span<const GraphState> graphs, const std::deque<Iface>& ifaces, pugi::xml_node tab);
 // Appends the <graph> children of tab; signals no longer in setup / ifaces are dropped with a warning.
-void graph_load_xml(std::vector<GraphState>& graphs, const Setup& setup, const std::deque<Iface>& ifaces,
+void GraphLoadXml(std::vector<GraphState>& graphs, const Setup& setup, const std::deque<Iface>& ifaces,
                     pugi::xml_node tab);
 
 // Decodes the trace frames appended since the last call into the graph's signals.
-void graph_ingest(GraphState& g, const App& app);
+void GraphIngest(GraphState& g, const App& app);
 
 // Handles New Graph View / Graph Widget / Standalone Graph, feeds every graph of every tab
-// and draws the graphs of `current`. Call after draw_workspace().
-void draw_graph_windows(App& app, WorkspaceTab* current);
+// and draws the graphs of `current`. Call after DrawWorkspace().
+void DrawGraphWindows(App& app, WorkspaceTab* current);

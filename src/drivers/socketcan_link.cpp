@@ -33,7 +33,7 @@ namespace
 {
 
 // First existing absolute path: pkexec's polkit rule (packaging/) matches on it.
-std::string ip_executable()
+std::string IpExecutable()
 {
     std::error_code ec;
     for (const char* p : {"/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"})
@@ -46,20 +46,20 @@ std::string ip_executable()
     return "ip";
 }
 
-std::string sample_point_arg(unsigned per_mille)
+std::string SamplePointArg(unsigned per_mille)
 {
     return std::format("{:.3f}", per_mille / 1000.0);
 }
 
 // `ip link set <name> up type can ...` with the bit timing of c (ip-link(8) CAN syntax).
-std::vector<std::string> can_up_args(const std::string& name, const IfaceConfig& c)
+std::vector<std::string> CanUpArgs(const std::string& name, const IfaceConfig& c)
 {
     std::vector<std::string> up = {"link", "set", name, "up", "type", "can",
-                                   "bitrate", std::to_string(c.bitrate), "sample-point", sample_point_arg(c.sample_point)};
+                                   "bitrate", std::to_string(c.bitrate), "sample-point", SamplePointArg(c.sample_point)};
     if (c.can_fd)
     {
         up.insert(up.end(), {"dbitrate", std::to_string(c.fd_bitrate), "dsample-point",
-                             sample_point_arg(c.fd_sample_point), "fd", "on"});
+                             SamplePointArg(c.fd_sample_point), "fd", "on"});
     }
     // Always explicit: the kernel keeps a ctrlmode flag until told otherwise (auto-baud sets it).
     up.insert(up.end(), {"listen-only", c.listen_only ? "on" : "off",
@@ -69,39 +69,39 @@ std::vector<std::string> can_up_args(const std::string& name, const IfaceConfig&
 
 } // namespace
 
-std::vector<std::string> ip_link_args(LinkOp op, const std::string& name, const IfaceConfig* timing)
+std::vector<std::string> IpLinkArgs(LinkOp op, const std::string& name, const IfaceConfig* timing)
 {
     switch (op)
     {
-    case LinkOp::Up:
+    case LinkOp::kUp:
         if (timing)
         {
-            return can_up_args(name, *timing);
+            return CanUpArgs(name, *timing);
         }
         return {"link", "set", name, "up"};
-    case LinkOp::Down:
+    case LinkOp::kDown:
         return {"link", "set", name, "down"};
-    case LinkOp::AddVcan:
+    case LinkOp::kAddVcan:
         return {"link", "add", "dev", name, "up", "type", "vcan"}; // up at once: a new vcan is otherwise created down
-    case LinkOp::Delete:
+    case LinkOp::kDelete:
         return {"link", "delete", name};
     }
     return {};
 }
 
-std::vector<std::string> ip_command(const std::vector<std::string>& args, bool root)
+std::vector<std::string> IpCommand(const std::vector<std::string>& args, bool root)
 {
     std::vector<std::string> cmd;
     if (!root)
     {
         cmd.emplace_back("pkexec");
     }
-    cmd.push_back(ip_executable());
+    cmd.push_back(IpExecutable());
     cmd.insert(cmd.end(), args.begin(), args.end());
     return cmd;
 }
 
-std::string next_vcan_name(bool (*taken)(const std::string& name))
+std::string NextVcanName(bool (*taken)(const std::string& name))
 {
     for (unsigned n = 0;; ++n)
     {
@@ -113,45 +113,45 @@ std::string next_vcan_name(bool (*taken)(const std::string& name))
     }
 }
 
-IpResult ip_result_classify(int exit_code, std::string_view err) noexcept
+IpResult IpResultClassify(int exit_code, std::string_view err) noexcept
 {
     if (exit_code == 0)
     {
-        return IpResult::ok;
+        return IpResult::kOk;
     }
     if (exit_code == 126)
     {
-        return IpResult::denied;
+        return IpResult::kDenied;
     }
     if (exit_code == 127 && err.find("authentication agent") != std::string_view::npos)
     {
-        return IpResult::no_agent;
+        return IpResult::kNoAgent;
     }
-    return IpResult::failed;
+    return IpResult::kFailed;
 }
 
-bool autobaud_hit(const BaudProbe& p) noexcept
+bool AutobaudHit(const BaudProbe& p) noexcept
 {
     return p.frames >= 2 && p.errors == 0;
 }
 
 #ifndef __linux__
-IpResult socketcan_run_ip(const std::vector<std::string>&)
+IpResult SocketcanRunIp(const std::vector<std::string>&)
 {
-    return IpResult::failed;
+    return IpResult::kFailed;
 }
 
-AutobaudResult socketcan_autobaud(const std::string&, IfaceConfig)
+AutobaudResult SocketcanAutobaud(const std::string&, IfaceConfig)
 {
-    return {.bitrate = std::nullopt, .ip = IpResult::failed};
+    return {.bitrate = std::nullopt, .ip = IpResult::kFailed};
 }
 
-bool socketcan_link_up(const std::string&)
+bool SocketcanLinkUp(const std::string&)
 {
     return false;
 }
 
-bool socketcan_link_exists(const std::string&)
+bool SocketcanLinkExists(const std::string&)
 {
     return false;
 }

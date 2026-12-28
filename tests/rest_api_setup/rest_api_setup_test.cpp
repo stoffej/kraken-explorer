@@ -28,15 +28,15 @@
 #include "app.h"
 #include "core/rest_api.h"
 #include "drivers/driver.h"
-#include "ui_test.h" // fake_driver
+#include "ui_test.h" // kFakeDriver
 
 namespace
 {
 
-Iface& add_fake(App& app, const char* name, BusType bus = BusType::CAN)
+Iface& AddFake(App& app, const char* name, BusType bus = BusType::kCan)
 {
     Iface& i = app.ifaces.emplace_back();
-    i.ops = &fake_driver;
+    i.ops = &kFakeDriver;
     i.index = static_cast<uint16_t>(app.ifaces.size() - 1);
     i.info.name = name;
     i.info.bus_type = bus;
@@ -48,7 +48,7 @@ Iface& add_fake(App& app, const char* name, BusType bus = BusType::CAN)
     return i;
 }
 
-bool has(const std::string& s, std::string_view part)
+bool Has(const std::string& s, std::string_view part)
 {
     return s.find(part) != std::string::npos;
 }
@@ -58,32 +58,32 @@ bool has(const std::string& s, std::string_view part)
 TEST_CASE("GET /interface/<name>: the full setup; unknown names and routes")
 {
     App app;
-    add_fake(app, "fake0");
+    AddFake(app, "fake0");
     int status = 0;
-    std::string body = rest_api_handle(app, "GET", "/interface/fake0", "", status);
+    std::string body = RestApiHandle(app, "GET", "/interface/fake0", "", status);
     CHECK(status == 200);
-    CHECK(has(body, "\"bitrate\":500000"));
-    CHECK(has(body, "\"network\":\"Net\""));
-    CHECK(has(body, "\"lin_protocol\":\"2.2A\""));
+    CHECK(Has(body, "\"bitrate\":500000"));
+    CHECK(Has(body, "\"network\":\"Net\""));
+    CHECK(Has(body, "\"lin_protocol\":\"2.2A\""));
 
-    (void)rest_api_handle(app, "GET", "/interface/nope", "", status);
+    (void)RestApiHandle(app, "GET", "/interface/nope", "", status);
     CHECK(status == 404);
-    (void)rest_api_handle(app, "GET", "/interface/fake0/ldf", "", status);
+    (void)RestApiHandle(app, "GET", "/interface/fake0/ldf", "", status);
     CHECK(status == 404); // GET of a POST-only sub route: no such route
-    (void)rest_api_handle(app, "POST", "/interface/fake0/bogus", "{}", status);
+    (void)RestApiHandle(app, "POST", "/interface/fake0/bogus", "{}", status);
     CHECK(status == 404);
 }
 
 TEST_CASE("POST /interface/<name>: CAN fields, validation, 409 while measuring")
 {
     App app;
-    Iface& i = add_fake(app, "fake0");
-    i.info.capabilities = iface_cap::canfd;
+    Iface& i = AddFake(app, "fake0");
+    i.info.capabilities = iface_cap::kCanfd;
     int status = 0;
-    std::string body = rest_api_handle(app, "POST", "/interface/fake0", R"({"listen_only": false})", status);
+    std::string body = RestApiHandle(app, "POST", "/interface/fake0", R"({"listen_only": false})", status);
     CHECK(status == 200);
     CHECK_FALSE(app.setup.networks[0].interfaces[0].can_fd); // untouched FD fields leave FD off
-    body = rest_api_handle(app, "POST", "/interface/fake0",
+    body = RestApiHandle(app, "POST", "/interface/fake0",
                                        R"({"bitrate": 250000, "sample_point": 800, "listen_only": true, "one_shot": true,
                                            "auto_restart": true, "auto_restart_ms": 50, "fd_bitrate": 4000000})",
                                        status);
@@ -96,72 +96,72 @@ TEST_CASE("POST /interface/<name>: CAN fields, validation, 409 while measuring")
     CHECK(si.auto_restart);
     CHECK(si.auto_restart_ms == 50);
     CHECK(si.can_fd); // no bitrate list: taken as given
-    CHECK(has(body, "\"fd_bitrate\":4000000"));
+    CHECK(Has(body, "\"fd_bitrate\":4000000"));
 
-    (void)rest_api_handle(app, "POST", "/interface/fake0", R"({"can_fd": false})", status);
+    (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"can_fd": false})", status);
     CHECK(status == 200);
     CHECK_FALSE(si.can_fd);
     CHECK(si.fd_bitrate == 0);
 
     // Bad values leave the setup untouched.
-    body = rest_api_handle(app, "POST", "/interface/fake0", R"({"bitrate": 100000, "listen_only": "maybe"})", status);
+    body = RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 100000, "listen_only": "maybe"})", status);
     CHECK(status == 400);
-    CHECK(has(body, "listen_only"));
+    CHECK(Has(body, "listen_only"));
     CHECK(si.bitrate == 250000);
-    (void)rest_api_handle(app, "POST", "/interface/fake0", R"({"sample_point": 1001})", status);
+    (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"sample_point": 1001})", status);
     CHECK(status == 400);
-    (void)rest_api_handle(app, "POST", "/interface/fake0", R"({"bitrate": "12x"})", status);
+    (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": "12x"})", status);
     CHECK(status == 400);
     i.info.capabilities = 0;
-    (void)rest_api_handle(app, "POST", "/interface/fake0", R"({"can_fd": true})", status);
+    (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"can_fd": true})", status);
     CHECK(status == 400); // no iface_cap::canfd
     CHECK_FALSE(si.can_fd);
 
     // An interface listing its bit timings: a rate it does not offer is refused with the choices.
     i.info.bitrates = {{.bitrate = 500000, .sample_point = 875}, {.bitrate = 1000000, .sample_point = 750}};
-    body = rest_api_handle(app, "POST", "/interface/fake0", R"({"bitrate": 125000})", status);
+    body = RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 125000})", status);
     CHECK(status == 400);
-    CHECK(has(body, "[500000,1000000]"));
-    (void)rest_api_handle(app, "POST", "/interface/fake0", R"({"bitrate": 1000000, "sample_point": 750})", status);
+    CHECK(Has(body, "[500000,1000000]"));
+    (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 1000000, "sample_point": 750})", status);
     CHECK(status == 200);
     CHECK(si.bitrate == 1000000);
 
     app.measuring = true;
-    (void)rest_api_handle(app, "POST", "/interface/fake0", R"({"bitrate": 500000})", status);
+    (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 500000})", status);
     CHECK(status == 409);
-    (void)rest_api_handle(app, "GET", "/interface/fake0", "", status);
+    (void)RestApiHandle(app, "GET", "/interface/fake0", "", status);
     CHECK(status == 200);
     app.measuring = false;
 
     // Present but in no network.
     Iface& other = app.ifaces.emplace_back();
-    other.ops = &fake_driver;
+    other.ops = &kFakeDriver;
     other.info.name = "fake9";
-    body = rest_api_handle(app, "POST", "/interface/fake9", "{}", status);
+    body = RestApiHandle(app, "POST", "/interface/fake9", "{}", status);
     CHECK(status == 400);
-    CHECK(has(body, "no network"));
+    CHECK(Has(body, "no network"));
 }
 
 TEST_CASE("POST /interface/<name>: LIN fields")
 {
     App app;
-    add_fake(app, "lin0", BusType::LIN);
+    AddFake(app, "lin0", BusType::kLin);
     int status = 0;
-    (void)rest_api_handle(app, "POST", "/interface/lin0",
+    (void)RestApiHandle(app, "POST", "/interface/lin0",
                     R"({"lin_baudrate": 10400, "lin_protocol": "2.1", "lin_node_mode": "Slave", "lin_checksum_classic": true,
                         "lin_slave_node": "SlaveA", "lin_jitter_us": 100})",
                     status);
     CHECK(status == 200);
     const SetupInterface& si = app.setup.networks[0].interfaces[0];
     CHECK(si.lin_baudrate == 10400);
-    CHECK(si.lin_protocol == LinProtocolVersion::V2_1);
-    CHECK(si.lin_node_mode == LinNodeMode::Slave);
+    CHECK(si.lin_protocol == LinProtocolVersion::kV21);
+    CHECK(si.lin_node_mode == LinNodeMode::kSlave);
     CHECK(si.lin_checksum_classic);
     CHECK(si.lin_slave_node == "SlaveA");
     CHECK(si.lin_jitter_us == 100);
-    const std::string body = rest_api_handle(app, "POST", "/interface/lin0", R"({"lin_protocol": "3.0"})", status);
+    const std::string body = RestApiHandle(app, "POST", "/interface/lin0", R"({"lin_protocol": "3.0"})", status);
     CHECK(status == 400);
-    CHECK(has(body, "2.2A"));
+    CHECK(Has(body, "2.2A"));
 }
 
 TEST_CASE("POST /interface/<name>/ldf and /setup/reload")
@@ -187,33 +187,33 @@ Frames {
 }
 )";
     App app;
-    add_fake(app, "lin0", BusType::LIN);
+    AddFake(app, "lin0", BusType::kLin);
     int status = 0;
-    std::string body = rest_api_handle(app, "POST", "/interface/lin0/ldf", "{}", status);
+    std::string body = RestApiHandle(app, "POST", "/interface/lin0/ldf", "{}", status);
     CHECK(status == 400);
-    body = rest_api_handle(app, "POST", "/interface/lin0/ldf", R"({"path": "/no/such.ldf"})", status);
+    body = RestApiHandle(app, "POST", "/interface/lin0/ldf", R"({"path": "/no/such.ldf"})", status);
     CHECK(status == 400);
-    body = rest_api_handle(app, "POST", "/interface/lin0/ldf", std::format(R"({{"path": {}}})", json_string(ldf)), status);
+    body = RestApiHandle(app, "POST", "/interface/lin0/ldf", std::format(R"({{"path": {}}})", JsonString(ldf)), status);
     REQUIRE(status == 200);
     CHECK(app.setup.networks[0].lin_dbs.size() == 1);
     const SetupInterface& si = app.setup.networks[0].interfaces[0];
     CHECK(si.lin_baudrate == 9600);
     CHECK(si.lin_timebase_ms == 10);
-    CHECK(si.lin_protocol == LinProtocolVersion::V2_1);
+    CHECK(si.lin_protocol == LinProtocolVersion::kV21);
     CHECK(si.lin_ldf_path == ldf);
     // Loading it again replaces it.
-    (void)rest_api_handle(app, "POST", "/interface/lin0/ldf", std::format(R"({{"path": {}}})", json_string(ldf)), status);
+    (void)RestApiHandle(app, "POST", "/interface/lin0/ldf", std::format(R"({{"path": {}}})", JsonString(ldf)), status);
     CHECK(app.setup.networks[0].lin_dbs.size() == 1);
 
-    body = rest_api_handle(app, "POST", "/setup/reload", "", status);
+    body = RestApiHandle(app, "POST", "/setup/reload", "", status);
     CHECK(status == 200);
-    CHECK(has(body, "\"reloaded\":true"));
+    CHECK(Has(body, "\"reloaded\":true"));
     std::filesystem::remove(ldf);
-    body = rest_api_handle(app, "POST", "/setup/reload", "", status);
+    body = RestApiHandle(app, "POST", "/setup/reload", "", status);
     CHECK(status == 400);
-    CHECK(has(body, "t.ldf"));
+    CHECK(Has(body, "t.ldf"));
     app.measuring = true;
-    (void)rest_api_handle(app, "POST", "/setup/reload", "", status);
+    (void)RestApiHandle(app, "POST", "/setup/reload", "", status);
     CHECK(status == 409);
     std::filesystem::remove_all(dir);
 }
@@ -221,24 +221,24 @@ Frames {
 TEST_CASE("POST /interface/<name>/link and GET /can_status")
 {
     App app;
-    add_fake(app, "fake0");
+    AddFake(app, "fake0");
     int status = 0;
-    std::string body = rest_api_handle(app, "POST", "/interface/fake0/link", "{}", status);
+    std::string body = RestApiHandle(app, "POST", "/interface/fake0/link", "{}", status);
     CHECK(status == 400);
-    CHECK(has(body, "up missing"));
-    body = rest_api_handle(app, "POST", "/interface/fake0/link", R"({"up": false})", status);
+    CHECK(Has(body, "up missing"));
+    body = RestApiHandle(app, "POST", "/interface/fake0/link", R"({"up": false})", status);
     CHECK(status == 400);
-    CHECK(has(body, "SocketCAN"));
+    CHECK(Has(body, "SocketCAN"));
 
-    body = rest_api_handle(app, "GET", "/can_status", "", status);
+    body = RestApiHandle(app, "GET", "/can_status", "", status);
     CHECK(status == 200);
-    CHECK(has(body, "\"name\":\"fake0\""));
-    CHECK(has(body, "\"seen\":false"));
+    CHECK(Has(body, "\"name\":\"fake0\""));
+    CHECK(Has(body, "\"seen\":false"));
     app.can_status.rows.resize(1);
     app.can_status.rows[0].seen = true;
     app.can_status.rows[0].stats.rx_frames = 42;
     app.can_status.rows[0].error_frames = 3;
-    body = rest_api_handle(app, "GET", "/can_status", "", status);
-    CHECK(has(body, "\"rx_frames\":42"));
-    CHECK(has(body, "\"error_frames\":3"));
+    body = RestApiHandle(app, "GET", "/can_status", "", status);
+    CHECK(Has(body, "\"rx_frames\":42"));
+    CHECK(Has(body, "\"error_frames\":3"));
 }

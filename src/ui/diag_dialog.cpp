@@ -16,7 +16,7 @@ namespace
 {
 
 // Label cell of a two-column form table, the value cell follows.
-void form_label(const char* text)
+void FormLabel(const char* text)
 {
     ImGui::TableNextColumn();
     ImGui::AlignTextToFramePadding();
@@ -26,7 +26,7 @@ void form_label(const char* text)
 
 } // namespace
 
-std::optional<std::vector<uint8_t>> parse_hex_bytes(std::string_view text)
+std::optional<std::vector<uint8_t>> ParseHexBytes(std::string_view text)
 {
     std::vector<uint8_t> out;
     int pending = -1;
@@ -36,7 +36,7 @@ std::optional<std::vector<uint8_t>> parse_hex_bytes(std::string_view text)
         {
             continue;
         }
-        const int v = slcan::from_hex_nibble(c);
+        const int v = slcan::FromHexNibble(c);
         if (v < 0)
         {
             return std::nullopt;
@@ -58,7 +58,7 @@ std::optional<std::vector<uint8_t>> parse_hex_bytes(std::string_view text)
     return out;
 }
 
-std::string format_hex_bytes(std::span<const uint8_t> data)
+std::string FormatHexBytes(std::span<const uint8_t> data)
 {
     std::string out;
     for (const uint8_t b : data)
@@ -68,18 +68,18 @@ std::string format_hex_bytes(std::span<const uint8_t> data)
     return out;
 }
 
-void diag_dialog_open(DiagDialogState& d, const LinDiagRequest* existing)
+void DiagDialogOpen(DiagDialogState& d, const LinDiagRequest* existing)
 {
     d.editing = existing != nullptr;
     d.name = existing ? existing->name : std::string{};
     d.iface = existing ? existing->iface : UINT16_MAX;
     d.nad = existing ? existing->nad : 0;
-    d.data_hex = existing ? format_hex_bytes(existing->data) : std::string{};
+    d.data_hex = existing ? FormatHexBytes(existing->data) : std::string{};
     d.error.clear();
     d.open = true;
 }
 
-bool draw_diag_dialog(App& app, DiagDialogState& d, LinDiagRequest& out)
+bool DrawDiagDialog(App& app, DiagDialogState& d, LinDiagRequest& out)
 {
     const char* title = d.editing ? "Edit Diagnostic Request" : "Add Diagnostic Request";
     if (!d.open)
@@ -101,14 +101,14 @@ bool draw_diag_dialog(App& app, DiagDialogState& d, LinDiagRequest& out)
     {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
-        form_label("Name:");
+        FormLabel("Name:");
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##name", "e.g. Read Product ID", &d.name);
-        vim_yank_table_row({{.label = "Name", .text = d.name}});
-        form_label("Interface:");
+        VimYankTableRow({{.label = "Name", .text = d.name}});
+        FormLabel("Interface:");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        draw_lin_iface_combo("##iface", app, d.iface);
-        form_label("NAD:");
+        DrawLinIfaceCombo("##iface", app, d.iface);
+        FormLabel("NAD:");
         ImGui::SetNextItemWidth(80.0f * px);
         uint8_t nad = static_cast<uint8_t>(d.nad);
         if (ImGui::InputScalar("##nad", ImGuiDataType_U8, &nad, nullptr, nullptr, "%02X", ImGuiInputTextFlags_CharsHexadecimal))
@@ -117,22 +117,22 @@ bool draw_diag_dialog(App& app, DiagDialogState& d, LinDiagRequest& out)
         }
         ImGui::SameLine();
         ImGui::TextDisabled("(%d dec)", d.nad);
-        vim_yank_table_row({{.label = "NAD", .text = std::format("{:02X}", d.nad)}});
-        form_label("Data (SID + params):");
+        VimYankTableRow({{.label = "NAD", .text = std::format("{:02X}", d.nad)}});
+        FormLabel("Data (SID + params):");
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##data", "SID + params (no PCI), e.g. 22 F1 90", &d.data_hex);
         ImGui::SetItemTooltip("Service data bytes starting with the SID (max 6 bytes).\n"
                               "The PCI byte is added automatically - do not include it.");
-        vim_yank_table_row({{.label = "Data", .text = d.data_hex}});
-        vim_yank_end_table();
+        VimYankTableRow({{.label = "Data", .text = d.data_hex}});
+        VimYankEndTable();
     }
     if (!d.error.empty())
     {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::error)), "%s", d.error.c_str());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", d.error.c_str());
     }
     if (ImGui::Button("OK", ImVec2(80.0f * px, 0.0f)))
     {
-        const auto data = parse_hex_bytes(d.data_hex);
+        const auto data = ParseHexBytes(d.data_hex);
         if (d.name.find_first_not_of(" \t") == std::string::npos)
         {
             d.error = "Please enter a name.";

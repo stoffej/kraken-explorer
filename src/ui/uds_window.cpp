@@ -46,48 +46,48 @@
 namespace
 {
 
-constexpr auto tester_present_period = std::chrono::seconds(2);
-constexpr auto scan_window = std::chrono::milliseconds(300);
-constexpr std::array<int, 8> fd_lengths = {8, 12, 16, 20, 24, 32, 48, 64};
+constexpr auto kTesterPresentPeriod = std::chrono::seconds(2);
+constexpr auto kScanWindow = std::chrono::milliseconds(300);
+constexpr std::array<int, 8> kFdLengths = {8, 12, 16, 20, 24, 32, 48, 64};
 
-std::string ascii_of(std::span<const uint8_t> b);
-std::string dtc_list_named(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names);
+std::string AsciiOf(std::span<const uint8_t> b);
+std::string DtcListNamed(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names);
 
 // An amber warning sign after the last item when `text` is not empty, `text` as its tooltip. The
 // value is still sent: the hint only says where it leaves the standard (ui/uds_hints.h).
-void hint(const std::string& text)
+void Hint(const std::string& text)
 {
     if (text.empty())
     {
         return;
     }
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::PushStyleColor(ImGuiCol_Text, theme_text(ThemeText::warn));
-    icon_image(Icon::Warning);
+    ImGui::PushStyleColor(ImGuiCol_Text, ThemeTextColor(ThemeText::kWarn));
+    IconImage(Icon::kWarning);
     ImGui::PopStyleColor();
     ImGui::SetItemTooltip("%s", text.c_str());
 }
 
 // Transport (CAN FD, padding, address extension) read from the window onto a target.
-void apply_transport(UdsTarget& t, const UdsWindow& w)
+void ApplyTransport(UdsTarget& t, const UdsWindow& w)
 {
     t.fd = w.fd;
     t.brs = w.brs;
-    t.tx_len = static_cast<uint8_t>(fd_lengths[std::clamp(w.tx_len_idx, 0, 7)]);
-    t.padding = uds_parse_u8_hex(w.padding).value_or(0xCC);
-    t.tx_ae = w.tx_ae.empty() ? std::nullopt : uds_parse_u8_hex(w.tx_ae);
-    t.rx_ae = w.rx_ae.empty() ? std::nullopt : uds_parse_u8_hex(w.rx_ae);
+    t.tx_len = static_cast<uint8_t>(kFdLengths[std::clamp(w.tx_len_idx, 0, 7)]);
+    t.padding = UdsParseU8Hex(w.padding).value_or(0xCC);
+    t.tx_ae = w.tx_ae.empty() ? std::nullopt : UdsParseU8Hex(w.tx_ae);
+    t.rx_ae = w.rx_ae.empty() ? std::nullopt : UdsParseU8Hex(w.rx_ae);
 }
 
-UdsTiming timing_of(const UdsWindow& w)
+UdsTiming TimingOf(const UdsWindow& w)
 {
-    return {.p2 = std::chrono::milliseconds(uds_parse_int(w.p2, 1000)),
-            .p2_star = std::chrono::milliseconds(uds_parse_int(w.p2_star, 5000)),
-            .n_bs = std::chrono::milliseconds(uds_parse_int(w.n_bs, 1000)),
-            .n_cr = std::chrono::milliseconds(uds_parse_int(w.n_cr, 1000))};
+    return {.p2 = std::chrono::milliseconds(UdsParseInt(w.p2, 1000)),
+            .p2_star = std::chrono::milliseconds(UdsParseInt(w.p2_star, 5000)),
+            .n_bs = std::chrono::milliseconds(UdsParseInt(w.n_bs, 1000)),
+            .n_cr = std::chrono::milliseconds(UdsParseInt(w.n_cr, 1000))};
 }
 
-void log_line(App& app, UdsWindow& w, const std::string& line)
+void LogLine(App& app, UdsWindow& w, const std::string& line)
 {
     {
         const std::scoped_lock lock(w.mutex);
@@ -105,12 +105,12 @@ void log_line(App& app, UdsWindow& w, const std::string& line)
     }
 }
 
-std::string target_text(const UdsTarget& t)
+std::string TargetText(const UdsTarget& t)
 {
     return std::format("{:0{}X} -> {:0{}X}", t.tx_id, t.extended ? 8 : 3, t.rx_id, t.extended ? 8 : 3);
 }
 
-void worker_loop(std::stop_token stop, App& app, UdsWindow& w)
+void WorkerLoop(std::stop_token stop, App& app, UdsWindow& w)
 {
     auto next_tp = std::chrono::steady_clock::now();
     while (!stop.stop_requested())
@@ -142,27 +142,27 @@ void worker_loop(std::stop_token stop, App& app, UdsWindow& w)
         }
         if (std::chrono::steady_clock::now() >= next_tp)
         {
-            next_tp = std::chrono::steady_clock::now() + tester_present_period;
+            next_tp = std::chrono::steady_clock::now() + kTesterPresentPeriod;
             if (tp)
             {
                 const std::array<uint8_t, 2> req = {0x3E, 0x80}; // no answer wanted
-                (void)uds_request(app.uds_client, [&app](const BusMessage& m) { return uds_send(app, m); }, tp_target, req);
+                (void)UdsRequest(app.uds_client, [&app](const BusMessage& m) { return SendUdsFrame(app, m); }, tp_target, req);
             }
         }
     }
 }
 
-void ensure_worker(App& app, UdsWindow& w)
+void EnsureWorker(App& app, UdsWindow& w)
 {
     if (!w.worker.joinable())
     {
-        w.worker = std::jthread([&app, &w](std::stop_token stop) { worker_loop(stop, app, w); });
+        w.worker = std::jthread([&app, &w](std::stop_token stop) { WorkerLoop(stop, app, w); });
     }
 }
 
-void post(App& app, UdsWindow& w, std::function<void()> job)
+void Post(App& app, UdsWindow& w, std::function<void()> job)
 {
-    ensure_worker(app, w);
+    EnsureWorker(app, w);
     {
         const std::scoped_lock lock(w.mutex);
         w.jobs.push_back(std::move(job));
@@ -172,7 +172,7 @@ void post(App& app, UdsWindow& w, std::function<void()> job)
 }
 
 // The selected ECU, or the manual ids when they parse; transport is folded in either way.
-std::optional<UdsTarget> current_target(const UdsWindow& w)
+std::optional<UdsTarget> CurrentTarget(const UdsWindow& w)
 {
     UdsTarget t;
     if (w.ecu >= 0 && w.ecu < static_cast<int>(w.learner.ecus.size()))
@@ -182,20 +182,20 @@ std::optional<UdsTarget> current_target(const UdsWindow& w)
     }
     else
     {
-        const auto tx = uds_parse_hex_id(w.tx_text);
-        const auto rx = uds_parse_hex_id(w.rx_text);
-        if (!tx || !rx || (!w.extended && (*tx > can_id_mask_standard || *rx > can_id_mask_standard)))
+        const auto tx = UdsParseHexId(w.tx_text);
+        const auto rx = UdsParseHexId(w.rx_text);
+        if (!tx || !rx || (!w.extended && (*tx > kCanIdMaskStandard || *rx > kCanIdMaskStandard)))
         {
             return std::nullopt;
         }
         t = {.iface = w.iface, .tx_id = *tx, .rx_id = *rx, .extended = w.extended};
     }
-    apply_transport(t, w);
+    ApplyTransport(t, w);
     return t;
 }
 
 // " (name)" of the DID a 22 / 2E / 2F request addresses when the loaded DID text file names it.
-std::string did_note(const std::map<uint32_t, std::string>& names, std::span<const uint8_t> req)
+std::string DidNote(const std::map<uint32_t, std::string>& names, std::span<const uint8_t> req)
 {
     if (names.empty() || req.size() < 3 || (req[0] != 0x22 && req[0] != 0x2E && req[0] != 0x2F))
     {
@@ -205,29 +205,29 @@ std::string did_note(const std::map<uint32_t, std::string>& names, std::span<con
     return it != names.end() && !it->second.empty() ? std::format(" ({})", it->second) : std::string();
 }
 
-void send_request(App& app, UdsWindow& w, std::vector<uint8_t> req)
+void SendRequest(App& app, UdsWindow& w, std::vector<uint8_t> req)
 {
-    const std::optional<UdsTarget> t = current_target(w);
+    const std::optional<UdsTarget> t = CurrentTarget(w);
     if (!t || req.empty())
     {
         return;
     }
-    const UdsTiming timing = timing_of(w);
+    const UdsTiming timing = TimingOf(w);
     auto dtc_names = w.dtc_names; // snapshot: the worker must not read the map the main thread edits
     auto defs = w.dtc_defs;
-    std::string did = did_note(w.did_names, req);
-    post(app, w, [&app, &w, t = *t, req = std::move(req), timing, dtc_names = std::move(dtc_names), defs = std::move(defs), did = std::move(did)]
+    std::string did = DidNote(w.did_names, req);
+    Post(app, w, [&app, &w, t = *t, req = std::move(req), timing, dtc_names = std::move(dtc_names), defs = std::move(defs), did = std::move(did)]
     {
-        log_line(app, w, std::format("{}  >> {}  {}{}", target_text(t), format_hex_bytes(req), uds_describe_request(req), did));
-        const UdsResult r = uds_request(app.uds_client, [&app](const BusMessage& m) { return uds_send(app, m); }, t, req, timing);
+        LogLine(app, w, std::format("{}  >> {}  {}{}", TargetText(t), FormatHexBytes(req), UdsDescribeRequest(req), did));
+        const UdsResult r = UdsRequest(app.uds_client, [&app](const BusMessage& m) { return SendUdsFrame(app, m); }, t, req, timing);
         if (!r.error.empty())
         {
-            log_line(app, w, "   " + r.error);
+            LogLine(app, w, "   " + r.error);
             return;
         }
         if (r.suppressed)
         {
-            log_line(app, w, "   sent (no response requested)");
+            LogLine(app, w, "   sent (no response requested)");
             return;
         }
         std::string text;
@@ -235,52 +235,52 @@ void send_request(App& app, UdsWindow& w, std::vector<uint8_t> req)
         if (!dtc_names.empty() && r.response.size() >= 2 && r.response[0] == 0x59
             && (r.response[1] == 0x02 || r.response[1] == 0x0A))
         {
-            text = dtc_list_named(r.response, dtc_names);
+            text = DtcListNamed(r.response, dtc_names);
         }
-        else if (!defs.empty() && r.response.size() >= 6 && r.response[0] == 0x59 && (r.response[1] == 0x04 || r.response[1] == 0x06))
+        else if (!defs.Empty() && r.response.size() >= 6 && r.response[0] == 0x59 && (r.response[1] == 0x04 || r.response[1] == 0x06))
         {
-            text = uds_dtc_record_text(r.response, defs);
+            text = UdsDtcRecordText(r.response, defs);
         }
         else
         {
-            text = uds_describe(req, r.response) + did;
+            text = UdsDescribe(req, r.response) + did;
         }
         for (std::size_t at = text.find('\n'); at != std::string::npos; at = text.find('\n', at + 1))
         {
             text.insert(at + 1, 13, ' '); // DTC lists: every line under the first
         }
-        log_line(app, w, std::format("   << {}\n             {}", format_hex_bytes(r.response), text));
+        LogLine(app, w, std::format("   << {}\n             {}", FormatHexBytes(r.response), text));
     });
 }
 
-std::string ecu_label(const App& app, const UdsEcu& e)
+std::string EcuLabel(const App& app, const UdsEcu& e)
 {
     const std::string iface = e.iface < app.ifaces.size() ? app.ifaces[e.iface].info.name : std::to_string(e.iface);
-    return std::format("{}: {}{}{}", iface, target_text({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended}),
+    return std::format("{}: {}{}{}", iface, TargetText({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended}),
                        e.guessed ? " ?" : "", e.name.empty() ? "" : "  " + e.name);
 }
 
 // Functional TesterPresent on 11 and 29 bit, then each answer's name (DID F197, else VIN F190).
-void scan(App& app, UdsWindow& w, uint16_t iface)
+void Scan(App& app, UdsWindow& w, uint16_t iface)
 {
-    const UdsTiming timing = timing_of(w);
+    const UdsTiming timing = TimingOf(w);
     UdsTarget transport;
-    apply_transport(transport, w);
-    const uint8_t tester = uds_parse_u8_hex(w.tester).value_or(0xF2);
-    post(app, w, [&app, &w, iface, transport, tester]
+    ApplyTransport(transport, w);
+    const uint8_t tester = UdsParseU8Hex(w.tester).value_or(0xF2);
+    Post(app, w, [&app, &w, iface, transport, tester]
     {
-        const auto send = [&app](const BusMessage& m) { return uds_send(app, m); };
-        log_line(app, w, std::format("scan: 7DF and 18DB33{:02X} >> 3E 00", tester));
-        std::vector<UdsEcu> found = uds_scan(app.uds_client, send, iface, scan_window, transport, tester);
+        const auto send = [&app](const BusMessage& m) { return SendUdsFrame(app, m); };
+        LogLine(app, w, std::format("scan: 7DF and 18DB33{:02X} >> 3E 00", tester));
+        std::vector<UdsEcu> found = UdsScan(app.uds_client, send, iface, kScanWindow, transport, tester);
         const UdsTiming quick{.p2 = std::chrono::milliseconds(300), .p2_star = std::chrono::milliseconds(2000)};
         for (UdsEcu& e : found)
         {
             UdsTarget t{.iface = e.iface, .tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended};
-            apply_transport(t, w);
+            ApplyTransport(t, w);
             for (const uint16_t did : {0xF197, 0xF190})
             {
                 const std::array<uint8_t, 3> req = {0x22, static_cast<uint8_t>(did >> 8), static_cast<uint8_t>(did)};
-                const UdsResult r = uds_request(app.uds_client, send, t, req, quick);
+                const UdsResult r = UdsRequest(app.uds_client, send, t, req, quick);
                 if (r.response.size() > 3 && r.response[0] == 0x62)
                 {
                     for (auto it = r.response.begin() + 3; it != r.response.end(); ++it)
@@ -293,59 +293,59 @@ void scan(App& app, UdsWindow& w, uint16_t iface)
                     break;
                 }
             }
-            log_line(app, w, std::format("   found {}{}{}", target_text(t), e.guessed ? " (request id guessed)" : "",
+            LogLine(app, w, std::format("   found {}{}{}", TargetText(t), e.guessed ? " (request id guessed)" : "",
                                          e.name.empty() ? "" : "  " + e.name));
             const std::scoped_lock lock(w.mutex);
             w.found.push_back(e);
         }
         if (found.empty())
         {
-            log_line(app, w, "   no ECU answered");
+            LogLine(app, w, "   no ECU answered");
         }
     });
 }
 
-void run_sweep(App& app, UdsWindow& w, UdsSweep sweep)
+void RunSweep(App& app, UdsWindow& w, UdsSweep sweep)
 {
     w.cancel.store(false);
-    post(app, w, [&app, &w, sweep = std::move(sweep)]
+    Post(app, w, [&app, &w, sweep = std::move(sweep)]
     {
-        const auto send = [&app](const BusMessage& m) { return uds_send(app, m); };
-        log_line(app, w, sweep.transport.extended
+        const auto send = [&app](const BusMessage& m) { return SendUdsFrame(app, m); };
+        LogLine(app, w, sweep.transport.extended
                              ? std::format("sweep 29-bit: 18DA<node>{:02X} >> 3E 00 ({} candidates)",
                                            sweep.tester, sweep.candidates.empty() ? 256 : sweep.candidates.size())
                              : std::format("sweep 11-bit: {:03X}..{:03X} >> 3E 00", sweep.first, sweep.last));
         const auto on_found = [&app, &w](const UdsEcu& e)
         {
-            log_line(app, w, std::format("   found {}{}",
-                                         target_text({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended}),
+            LogLine(app, w, std::format("   found {}{}",
+                                         TargetText({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended}),
                                          e.guessed ? " (request id guessed)" : ""));
             const std::scoped_lock lock(w.mutex);
             w.found.push_back(e);
         };
-        const auto found = uds_sweep(app.uds_client, send, sweep, on_found, &w.cancel);
-        log_line(app, w, w.cancel.load() ? "   stopped" : std::format("   done, {} ECU(s)", found.size()));
+        const auto found = RunUdsSweep(app.uds_client, send, sweep, on_found, &w.cancel);
+        LogLine(app, w, w.cancel.load() ? "   stopped" : std::format("   done, {} ECU(s)", found.size()));
     });
 }
 
-void service_scan(App& app, UdsWindow& w, UdsTarget t)
+void ServiceScan(App& app, UdsWindow& w, UdsTarget t)
 {
     w.cancel.store(false);
-    const UdsTiming timing = timing_of(w);
-    post(app, w, [&app, &w, t, timing]
+    const UdsTiming timing = TimingOf(w);
+    Post(app, w, [&app, &w, t, timing]
     {
-        const auto send = [&app](const BusMessage& m) { return uds_send(app, m); };
-        log_line(app, w, std::format("{}  services >>", target_text(t)));
-        const auto probes = uds_service_scan(app.uds_client, send, t, timing, &w.cancel);
+        const auto send = [&app](const BusMessage& m) { return SendUdsFrame(app, m); };
+        LogLine(app, w, std::format("{}  services >>", TargetText(t)));
+        const auto probes = UdsServiceScan(app.uds_client, send, t, timing, &w.cancel);
         std::string list;
         for (const UdsServiceProbe& p : probes)
         {
-            if (p.supported())
+            if (p.Supported())
             {
-                list += (list.empty() ? "" : " ") + uds_service_name(p.sid);
+                list += (list.empty() ? "" : " ") + UdsServiceName(p.sid);
             }
         }
-        log_line(app, w, "   " + (list.empty() ? "none" : list));
+        LogLine(app, w, "   " + (list.empty() ? "none" : list));
         const std::scoped_lock lock(w.mutex);
         for (UdsEcu& e : w.learner.ecus)
         {
@@ -358,7 +358,7 @@ void service_scan(App& app, UdsWindow& w, UdsTarget t)
 }
 
 // target_info: the answers also go to w.target_info (the DID tab's Read target info).
-void did_scan(App& app, UdsWindow& w, UdsTarget t, uint16_t first, uint16_t last, bool target_info = false)
+void DidScan(App& app, UdsWindow& w, UdsTarget t, uint16_t first, uint16_t last, bool target_info = false)
 {
     w.cancel.store(false);
     if (target_info)
@@ -366,43 +366,43 @@ void did_scan(App& app, UdsWindow& w, UdsTarget t, uint16_t first, uint16_t last
         const std::scoped_lock lock(w.mutex);
         w.target_info.clear();
     }
-    const UdsTiming timing = timing_of(w);
-    post(app, w, [&app, &w, t, first, last, timing, target_info]
+    const UdsTiming timing = TimingOf(w);
+    Post(app, w, [&app, &w, t, first, last, timing, target_info]
     {
-        const auto send = [&app](const BusMessage& m) { return uds_send(app, m); };
-        log_line(app, w, std::format("{}  DIDs {:04X}..{:04X} >>", target_text(t), first, last));
+        const auto send = [&app](const BusMessage& m) { return SendUdsFrame(app, m); };
+        LogLine(app, w, std::format("{}  DIDs {:04X}..{:04X} >>", TargetText(t), first, last));
         const auto on_found = [&app, &w, target_info](const UdsDidValue& v)
         {
-            const std::string_view nm = uds_did_name(v.did);
-            log_line(app, w, std::format("   {:04X}{} = {}  \"{}\"", v.did, nm.empty() ? "" : std::format(" {}", nm),
-                                         format_hex_bytes(v.data), ascii_of(v.data)));
+            const std::string_view nm = UdsDidName(v.did);
+            LogLine(app, w, std::format("   {:04X}{} = {}  \"{}\"", v.did, nm.empty() ? "" : std::format(" {}", nm),
+                                         FormatHexBytes(v.data), AsciiOf(v.data)));
             if (target_info)
             {
                 const std::scoped_lock lock(w.mutex);
                 w.target_info.push_back(v);
             }
         };
-        const auto dids = uds_did_scan(app.uds_client, send, t, first, last, timing, on_found, &w.cancel);
-        log_line(app, w, w.cancel.load() ? "   stopped" : std::format("   done, {} DID(s)", dids.size()));
+        const auto dids = UdsDidScan(app.uds_client, send, t, first, last, timing, on_found, &w.cancel);
+        LogLine(app, w, w.cancel.load() ? "   stopped" : std::format("   done, {} DID(s)", dids.size()));
     });
 }
 
 // A DID value as text ('.' for the odd binary byte) when at least half of it is printable
 // characters, hex otherwise (also when it is only padding: blanks, 00, FF).
-std::string did_value_text(std::span<const uint8_t> data)
+std::string DidValueText(std::span<const uint8_t> data)
 {
     const auto text = std::ranges::count_if(data, [](uint8_t c) { return c > 0x20 && c < 0x7F; });
     if (text == 0 || text * 2 < static_cast<std::ptrdiff_t>(data.size()))
     {
-        return format_hex_bytes(data);
+        return FormatHexBytes(data);
     }
-    return std::string(trim(ascii_of(data)));
+    return std::string(Trim(AsciiOf(data)));
 }
 
 // Right half of the DID tab: Read, then DID / name / value of every identification DID answered.
-void draw_target_info(App& app, UdsWindow& w)
+void DrawTargetInfo(App& app, UdsWindow& w)
 {
-    const std::optional<UdsTarget> t = current_target(w);
+    const std::optional<UdsTarget> t = CurrentTarget(w);
     std::vector<UdsDidValue> info;
     bool busy = false;
     {
@@ -416,7 +416,7 @@ void draw_target_info(App& app, UdsWindow& w)
     ImGui::BeginDisabled(busy || !t);
     if (ImGui::Button("Read target info"))
     {
-        did_scan(app, w, *t, 0xF180, 0xF19F, true); // the ISO 14229 identification DIDs
+        DidScan(app, w, *t, 0xF180, 0xF19F, true); // the ISO 14229 identification DIDs
     }
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("22 F180..F19F: part numbers, versions, serial number, VIN, ...");
@@ -427,7 +427,7 @@ void draw_target_info(App& app, UdsWindow& w)
     const auto did_name = [&w](uint16_t did)
     {
         const auto it = w.did_names.find(did);
-        return it != w.did_names.end() ? it->second : std::string(uds_did_name(did));
+        return it != w.did_names.end() ? it->second : std::string(UdsDidName(did));
     };
     ImGui::SameLine();
     if (ImGui::Button("Copy all"))
@@ -435,7 +435,7 @@ void draw_target_info(App& app, UdsWindow& w)
         std::string all;
         for (const UdsDidValue& v : info)
         {
-            std::format_to(std::back_inserter(all), "{:04X}\t{}\t{}\n", v.did, did_name(v.did), did_value_text(v.data));
+            std::format_to(std::back_inserter(all), "{:04X}\t{}\t{}\n", v.did, did_name(v.did), DidValueText(v.data));
         }
         ImGui::SetClipboardText(all.c_str());
     }
@@ -448,7 +448,7 @@ void draw_target_info(App& app, UdsWindow& w)
         ImGui::TableHeadersRow();
         for (const UdsDidValue& v : info)
         {
-            const std::string value = did_value_text(v.data);
+            const std::string value = DidValueText(v.data);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             // The whole row is one selectable: a click copies the value.
@@ -456,7 +456,7 @@ void draw_target_info(App& app, UdsWindow& w)
             {
                 ImGui::SetClipboardText(value.c_str());
             }
-            ImGui::SetItemTooltip("Click: copy the value\n%s", format_hex_bytes(v.data).c_str());
+            ImGui::SetItemTooltip("Click: copy the value\n%s", FormatHexBytes(v.data).c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(did_name(v.did).c_str());
             ImGui::TableNextColumn();
@@ -466,10 +466,10 @@ void draw_target_info(App& app, UdsWindow& w)
     }
 }
 
-std::string dtc_list_named(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names);
+std::string DtcListNamed(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names);
 
 // Reads DTCs (19 02 FF) from every learned ECU in one sweep, logging each node's codes.
-void read_all_dtcs(App& app, UdsWindow& w)
+void ReadAllDtcs(App& app, UdsWindow& w)
 {
     w.cancel.store(false);
     std::vector<UdsEcu> ecus;
@@ -479,12 +479,12 @@ void read_all_dtcs(App& app, UdsWindow& w)
     }
     auto names = w.dtc_names;
     UdsTarget transport;
-    apply_transport(transport, w);
-    const UdsTiming timing = timing_of(w);
-    post(app, w, [&app, &w, ecus = std::move(ecus), names = std::move(names), transport, timing]
+    ApplyTransport(transport, w);
+    const UdsTiming timing = TimingOf(w);
+    Post(app, w, [&app, &w, ecus = std::move(ecus), names = std::move(names), transport, timing]
     {
-        const auto send = [&app](const BusMessage& m) { return uds_send(app, m); };
-        log_line(app, w, std::format("read DTCs from {} node(s) >>", ecus.size()));
+        const auto send = [&app](const BusMessage& m) { return SendUdsFrame(app, m); };
+        LogLine(app, w, std::format("read DTCs from {} node(s) >>", ecus.size()));
         const std::array<uint8_t, 3> req = {0x19, 0x02, 0xFF};
         for (const UdsEcu& e : ecus)
         {
@@ -497,29 +497,29 @@ void read_all_dtcs(App& app, UdsWindow& w)
             t.tx_id = e.tx_id;
             t.rx_id = e.rx_id;
             t.extended = e.extended;
-            const UdsResult r = uds_request(app.uds_client, send, t, req, timing);
-            const std::string who = std::format("{}{}", target_text(t), e.name.empty() ? "" : "  " + e.name);
+            const UdsResult r = UdsRequest(app.uds_client, send, t, req, timing);
+            const std::string who = std::format("{}{}", TargetText(t), e.name.empty() ? "" : "  " + e.name);
             if (!r.error.empty())
             {
-                log_line(app, w, std::format("   {}: {}", who, r.error));
+                LogLine(app, w, std::format("   {}: {}", who, r.error));
             }
             else if (r.response.size() >= 3 && r.response[0] == 0x59)
             {
-                std::string text = names.empty() ? uds_describe(req, r.response) : dtc_list_named(r.response, names);
+                std::string text = names.empty() ? UdsDescribe(req, r.response) : DtcListNamed(r.response, names);
                 for (std::size_t at = text.find('\n'); at != std::string::npos; at = text.find('\n', at + 1))
                 {
                     text.insert(at + 1, 6, ' ');
                 }
-                log_line(app, w, std::format("   {}: {}", who, text));
+                LogLine(app, w, std::format("   {}: {}", who, text));
             }
         }
-        log_line(app, w, w.cancel.load() ? "   stopped" : "   done");
+        LogLine(app, w, w.cancel.load() ? "   stopped" : "   done");
     });
 }
 
 // Printable form of raw bytes: non-printable bytes become '.', so a DID value never dumps control
 // characters into the log.
-std::string ascii_of(std::span<const uint8_t> b)
+std::string AsciiOf(std::span<const uint8_t> b)
 {
     std::string s;
     for (const uint8_t c : b)
@@ -532,7 +532,7 @@ std::string ascii_of(std::span<const uint8_t> b)
 // Loads a DTC text file: one "code text" per line, code a hex trouble code (F00016, 0xF00016),
 // the rest free text; '#' lines and blanks are skipped. Returns how many codes were read, -1 on
 // a file that could not be opened.
-int load_dtc_file(std::map<uint32_t, std::string>& out, const std::string& path, UdsDtcDefs* defs = nullptr)
+int LoadDtcFile(std::map<uint32_t, std::string>& out, const std::string& path, UdsDtcDefs* defs = nullptr)
 {
     std::ifstream in(path);
     if (!in)
@@ -542,17 +542,17 @@ int load_dtc_file(std::map<uint32_t, std::string>& out, const std::string& path,
     std::ostringstream text;
     text << in.rdbuf();
     out.clear();
-    parse_code_lines(text.str(), out);
+    ParseCodeLines(text.str(), out);
     if (defs)
     {
         *defs = {};
-        parse_dtc_defs(text.str(), *defs);
+        ParseDtcDefs(text.str(), *defs);
     }
     return static_cast<int>(out.size());
 }
 
 // A 19 02 / 19 0A DTC list with the loaded text appended per code.
-std::string dtc_list_named(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names)
+std::string DtcListNamed(std::span<const uint8_t> resp, const std::map<uint32_t, std::string>& names)
 {
     std::string s;
     int n = 0;
@@ -567,9 +567,9 @@ std::string dtc_list_named(std::span<const uint8_t> resp, const std::map<uint32_
 }
 
 // Hex text of n bytes as a big-endian number (DID, routine id).
-std::optional<std::vector<uint8_t>> hex_field(const std::string& text, std::size_t n)
+std::optional<std::vector<uint8_t>> HexField(const std::string& text, std::size_t n)
 {
-    auto b = parse_hex_bytes(text);
+    auto b = ParseHexBytes(text);
     if (!b || b->size() != n)
     {
         return std::nullopt;
@@ -577,7 +577,7 @@ std::optional<std::vector<uint8_t>> hex_field(const std::string& text, std::size
     return b;
 }
 
-std::vector<uint8_t> concat(std::initializer_list<uint8_t> head, std::span<const uint8_t> a, std::span<const uint8_t> b = {})
+std::vector<uint8_t> Concat(std::initializer_list<uint8_t> head, std::span<const uint8_t> a, std::span<const uint8_t> b = {})
 {
     std::vector<uint8_t> out(head);
     out.insert(out.end(), a.begin(), a.end());
@@ -588,7 +588,7 @@ std::vector<uint8_t> concat(std::initializer_list<uint8_t> head, std::span<const
 // --- tabs ---
 
 // One service tab: its body is disabled without a target.
-bool begin_section(const char* label, bool ok)
+bool BeginSection(const char* label, bool ok)
 {
     if (!ImGui::BeginTabItem(label))
     {
@@ -599,7 +599,7 @@ bool begin_section(const char* label, bool ok)
     return true;
 }
 
-void end_section()
+void EndSection()
 {
     ImGui::EndDisabled();
     ImGui::EndTabItem();
@@ -607,14 +607,14 @@ void end_section()
 
 // The service tabs of the window's tab bar (the caller has begun it), DTC first: reading and
 // clearing trouble codes is what the window is mostly used for.
-void draw_service_tabs(App& app, UdsWindow& w, bool ok)
+void DrawServiceTabs(App& app, UdsWindow& w, bool ok)
 {
     const float em = ImGui::GetFontSize();
     const ImGuiStyle& style = ImGui::GetStyle();
     // More air than the default style: the rows are dense button strips.
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x * 1.5f, style.ItemSpacing.y * 2.0f));
 
-    if (begin_section("DTC", ok))
+    if (BeginSection("DTC", ok))
     {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Report");
@@ -630,7 +630,7 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SetItemTooltip("status mask for 01/02/0A");
         if (w.dtc_report <= 2)
         {
-            hint(uds_hint_dtc_mask(w.dtc_mask));
+            Hint(UdsHintDtcMask(w.dtc_mask));
         }
         ImGui::SameLine();
         ImGui::TextUnformatted("DTC");
@@ -642,26 +642,26 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         const ImVec2 big(em * 9.0f, ImGui::GetFrameHeight() * 1.4f);
         if (ImGui::Button("Read DTCs", big))
         {
-            static constexpr std::array<uint8_t, 5> sub = {0x01, 0x02, 0x0A, 0x04, 0x06};
-            const uint8_t s = sub[static_cast<std::size_t>(std::clamp(w.dtc_report, 0, 4))];
+            static constexpr std::array<uint8_t, 5> kSub = {0x01, 0x02, 0x0A, 0x04, 0x06};
+            const uint8_t s = kSub[static_cast<std::size_t>(std::clamp(w.dtc_report, 0, 4))];
             if (s == 0x04 || s == 0x06) // need a DTC + (04) record number / (06) record 0xFF
             {
-                const auto code = hex_field(w.dtc_code, 3);
+                const auto code = HexField(w.dtc_code, 3);
                 if (code)
                 {
-                    send_request(app, w, concat({0x19, s}, *code, std::array<uint8_t, 1>{0xFF}));
+                    SendRequest(app, w, Concat({0x19, s}, *code, std::array<uint8_t, 1>{0xFF}));
                 }
             }
             else
             {
-                const uint8_t mask = uds_parse_u8_hex(w.dtc_mask).value_or(0xFF);
-                send_request(app, w, {0x19, s, mask});
+                const uint8_t mask = UdsParseU8Hex(w.dtc_mask).value_or(0xFF);
+                SendRequest(app, w, {0x19, s, mask});
             }
         }
         ImGui::SameLine();
         if (ImGui::Button("Clear DTCs", big))
         {
-            send_request(app, w, {0x14, 0xFF, 0xFF, 0xFF});
+            SendRequest(app, w, {0x14, 0xFF, 0xFF, 0xFF});
         }
         ImGui::SetItemTooltip("14 FF FF FF: all groups");
 
@@ -674,8 +674,8 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         if (ImGui::Button("Load##dtc"))
         {
-            const int n = load_dtc_file(w.dtc_names, w.dtc_file, &w.dtc_defs);
-            log_line(app, w, n < 0 ? std::format("DTC file: cannot open {}", w.dtc_file)
+            const int n = LoadDtcFile(w.dtc_names, w.dtc_file, &w.dtc_defs);
+            LogLine(app, w, n < 0 ? std::format("DTC file: cannot open {}", w.dtc_file)
                                    : std::format("DTC file: loaded {} code(s), {} extended data record layout(s), {} snapshot DID(s) from {}",
                                                  n, w.dtc_defs.ext.size(), w.dtc_defs.snap.size(), w.dtc_file));
         }
@@ -684,15 +684,15 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
                               "\"ext <record> <name>:<type> ...\" lines (types u8 u16 u24 u32 time, optional *scale +offset)\n"
                               "describe the extended data records (19 06), e.g. \"ext 02 first:time last:time\";\n"
                               "\"snap <DID> <name>:<type>\" lines the DIDs of the snapshot records (19 04).");
-        if (!w.dtc_names.empty() || !w.dtc_defs.empty())
+        if (!w.dtc_names.empty() || !w.dtc_defs.Empty())
         {
             ImGui::SameLine();
             ImGui::TextDisabled("%zu codes, %zu ext, %zu snap", w.dtc_names.size(), w.dtc_defs.ext.size(), w.dtc_defs.snap.size());
         }
-        end_section();
+        EndSection();
     }
 
-    if (begin_section("Session", ok))
+    if (BeginSection("Session", ok))
     {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Session");
@@ -701,7 +701,7 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         {
             if (ImGui::Button(label))
             {
-                send_request(app, w, {0x10, static_cast<uint8_t>(sub)});
+                SendRequest(app, w, {0x10, static_cast<uint8_t>(sub)});
             }
             ImGui::SameLine();
         }
@@ -713,7 +713,7 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         if (ImGui::Button("Tester Present"))
         {
-            send_request(app, w, {0x3E, 0x00});
+            SendRequest(app, w, {0x3E, 0x00});
         }
         ImGui::SetItemTooltip("one 3E 00 now");
 
@@ -725,16 +725,16 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         if (ImGui::Button("ECU Reset"))
         {
-            send_request(app, w, {0x11, static_cast<uint8_t>(w.reset_kind + 1)});
+            SendRequest(app, w, {0x11, static_cast<uint8_t>(w.reset_kind + 1)});
         }
-        end_section();
+        EndSection();
     }
     if (w.tester_present)
     {
-        ensure_worker(app, w); // it sends them, also while the section is folded
+        EnsureWorker(app, w); // it sends them, also while the section is folded
     }
 
-    if (begin_section("DID", ok))
+    if (BeginSection("DID", ok))
     {
         // Two halves: DID read / write on the left, what the target is (identification DIDs) on the right.
         const bool split = ImGui::BeginTable("##did_split", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV);
@@ -765,24 +765,24 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
             }
             ImGui::SetItemTooltip("DIDs from the DID text file");
         }
-        const auto did = hex_field(w.did, 2);
+        const auto did = HexField(w.did, 2);
         const uint16_t did_value = did ? static_cast<uint16_t>((*did)[0] << 8 | (*did)[1]) : 0;
         if (did)
         {
-            hint(uds_hint_did(did_value, false));
+            Hint(UdsHintDid(did_value, false));
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!did);
         if (ImGui::Button("Read"))
         {
-            send_request(app, w, concat({0x22}, *did));
+            SendRequest(app, w, Concat({0x22}, *did));
         }
         if (did)
         {
             // The DID's name: the per-product file first, then the ISO 14229 standard DIDs.
             const uint16_t d = static_cast<uint16_t>((*did)[0] << 8 | (*did)[1]);
             const auto it = w.did_names.find(d);
-            const std::string_view name = it != w.did_names.end() ? std::string_view(it->second) : uds_did_name(d);
+            const std::string_view name = it != w.did_names.end() ? std::string_view(it->second) : UdsDidName(d);
             if (!name.empty())
             {
                 ImGui::SameLine();
@@ -794,17 +794,17 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 14.0f);
         ImGui::InputTextWithHint("##did_data", "data (hex)", &w.did_data);
-        const auto did_data = parse_hex_bytes(w.did_data);
+        const auto did_data = ParseHexBytes(w.did_data);
         ImGui::SameLine();
         ImGui::BeginDisabled(!did_data || did_data->empty());
         if (ImGui::Button("Write"))
         {
-            send_request(app, w, concat({0x2E}, *did, *did_data));
+            SendRequest(app, w, Concat({0x2E}, *did, *did_data));
         }
         ImGui::EndDisabled();
         if (did && did_value == 0xF186)
         {
-            hint(uds_hint_did(did_value, true));
+            Hint(UdsHintDid(did_value, true));
         }
         ImGui::EndDisabled();
 
@@ -816,17 +816,17 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::InputTextWithHint("##didfile", "path to a 'DID name' file", &w.did_file);
         const auto load_did_file = [&]
         {
-            const int n = load_dtc_file(w.did_names, w.did_file);
-            log_line(app, w, n < 0 ? std::format("DID file: cannot open {}", w.did_file)
+            const int n = LoadDtcFile(w.did_names, w.did_file);
+            LogLine(app, w, n < 0 ? std::format("DID file: cannot open {}", w.did_file)
                                    : std::format("DID file: loaded {} DID(s) from {}", n, w.did_file));
         };
         ImGui::SameLine();
         if (ImGui::Button("Browse...##did"))
         {
-            file_dialog_open(w.did_dialog, FileDialogMode::Open, "DID Text File", w.did_file,
+            FileDialogOpen(w.did_dialog, FileDialogMode::kOpen, "DID Text File", w.did_file,
                              {{"Text (*.txt)", "*.txt"}, {"All Files", "*"}});
         }
-        for (const std::string& picked : file_dialog_draw(w.did_dialog))
+        for (const std::string& picked : FileDialogDraw(w.did_dialog))
         {
             w.did_file = picked;
             load_did_file();
@@ -846,35 +846,35 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         if (split)
         {
             ImGui::TableNextColumn();
-            draw_target_info(app, w);
+            DrawTargetInfo(app, w);
             ImGui::EndTable();
         }
-        end_section();
+        EndSection();
     }
 
-    if (begin_section("Routine / I/O / Memory", ok))
+    if (BeginSection("Routine / I/O / Memory", ok))
     {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Routine");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 4.0f);
         ImGui::InputText("##rid", &w.routine, ImGuiInputTextFlags_CharsHexadecimal);
-        const auto rid = hex_field(w.routine, 2);
+        const auto rid = HexField(w.routine, 2);
         if (rid)
         {
-            hint(uds_hint_rid(static_cast<uint16_t>((*rid)[0] << 8 | (*rid)[1])));
+            Hint(UdsHintRid(static_cast<uint16_t>((*rid)[0] << 8 | (*rid)[1])));
         }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 10.0f);
         ImGui::InputTextWithHint("##rid_data", "options (hex)", &w.routine_data);
-        const auto rid_data = parse_hex_bytes(w.routine_data);
+        const auto rid_data = ParseHexBytes(w.routine_data);
         ImGui::BeginDisabled(!rid || !rid_data);
         for (const auto& [label, sub] : {std::pair{"Start", 0x01}, {"Stop", 0x02}, {"Results", 0x03}})
         {
             ImGui::SameLine();
             if (ImGui::Button(label))
             {
-                send_request(app, w, concat({0x31, static_cast<uint8_t>(sub)}, *rid, *rid_data));
+                SendRequest(app, w, Concat({0x31, static_cast<uint8_t>(sub)}, *rid, *rid_data));
             }
         }
         ImGui::EndDisabled();
@@ -884,22 +884,22 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 4.0f);
         ImGui::InputText("##io_did", &w.io_did, ImGuiInputTextFlags_CharsHexadecimal);
-        const auto io_did = hex_field(w.io_did, 2);
+        const auto io_did = HexField(w.io_did, 2);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 10.0f);
         ImGui::InputTextWithHint("##io_data", "control+state (hex)", &w.io_data);
-        const auto io_data = parse_hex_bytes(w.io_data);
+        const auto io_data = ParseHexBytes(w.io_data);
         ImGui::SameLine();
         ImGui::BeginDisabled(!io_did);
         if (ImGui::Button("returnControl"))
         {
-            send_request(app, w, concat({0x2F}, *io_did, std::array<uint8_t, 1>{0x00}));
+            SendRequest(app, w, Concat({0x2F}, *io_did, std::array<uint8_t, 1>{0x00}));
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!io_data || io_data->empty());
         if (ImGui::Button("shortTermAdjust"))
         {
-            send_request(app, w, concat({0x2F}, *io_did, concat({0x03}, *io_data)));
+            SendRequest(app, w, Concat({0x2F}, *io_did, Concat({0x03}, *io_data)));
         }
         ImGui::EndDisabled();
         ImGui::EndDisabled();
@@ -909,49 +909,49 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 8.0f);
         ImGui::InputTextWithHint("##mem_addr", "addr", &w.mem_addr, ImGuiInputTextFlags_CharsHexadecimal);
-        const auto maddr = parse_hex_bytes(w.mem_addr);
+        const auto maddr = ParseHexBytes(w.mem_addr);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 5.0f);
         ImGui::InputTextWithHint("##mem_size", "size", &w.mem_size, ImGuiInputTextFlags_CharsHexadecimal);
-        const auto msize = parse_hex_bytes(w.mem_size);
+        const auto msize = ParseHexBytes(w.mem_size);
         ImGui::SameLine();
         ImGui::BeginDisabled(!maddr || !msize || maddr->empty() || msize->empty() || maddr->size() > 15 || msize->size() > 15);
         if (ImGui::Button("Read mem"))
         {
             // 23 <ALFID> <addr..> <size..>: ALFID high nibble = size bytes, low nibble = addr bytes.
             const uint8_t alfid = static_cast<uint8_t>((msize->size() << 4) | maddr->size());
-            send_request(app, w, concat({0x23, alfid}, *maddr, *msize));
+            SendRequest(app, w, Concat({0x23, alfid}, *maddr, *msize));
         }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 10.0f);
         ImGui::InputTextWithHint("##mem_data", "data (hex)", &w.mem_data);
-        const auto mdata = parse_hex_bytes(w.mem_data);
+        const auto mdata = ParseHexBytes(w.mem_data);
         ImGui::SameLine();
         ImGui::BeginDisabled(!mdata || mdata->empty());
         if (ImGui::Button("Write mem"))
         {
             const uint8_t alfid = static_cast<uint8_t>((msize->size() << 4) | maddr->size());
-            send_request(app, w, concat({0x3D, alfid}, *maddr, concat({}, *msize, *mdata)));
+            SendRequest(app, w, Concat({0x3D, alfid}, *maddr, Concat({}, *msize, *mdata)));
         }
         ImGui::EndDisabled();
         ImGui::EndDisabled();
-        end_section();
+        EndSection();
     }
 
-    if (begin_section("Security", ok))
+    if (BeginSection("Security", ok))
     {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Level");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 3.0f);
         ImGui::InputText("##sec_level", &w.sec_level, ImGuiInputTextFlags_CharsHexadecimal);
-        const auto level = uds_parse_u8_hex(w.sec_level);
-        hint(uds_hint_security_level(w.sec_level));
+        const auto level = UdsParseU8Hex(w.sec_level);
+        Hint(UdsHintSecurityLevel(w.sec_level));
         ImGui::SameLine();
         ImGui::BeginDisabled(!level);
         if (ImGui::Button("Request seed"))
         {
-            send_request(app, w, {0x27, static_cast<uint8_t>(*level | 1)}); // odd sub-function requests the seed
+            SendRequest(app, w, {0x27, static_cast<uint8_t>(*level | 1)}); // odd sub-function requests the seed
         }
         ImGui::EndDisabled();
         ImGui::AlignTextToFramePadding();
@@ -959,34 +959,34 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 12.0f);
         ImGui::InputTextWithHint("##sec_key", "key (hex)", &w.sec_key);
-        const auto key = parse_hex_bytes(w.sec_key);
+        const auto key = ParseHexBytes(w.sec_key);
         ImGui::SameLine();
         ImGui::BeginDisabled(!level || !key || key->empty());
         if (ImGui::Button("Send key"))
         {
-            send_request(app, w, concat({0x27, static_cast<uint8_t>((*level | 1) + 1)}, *key));
+            SendRequest(app, w, Concat({0x27, static_cast<uint8_t>((*level | 1) + 1)}, *key));
         }
         ImGui::EndDisabled();
         ImGui::SetItemTooltip("No key algorithm is built in: compute the key from the seed yourself\n"
                               "(or in a Python script) and paste it here. Last seed is shown in the log.");
-        end_section();
+        EndSection();
     }
 
-    if (begin_section("Raw", ok))
+    if (BeginSection("Raw", ok))
     {
-        const auto raw = parse_hex_bytes(w.raw);
+        const auto raw = ParseHexBytes(w.raw);
         ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Send").x - style.FramePadding.x * 2.0f - style.ItemSpacing.x * 1.5f);
         const bool enter = ImGui::InputTextWithHint("##raw", "request bytes (hex), Enter sends", &w.raw, ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         ImGui::BeginDisabled(!raw || raw->empty());
         if ((ImGui::Button("Send") || enter) && raw && !raw->empty())
         {
-            send_request(app, w, *raw);
+            SendRequest(app, w, *raw);
         }
         ImGui::EndDisabled();
         // What the typed bytes mean, so a hand-written request can be checked before it goes out.
         const std::string meaning = !w.raw.empty() && !raw ? std::string("not hex bytes")
-            : raw && !raw->empty() ? uds_describe_request(*raw) + did_note(w.did_names, *raw) : std::string();
+            : raw && !raw->empty() ? UdsDescribeRequest(*raw) + DidNote(w.did_names, *raw) : std::string();
         if (!meaning.empty())
         {
             ImGui::PushTextWrapPos(0.0f);
@@ -995,20 +995,20 @@ void draw_service_tabs(App& app, UdsWindow& w, bool ok)
         }
         if (raw)
         {
-            if (const std::string h = uds_hint_raw(*raw); !h.empty())
+            if (const std::string h = UdsHintRaw(*raw); !h.empty())
             {
-                hint(h);
+                Hint(h);
                 ImGui::SameLine();
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::warn)), "%s", h.c_str());
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kWarn)), "%s", h.c_str());
             }
         }
-        end_section();
+        EndSection();
     }
 
     ImGui::PopStyleVar();
 }
 
-void draw_scan_tab(App& app, UdsWindow& w, bool busy)
+void DrawScanTab(App& app, UdsWindow& w, bool busy)
 {
     const float em = ImGui::GetFontSize();
     const uint16_t iface = w.ecu >= 0 && w.ecu < static_cast<int>(w.learner.ecus.size())
@@ -1017,7 +1017,7 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::BeginDisabled(busy);
     if (ImGui::Button("Functional"))
     {
-        scan(app, w, iface);
+        Scan(app, w, iface);
     }
     ImGui::SetItemTooltip("TesterPresent to 0x7DF and 0x18DB33<tester>; every ECU that answers is added and named");
     ImGui::SameLine();
@@ -1026,48 +1026,48 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputText("##tester", &w.tester, ImGuiInputTextFlags_CharsHexadecimal);
     ImGui::SetItemTooltip("29-bit tester address of Functional and Sweep 29-bit (0x18DA<node><tester>)");
-    hint(uds_hint_byte(w.tester, 0xF2));
+    Hint(UdsHintByte(w.tester, 0xF2));
     ImGui::SameLine();
     if (ImGui::Button("Sweep 11-bit"))
     {
         UdsSweep s;
         s.transport = {.iface = iface};
-        apply_transport(s.transport, w);
-        s.first = uds_parse_hex_id(w.sweep_first).value_or(0x700);
-        s.last = uds_parse_hex_id(w.sweep_last).value_or(0x7FF);
-        s.wait = std::chrono::milliseconds(uds_parse_int(w.sweep_wait, 40));
-        run_sweep(app, w, std::move(s));
+        ApplyTransport(s.transport, w);
+        s.first = UdsParseHexId(w.sweep_first).value_or(0x700);
+        s.last = UdsParseHexId(w.sweep_last).value_or(0x7FF);
+        s.wait = std::chrono::milliseconds(UdsParseInt(w.sweep_wait, 40));
+        RunSweep(app, w, std::move(s));
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##swfirst", &w.sweep_first, ImGuiInputTextFlags_CharsHexadecimal);
-    hint(uds_hint_hex_id(w.sweep_first, 0x700, can_id_mask_standard));
+    Hint(UdsHintHexId(w.sweep_first, 0x700, kCanIdMaskStandard));
     ImGui::SameLine();
     ImGui::TextUnformatted("..");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##swlast", &w.sweep_last, ImGuiInputTextFlags_CharsHexadecimal);
-    if (std::string h = uds_hint_hex_id(w.sweep_last, 0x7FF, can_id_mask_standard); !h.empty())
+    if (std::string h = UdsHintHexId(w.sweep_last, 0x7FF, kCanIdMaskStandard); !h.empty())
     {
-        hint(h);
+        Hint(h);
     }
-    else if (uds_parse_hex_id(w.sweep_first).value_or(0x700) > uds_parse_hex_id(w.sweep_last).value_or(0x7FF))
+    else if (UdsParseHexId(w.sweep_first).value_or(0x700) > UdsParseHexId(w.sweep_last).value_or(0x7FF))
     {
-        hint("The first id is above the last: nothing is swept.");
+        Hint("The first id is above the last: nothing is swept.");
     }
 
     if (ImGui::Button("Sweep 29-bit"))
     {
         UdsSweep s;
         s.transport = {.iface = iface, .extended = true};
-        apply_transport(s.transport, w);
-        s.tester = uds_parse_u8_hex(w.tester).value_or(0xF2);
-        s.wait = std::chrono::milliseconds(uds_parse_int(w.sweep_wait, 40));
+        ApplyTransport(s.transport, w);
+        s.tester = UdsParseU8Hex(w.tester).value_or(0xF2);
+        s.wait = std::chrono::milliseconds(UdsParseInt(w.sweep_wait, 40));
         if (w.sweep_j1939)
         {
             s.candidates = w.learner.j1939_sources; // the source addresses seen on the bus
         }
-        run_sweep(app, w, std::move(s));
+        RunSweep(app, w, std::move(s));
     }
     ImGui::SetItemTooltip("Requests 18DA<node><tester> for each candidate node address");
     ImGui::SameLine();
@@ -1082,7 +1082,7 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##swwait", &w.sweep_wait);
     ImGui::SetItemTooltip("milliseconds to listen after each request");
-    hint(uds_hint_ms(w.sweep_wait, 40, 0, false, ""));
+    Hint(UdsHintMs(w.sweep_wait, 40, 0, false, ""));
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!busy);
@@ -1093,36 +1093,36 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
     ImGui::EndDisabled();
 
     // DID sweep on the selected ECU.
-    const std::optional<UdsTarget> t = current_target(w);
+    const std::optional<UdsTarget> t = CurrentTarget(w);
     ImGui::BeginDisabled(busy || !t);
     if (ImGui::Button("Scan DIDs"))
     {
-        did_scan(app, w, *t, uds_parse_hex_id(w.did_first).value_or(0xF180), uds_parse_hex_id(w.did_last).value_or(0xF1FF));
+        DidScan(app, w, *t, UdsParseHexId(w.did_first).value_or(0xF180), UdsParseHexId(w.did_last).value_or(0xF1FF));
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##didfirst", &w.did_first, ImGuiInputTextFlags_CharsHexadecimal);
-    hint(uds_hint_hex_id(w.did_first, 0xF180, 0xFFFF));
+    Hint(UdsHintHexId(w.did_first, 0xF180, 0xFFFF));
     ImGui::SameLine();
     ImGui::TextUnformatted("..");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 4.0f);
     ImGui::InputText("##didlast", &w.did_last, ImGuiInputTextFlags_CharsHexadecimal);
     ImGui::SetItemTooltip("ReadDataByIdentifier for each DID of the range on the selected ECU");
-    if (std::string h = uds_hint_hex_id(w.did_last, 0xF1FF, 0xFFFF); !h.empty())
+    if (std::string h = UdsHintHexId(w.did_last, 0xF1FF, 0xFFFF); !h.empty())
     {
-        hint(h);
+        Hint(h);
     }
-    else if (uds_parse_hex_id(w.did_first).value_or(0xF180) > uds_parse_hex_id(w.did_last).value_or(0xF1FF))
+    else if (UdsParseHexId(w.did_first).value_or(0xF180) > UdsParseHexId(w.did_last).value_or(0xF1FF))
     {
-        hint("The first DID is above the last: nothing is read.");
+        Hint("The first DID is above the last: nothing is read.");
     }
     ImGui::EndDisabled();
 
     ImGui::BeginDisabled(busy || w.learner.ecus.empty());
     if (ImGui::Button("Read DTCs (all nodes)"))
     {
-        read_all_dtcs(app, w);
+        ReadAllDtcs(app, w);
     }
     ImGui::SetItemTooltip("19 02 FF to every node in the table below; uses the loaded DTC text file for names");
     ImGui::EndDisabled();
@@ -1154,15 +1154,15 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
                                                                 : std::to_string(e.iface)).c_str());
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            if (ImGui::Selectable(std::format("{}{}", target_text({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended}),
+            if (ImGui::Selectable(std::format("{}{}", TargetText({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended}),
                                               e.guessed ? " ?" : "").c_str(),
                                   w.ecu == static_cast<int>(i), ImGuiSelectableFlags_SpanAllColumns))
             {
                 w.ecu = static_cast<int>(i);
             }
-            if (vim_yank_right_click(w.vim)) // the row's cells to the copy menu
+            if (VimYankRightClick(w.vim)) // the row's cells to the copy menu
             {
-                const std::string target = target_text({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended});
+                const std::string target = TargetText({.tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended});
                 const std::string iface = e.iface < app.ifaces.size() ? app.ifaces[e.iface].info.name : std::to_string(e.iface);
                 w.yank_items = {{.label = "Row", .text = std::format("{}\t{}\t{}\t{}", iface, target, e.name, e.services)},
                                 {.label = "Interface", .text = iface},
@@ -1181,19 +1181,19 @@ void draw_scan_tab(App& app, UdsWindow& w, bool busy)
             if (ImGui::Button("Services"))
             {
                 UdsTarget t2{.iface = e.iface, .tx_id = e.tx_id, .rx_id = e.rx_id, .extended = e.extended};
-                apply_transport(t2, w);
-                service_scan(app, w, t2);
+                ApplyTransport(t2, w);
+                ServiceScan(app, w, t2);
             }
             ImGui::EndDisabled();
             ImGui::PopID();
         }
         ImGui::PopStyleVar();
         ImGui::EndTable();
-        vim_yank_menu(w.vim, w.yank_items);
+        VimYankMenu(w.vim, w.yank_items);
     }
 }
 
-void draw_transport_tab(UdsWindow& w)
+void DrawTransportTab(UdsWindow& w)
 {
     const float em = ImGui::GetFontSize();
     ImGui::Checkbox("CAN FD", &w.fd);
@@ -1204,64 +1204,64 @@ void draw_transport_tab(UdsWindow& w)
     ImGui::TextUnformatted("Max frame");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 6.0f);
-    static constexpr const char* len_items[] = {"8", "12", "16", "20", "24", "32", "48", "64"};
-    ImGui::Combo("##txlen", &w.tx_len_idx, len_items, IM_ARRAYSIZE(len_items));
+    static constexpr const char* kLenItems[] = {"8", "12", "16", "20", "24", "32", "48", "64"};
+    ImGui::Combo("##txlen", &w.tx_len_idx, kLenItems, IM_ARRAYSIZE(kLenItems));
     ImGui::EndDisabled();
 
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputText("Padding byte", &w.padding, ImGuiInputTextFlags_CharsHexadecimal);
-    hint(uds_hint_byte(w.padding, 0xCC));
+    Hint(UdsHintByte(w.padding, 0xCC));
 
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputTextWithHint("Tx address ext.", "off", &w.tx_ae, ImGuiInputTextFlags_CharsHexadecimal);
-    hint(uds_hint_byte(w.tx_ae, 0, true));
+    Hint(UdsHintByte(w.tx_ae, 0, true));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 3.0f);
     ImGui::InputTextWithHint("Rx address ext.", "off", &w.rx_ae, ImGuiInputTextFlags_CharsHexadecimal);
     ImGui::SetItemTooltip("Extended / mixed addressing: a leading address byte on every frame.\n"
                           "Leave empty for normal (11-bit) or normal fixed (29-bit) addressing.");
-    hint(uds_hint_byte(w.rx_ae, 0, true));
+    Hint(UdsHintByte(w.rx_ae, 0, true));
 
     ImGui::SeparatorText("Timing (ms)");
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("P2", &w.p2);
-    hint(uds_hint_ms(w.p2, 1000, 50, true, "P2server_max"));
+    Hint(UdsHintMs(w.p2, 1000, 50, true, "P2server_max"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("P2*", &w.p2_star);
-    hint(uds_hint_ms(w.p2_star, 5000, 5000, true, "P2*server_max"));
+    Hint(UdsHintMs(w.p2_star, 5000, 5000, true, "P2*server_max"));
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("N_Bs", &w.n_bs);
-    hint(uds_hint_ms(w.n_bs, 1000, 1000, false, "N_Bs"));
+    Hint(UdsHintMs(w.n_bs, 1000, 1000, false, "N_Bs"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 5.0f);
     ImGui::InputText("N_Cr", &w.n_cr);
-    hint(uds_hint_ms(w.n_cr, 1000, 1000, false, "N_Cr"));
+    Hint(UdsHintMs(w.n_cr, 1000, 1000, false, "N_Cr"));
 }
 
 } // namespace
 
-bool uds_send(App& app, const BusMessage& m)
+bool SendUdsFrame(App& app, const BusMessage& m)
 {
-    return m.iface < app.ifaces.size() && iface_send(app.ifaces[m.iface], m);
+    return m.iface < app.ifaces.size() && IfaceSend(app.ifaces[m.iface], m);
 }
 
-void uds_window_on_rx(UdsWindow& w, std::span<const BusMessage> batch)
+void UdsWindowOnRx(UdsWindow& w, std::span<const BusMessage> batch)
 {
     for (const BusMessage& m : batch)
     {
-        (void)uds_learn(w.learner, m);
+        (void)UdsLearn(w.learner, m);
     }
 }
 
-void uds_window_shutdown(App& app, UdsWindow& w)
+void UdsWindowShutdown(App& app, UdsWindow& w)
 {
     w.cancel.store(true);
-    uds_client_cancel(app.uds_client);
+    UdsClientCancel(app.uds_client);
     w.worker = {}; // request_stop + join
 }
 
-void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
+void DrawUdsWindow(App& app, UdsWindow& w, const WorkspaceTab& tab)
 {
     // Scan results and the log come from the worker.
     bool changed = false;
@@ -1270,7 +1270,7 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
         const std::scoped_lock lock(w.mutex);
         for (const UdsEcu& e : w.found)
         {
-            uds_learner_add(w.learner, e);
+            UdsLearnerAdd(w.learner, e);
         }
         w.found.clear();
         if (w.log_total != w.log_seen)
@@ -1289,9 +1289,9 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
     }
     if (!w.extended_chosen && !busy) // never switch width under a running request or sweep
     {
-        w.extended = iface_rx_extended(app, w.iface).value_or(false);
+        w.extended = IfaceRxExtended(app, w.iface).value_or(false);
     }
-    const std::optional<UdsTarget> target = current_target(w);
+    const std::optional<UdsTarget> target = CurrentTarget(w);
     if (target)
     {
         const std::scoped_lock lock(w.mutex);
@@ -1303,7 +1303,7 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
     }
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowSize(ImVec2(em * 50.0f, em * 38.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(workspace_window_name(tab, "UDS Diagnostics").c_str(), &w.open))
+    if (!ImGui::Begin(WorkspaceWindowName(tab, "UDS Diagnostics").c_str(), &w.open))
     {
         ImGui::End();
         return;
@@ -1311,7 +1311,7 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
 
     // --- Target header (shared by every tab) ---
     const std::string preview = w.ecu >= 0 && w.ecu < static_cast<int>(w.learner.ecus.size())
-        ? ecu_label(app, w.learner.ecus[static_cast<std::size_t>(w.ecu)]) : std::string("Manual");
+        ? EcuLabel(app, w.learner.ecus[static_cast<std::size_t>(w.ecu)]) : std::string("Manual");
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("ECU");
     ImGui::SameLine();
@@ -1324,7 +1324,7 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
         }
         for (std::size_t i = 0; i < w.learner.ecus.size(); ++i)
         {
-            const std::string label = ecu_label(app, w.learner.ecus[i]) + std::format("##{}", i);
+            const std::string label = EcuLabel(app, w.learner.ecus[i]) + std::format("##{}", i);
             if (ImGui::Selectable(label.c_str(), w.ecu == static_cast<int>(i)))
             {
                 w.ecu = static_cast<int>(i);
@@ -1338,7 +1338,7 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
     {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(em * 8.0f);
-        draw_iface_combo("##iface", app, w.iface, BusType::CAN);
+        DrawIfaceCombo("##iface", app, w.iface, BusType::kCan);
         ImGui::SameLine();
         ImGui::TextUnformatted("Req");
         ImGui::SameLine();
@@ -1350,10 +1350,10 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
         ImGui::SetNextItemWidth(em * 5.0f);
         ImGui::InputText("##rx", &w.rx_text, ImGuiInputTextFlags_CharsHexadecimal);
         ImGui::SameLine();
-        w.extended_chosen |= draw_id_width(app, w.iface, w.extended);
+        w.extended_chosen |= DrawIdWidth(app, w.iface, w.extended);
         if (target)
         {
-            hint(uds_hint_ids(target->tx_id, target->rx_id, target->extended));
+            Hint(UdsHintIds(target->tx_id, target->rx_id, target->extended));
         }
     }
     const bool ok = target.has_value();
@@ -1371,15 +1371,15 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
     {
         if (ImGui::BeginTabBar("##uds_tabs"))
         {
-            draw_service_tabs(app, w, ok);
+            DrawServiceTabs(app, w, ok);
             if (ImGui::BeginTabItem("Scan"))
             {
-                draw_scan_tab(app, w, busy);
+                DrawScanTab(app, w, busy);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Transport"))
             {
-                draw_transport_tab(w);
+                DrawTransportTab(w);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();

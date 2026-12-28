@@ -19,7 +19,7 @@
 
 */
 
-// LindeAPI driver (lin_usb LIN adapter): `extern const DriverOps linde_driver` in linde.cpp.
+// LindeAPI driver (lin_usb LIN adapter): `extern const DriverOps kLindeDriver` in linde.cpp.
 // Only the wire-to-BusMessage conversion is exposed, for the unit test.
 
 #pragma once
@@ -29,4 +29,4 @@
 
 // Converts a device->host bus frame (not a SET_DATA_ACK) to a LIN BusMessage.
 // Sets everything except iface and ts_ns.
-void linde_frame_to_message(const lin_usb_host_frame_t& frame, BusMessage& m) noexcept;
+void LindeFrameToMessage(const lin_usb_host_frame_t& frame, BusMessage& m) noexcept;

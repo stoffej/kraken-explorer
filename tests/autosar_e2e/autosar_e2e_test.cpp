@@ -17,7 +17,7 @@ namespace
 
 // Bitwise CRC-8H2F, deliberately not table driven: poly 0x2F, init 0xFF,
 // non-reflected, final xor 0xFF.
-[[nodiscard]] uint8_t reference_crc8h2f(std::string_view data)
+[[nodiscard]] uint8_t ReferenceCrc8h2f(std::string_view data)
 {
     uint8_t crc = 0xFF;
     for (const char c : data)
@@ -31,7 +31,7 @@ namespace
     return crc ^ 0xFFu;
 }
 
-[[nodiscard]] BusMessage message_from_hex(std::string_view hex)
+[[nodiscard]] BusMessage MessageFromHex(std::string_view hex)
 {
     const auto nibble = [](char c) { return static_cast<uint8_t>(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10); };
     BusMessage msg;
@@ -39,7 +39,7 @@ namespace
     {
         msg.data[i / 2] = static_cast<uint8_t>((nibble(hex[i]) << 4) | nibble(hex[i + 1]));
     }
-    set_length(msg, static_cast<int>(hex.size() / 2));
+    SetLength(msg, static_cast<int>(hex.size() / 2));
     return msg;
 }
 
@@ -50,14 +50,14 @@ namespace
 // table is wrong, this is the assertion that says so.
 TEST_CASE("spec check value")
 {
-    constexpr std::string_view input = "123456789";
+    constexpr std::string_view kInput = "123456789";
     uint8_t crc = 0xFF;
-    for (const char c : input)
+    for (const char c : kInput)
     {
-        crc = crc8h2f_byte(crc, static_cast<uint8_t>(c));
+        crc = Crc8h2fByte(crc, static_cast<uint8_t>(c));
     }
     CHECK(static_cast<uint8_t>(crc ^ 0xFFu) == 0xDF);
-    CHECK(reference_crc8h2f(input) == 0xDF);
+    CHECK(ReferenceCrc8h2f(kInput) == 0xDF);
 }
 
 // The header builds its table with consteval; recompute it bitwise here so a
@@ -73,8 +73,8 @@ TEST_CASE("table matches bitwise implementation")
                                           : static_cast<uint8_t>(expected << 1);
         }
         CAPTURE(i);
-        // crc8h2f_byte(0, i) is a plain table lookup at index i.
-        CHECK(crc8h2f_byte(0, static_cast<uint8_t>(i)) == expected);
+        // Crc8h2fByte(0, i) is a plain table lookup at index i.
+        CHECK(Crc8h2fByte(0, static_cast<uint8_t>(i)) == expected);
     }
 }
 
@@ -89,7 +89,7 @@ TEST_CASE("profile 2 crc")
         uint16_t data_id;
         uint8_t expected;
     };
-    constexpr Row rows[] = {
+    constexpr Row kRows[] = {
         {.name = "all zero, id 0", .payload_hex = "0000000000000000", .data_id = 0x0000, .expected = 0xE4},
         {.name = "all ff, id 0", .payload_hex = "FFFFFFFFFFFFFFFF", .data_id = 0x0000, .expected = 0xDD},
         {.name = "counter only", .payload_hex = "0003000000000000", .data_id = 0x0123, .expected = 0xAC},
@@ -97,10 +97,10 @@ TEST_CASE("profile 2 crc")
         {.name = "high data id", .payload_hex = "000ADEADBEEF0011", .data_id = 0xBEEF, .expected = 0x8A},
         {.name = "minimum dlc 2", .payload_hex = "0005", .data_id = 0x0042, .expected = 0x33},
     };
-    for (const auto& r : rows)
+    for (const auto& r : kRows)
     {
         CAPTURE(r.name);
-        CHECK(e2e_p2_compute_crc(message_from_hex(r.payload_hex), r.data_id) == r.expected);
+        CHECK(E2eP2ComputeCrc(MessageFromHex(r.payload_hex), r.data_id) == r.expected);
     }
 }
 
@@ -108,58 +108,58 @@ TEST_CASE("profile 2 crc")
 // of what the frame currently carries there.
 TEST_CASE("crc ignores byte zero")
 {
-    const uint8_t crc = e2e_p2_compute_crc(message_from_hex("0001020304050607"), 0x1234);
-    CHECK(e2e_p2_compute_crc(message_from_hex("FF01020304050607"), 0x1234) == crc);
-    CHECK(e2e_p2_compute_crc(message_from_hex("A501020304050607"), 0x1234) == crc);
+    const uint8_t crc = E2eP2ComputeCrc(MessageFromHex("0001020304050607"), 0x1234);
+    CHECK(E2eP2ComputeCrc(MessageFromHex("FF01020304050607"), 0x1234) == crc);
+    CHECK(E2eP2ComputeCrc(MessageFromHex("A501020304050607"), 0x1234) == crc);
 }
 
 TEST_CASE("crc depends on counter nibble")
 {
-    BusMessage msg = message_from_hex("0000000000000000");
-    const uint8_t crc0 = e2e_p2_compute_crc(msg, 0x1234);
+    BusMessage msg = MessageFromHex("0000000000000000");
+    const uint8_t crc0 = E2eP2ComputeCrc(msg, 0x1234);
     msg.data[1] = 0x01;
-    CHECK(e2e_p2_compute_crc(msg, 0x1234) != crc0);
+    CHECK(E2eP2ComputeCrc(msg, 0x1234) != crc0);
 }
 
 TEST_CASE("crc depends on data id")
 {
-    const BusMessage msg = message_from_hex("0001020304050607");
-    CHECK(e2e_p2_compute_crc(msg, 0x0000) != e2e_p2_compute_crc(msg, 0x0001));
+    const BusMessage msg = MessageFromHex("0001020304050607");
+    CHECK(E2eP2ComputeCrc(msg, 0x0000) != E2eP2ComputeCrc(msg, 0x0001));
     // Both DataID bytes must be mixed in, in the documented low-then-high order.
-    CHECK(e2e_p2_compute_crc(msg, 0x0100) != e2e_p2_compute_crc(msg, 0x0001));
+    CHECK(E2eP2ComputeCrc(msg, 0x0100) != E2eP2ComputeCrc(msg, 0x0001));
 }
 
 // The CRC runs to the frame's length, so a shorter frame must produce a different
 // value even when the underlying buffer bytes are identical.
 TEST_CASE("crc depends on length")
 {
-    BusMessage msg = message_from_hex("0001020304050607");
-    const uint8_t crc8 = e2e_p2_compute_crc(msg, 0x1234);
-    set_length(msg, 4);
-    CHECK(e2e_p2_compute_crc(msg, 0x1234) != crc8);
+    BusMessage msg = MessageFromHex("0001020304050607");
+    const uint8_t crc8 = E2eP2ComputeCrc(msg, 0x1234);
+    SetLength(msg, 4);
+    CHECK(E2eP2ComputeCrc(msg, 0x1234) != crc8);
 }
 
 TEST_CASE("crc covers full FD payload")
 {
     BusMessage msg;
-    set_length(msg, 64);
+    SetLength(msg, 64);
     for (int i = 1; i < 64; i++)
     {
         msg.data[i] = static_cast<uint8_t>((i * 7) & 0xFF);
     }
-    CHECK(e2e_p2_compute_crc(msg, 0x1337) == 0x90);
+    CHECK(E2eP2ComputeCrc(msg, 0x1337) == 0x90);
 
     // Changing the very last byte must change the CRC: proof the loop reaches it.
     msg.data[63] ^= 0xFF;
-    CHECK(e2e_p2_compute_crc(msg, 0x1337) != 0x90);
+    CHECK(E2eP2ComputeCrc(msg, 0x1337) != 0x90);
 }
 
 // A len beyond the 64-byte buffer (corrupt input, Python binding) must not read past it.
 TEST_CASE("crc stops at the buffer end")
 {
     BusMessage msg;
-    set_length(msg, 64);
-    const uint8_t crc = e2e_p2_compute_crc(msg, 0x1337);
+    SetLength(msg, 64);
+    const uint8_t crc = E2eP2ComputeCrc(msg, 0x1337);
     msg.len = 200;
-    CHECK(e2e_p2_compute_crc(msg, 0x1337) == crc);
+    CHECK(E2eP2ComputeCrc(msg, 0x1337) == crc);
 }

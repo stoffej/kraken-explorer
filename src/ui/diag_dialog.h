@@ -32,12 +32,12 @@ struct DiagDialogState
 };
 
 // "22 F1 90" / "22F190" -> bytes; nullopt on a non-hex character or an odd digit count.
-[[nodiscard]] std::optional<std::vector<uint8_t>> parse_hex_bytes(std::string_view text);
+[[nodiscard]] std::optional<std::vector<uint8_t>> ParseHexBytes(std::string_view text);
 // Upper-case pairs separated by spaces.
-[[nodiscard]] std::string format_hex_bytes(std::span<const uint8_t> data);
+[[nodiscard]] std::string FormatHexBytes(std::span<const uint8_t> data);
 
 // Fills the fields (from `existing` for Edit, defaults for Add) and requests the popup.
-void diag_dialog_open(DiagDialogState& d, const LinDiagRequest* existing);
+void DiagDialogOpen(DiagDialogState& d, const LinDiagRequest* existing);
 
 // Draws the modal while d.open. Returns true once when OK validated; `out` is then filled.
-bool draw_diag_dialog(App& app, DiagDialogState& d, LinDiagRequest& out);
+bool DrawDiagDialog(App& app, DiagDialogState& d, LinDiagRequest& out);

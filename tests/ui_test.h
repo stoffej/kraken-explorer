@@ -20,7 +20,7 @@
 // sleeps like an idle bus so the listener thread does not spin.
 inline std::atomic<int> fake_sent{0};
 
-inline const DriverOps fake_driver = {
+inline const DriverOps kFakeDriver = {
     .name = "Fake",
     .open = [](Iface&, const IfaceConfig&) { return true; },
     .close = [](Iface&) {},
@@ -34,7 +34,7 @@ inline const DriverOps fake_driver = {
 };
 
 // The same driver with the link down: open is refused, nothing is sent.
-inline const DriverOps fake_down_driver = {
+inline const DriverOps kFakeDownDriver = {
     .name = "Fake",
     .open = [](Iface&, const IfaceConfig&) { return false; },
     .close = [](Iface&) {},
@@ -63,8 +63,8 @@ struct UiTest
         // The clipboard stays inside the test: on Windows ImGui's default is the real one, shared
         // with every other test process and whatever the user copies meanwhile.
         ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
-        pio.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clipboard() = text; };
-        pio.Platform_GetClipboardTextFn = [](ImGuiContext*) { return clipboard().c_str(); };
+        pio.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { Clipboard() = text; };
+        pio.Platform_GetClipboardTextFn = [](ImGuiContext*) { return Clipboard().c_str(); };
         if (implot)
         {
             ImPlot::CreateContext();
@@ -78,7 +78,7 @@ struct UiTest
         }
         ImGui::DestroyContext();
     }
-    static std::string& clipboard()
+    static std::string& Clipboard()
     {
         static std::string text;
         return text;

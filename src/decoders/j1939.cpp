@@ -25,23 +25,23 @@
 namespace
 {
 
-// RX and TX traffic get independent session slots (see session_key() in
+// RX and TX traffic get independent session slots (see SessionKey() in
 // uds.cpp for why), and the interface/channel is folded in too, since SA/DA
 // pairs can collide across separate buses. DA is part of the key so concurrent
 // BAM and RTS sessions from the same SA stay apart.
-[[nodiscard]] uint64_t tp_session_key(const BusMessage& frame) noexcept
+[[nodiscard]] uint64_t TpSessionKey(const BusMessage& frame) noexcept
 {
     const uint8_t sa = frame.id & 0xFF;
     const uint8_t da = (frame.id >> 8) & 0xFF;
     uint32_t key32 = (static_cast<uint32_t>(sa) << 8) | da;
-    if (has_flag(frame, bus_flag::tx))
+    if (HasFlag(frame, bus_flag::kTx))
     {
         key32 |= 0x10000u;
     }
     return (static_cast<uint64_t>(frame.iface) << 32) | key32;
 }
 
-void fill_header_metadata(ProtocolMessage& out, uint32_t id)
+void FillHeaderMetadata(ProtocolMessage& out, uint32_t id)
 {
     out.metadata.clear();
     out.metadata["Priority"] = (id >> 26) & 0x7;
@@ -54,24 +54,24 @@ void fill_header_metadata(ProtocolMessage& out, uint32_t id)
 
 } // namespace
 
-DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus J1939Decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessage& out)
 {
-    if (is_error_frame(frame) || has_flag(frame, bus_flag::rtr) || !has_flag(frame, bus_flag::extended))
+    if (IsErrorFrame(frame) || HasFlag(frame, bus_flag::kRtr) || !HasFlag(frame, bus_flag::kExtended))
     {
-        return DecodeStatus::Ignored;
+        return DecodeStatus::kIgnored;
     }
 
-    const int len = std::min<int>(frame.len, bus_max_data_bytes);
+    const int len = std::min<int>(frame.len, kBusMaxDataBytes);
     const auto& b = frame.data;
     const uint32_t id = frame.id;
-    const uint32_t pgn = j1939_pgn(id);
-    const uint64_t key = tp_session_key(frame);
+    const uint32_t pgn = J1939Pgn(id);
+    const uint64_t key = TpSessionKey(frame);
 
     if (pgn == 0x00EC00) // TP.CM
     {
         if (len < 8)
         {
-            return DecodeStatus::Ignored;
+            return DecodeStatus::kIgnored;
         }
         const uint8_t control = b[0];
 
@@ -84,7 +84,7 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
             s.received_packets = 0;
             s.data.clear();
             s.frames.assign(1, frame);
-            return DecodeStatus::Consumed;
+            return DecodeStatus::kConsumed;
         }
 
         // CTS (17), End of Message Ack (19), Connection Abort (255)
@@ -92,7 +92,7 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
         {
             d.sessions.erase(key);
         }
-        return d.sessions.contains(key) ? DecodeStatus::Consumed : DecodeStatus::Ignored;
+        return d.sessions.contains(key) ? DecodeStatus::kConsumed : DecodeStatus::kIgnored;
     }
 
     if (pgn == 0x00EB00) // TP.DT
@@ -100,7 +100,7 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
         const auto it = d.sessions.find(key);
         if (it == d.sessions.end())
         {
-            return DecodeStatus::Ignored;
+            return DecodeStatus::kIgnored;
         }
         auto& s = it->second;
 
@@ -108,7 +108,7 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
         if (len < 1 || b[0] != static_cast<uint8_t>(s.received_packets + 1))
         {
             d.sessions.erase(it);
-            return DecodeStatus::Ignored;
+            return DecodeStatus::kIgnored;
         }
 
         s.received_packets++;
@@ -122,20 +122,20 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
 
         if (s.received_packets < s.expected_packets && static_cast<int>(s.data.size()) < s.expected_size)
         {
-            return DecodeStatus::Consumed;
+            return DecodeStatus::kConsumed;
         }
 
         out.ts_ns = s.frames.front().ts_ns;
         out.protocol = "J1939";
         out.id = s.pgn;
-        out.type = MessageType::Request;
-        out.name = j1939_pgn_name(s.pgn);
+        out.type = MessageType::kRequest;
+        out.name = J1939PgnName(s.pgn);
         out.description.clear();
-        fill_header_metadata(out, s.frames.front().id); // from the TP.CM header frame
+        FillHeaderMetadata(out, s.frames.front().id); // from the TP.CM header frame
         out.payload = std::move(s.data);
         out.raw_frames = std::move(s.frames);
         d.sessions.erase(it);
-        return DecodeStatus::Completed;
+        return DecodeStatus::kCompleted;
     }
 
     // Single-packet PGN
@@ -150,7 +150,7 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
     // have a chance at them instead of swallowing them as J1939.
     if (pf == 0xDA || pf == 0xDB)
     {
-        return DecodeStatus::Ignored;
+        return DecodeStatus::kIgnored;
     }
 
     out.payload.assign(b.begin(), b.begin() + len);
@@ -158,16 +158,16 @@ DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMess
     out.protocol = "J1939";
     out.ts_ns = frame.ts_ns;
     out.id = pgn;
-    out.type = MessageType::Request;
-    out.name = j1939_pgn_name(pgn);
+    out.type = MessageType::kRequest;
+    out.name = J1939PgnName(pgn);
     out.description = (pf < 240)
         ? std::format("PDU1 (Peer-to-Peer) from SA [0x{:02x}] to DA [0x{:02x}]", sa, ps)
         : std::format("PDU2 (Broadcast) from SA [0x{:02x}]", sa);
-    fill_header_metadata(out, id);
-    return DecodeStatus::Completed;
+    FillHeaderMetadata(out, id);
+    return DecodeStatus::kCompleted;
 }
 
-uint32_t j1939_pgn(uint32_t id) noexcept
+uint32_t J1939Pgn(uint32_t id) noexcept
 {
     const uint32_t pf = (id >> 16) & 0xFF;
     uint32_t pgn = (id >> 8) & 0x3FF00; // EDP, DP and PF
@@ -178,7 +178,7 @@ uint32_t j1939_pgn(uint32_t id) noexcept
     return pgn;
 }
 
-std::string j1939_pgn_name(uint32_t pgn)
+std::string J1939PgnName(uint32_t pgn)
 {
     switch (pgn)
     {

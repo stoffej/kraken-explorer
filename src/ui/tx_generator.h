@@ -27,9 +27,9 @@ class xml_node;
 // What sends a row: its interval, the Send button only, or a received frame (+ delay).
 enum class TxTrigger : uint8_t
 {
-    Cyclic,
-    Manual,
-    OnReceive,
+    kCyclic,
+    kManual,
+    kOnReceive,
 };
 
 // One row of "Active Cyclic Transmissions". msg.iface is the interface (App::ifaces index).
@@ -43,7 +43,7 @@ struct TxCyclic
     bool selected = false; // UI only
     std::chrono::steady_clock::time_point next_due{}; // default = due at once (fresh schedule)
     const CanDbMessage* db = nullptr;                 // for the bit layout and signal table
-    TxTrigger trigger = TxTrigger::Cyclic;
+    TxTrigger trigger = TxTrigger::kCyclic;
     uint32_t rx_id = 0;                // OnReceive: this id (29 bits) ...
     bool rx_extended = false;
     uint16_t rx_iface = UINT16_MAX;    // ... arriving on this interface
@@ -61,15 +61,15 @@ struct TxGenerator
     bool changed = false;       // rows edited; wakes the sender to recompute its deadline
     std::vector<TxCyclic> rows;
     std::deque<Iface>* ifaces = nullptr;
-    // OnReceive rows by tx_rx_key (main thread), rebuilt when rx_dirty is set.
+    // OnReceive rows by TxRxKey (main thread), rebuilt when rx_dirty is set.
     std::unordered_multimap<uint64_t, std::size_t> rx_index;
     bool rx_dirty = true;
 
     // UI (main thread only)
     uint16_t iface = UINT16_MAX; // interface for new rows and the DBC list
     // J1939: source address last seen on the bus per PGN, learned from RX frames in
-    // tx_generator_on_rx. New rows from a J1939 DBC take the real node's SA instead of
-    // the DBC's placeholder (tx_apply_j1939_sa).
+    // TxGeneratorOnRx. New rows from a J1939 DBC take the real node's SA instead of
+    // the DBC's placeholder (TxApplyJ1939Sa).
     std::unordered_map<uint32_t, uint8_t> j1939_sa;
     char search[64] = {};
     std::vector<const CanDbMessage*> avail_selected;
@@ -92,23 +92,23 @@ struct TxGenerator
 
 // Deadline-driven sender thread body: sends every enabled row when due, advancing from the
 // deadline (no drift) and skipping missed slots instead of bursting. Started by the UI.
-void tx_sender_loop(std::stop_token stop, TxGenerator& gen);
+void TxSenderLoop(std::stop_token stop, TxGenerator& gen);
 
 // Starts the sender thread if it is not running yet.
-void tx_generator_start(TxGenerator& gen, std::deque<Iface>& ifaces);
+void TxGeneratorStart(TxGenerator& gen, std::deque<Iface>& ifaces);
 
 // Disables every row. Call before the interfaces are closed.
-void tx_generator_stop_all(TxGenerator& gen);
+void TxGeneratorStopAll(TxGenerator& gen);
 
 // Physical value -> frame bytes: clamped to [min, max] when the DBC gives a range.
-void tx_signal_set(const CanDbSignal& sig, BusMessage& msg, double physical) noexcept;
+void TxSignalSet(const CanDbSignal& sig, BusMessage& msg, double physical) noexcept;
 
 // 29-bit CAN id whose PGN was seen on the bus: replaces its source address (low byte)
 // with the last one observed for that PGN (TxGenerator::j1939_sa). No-op otherwise.
-void tx_apply_j1939_sa(const TxGenerator& gen, BusMessage& msg) noexcept;
+void TxApplyJ1939Sa(const TxGenerator& gen, BusMessage& msg) noexcept;
 
 // Lookup key of an OnReceive trigger / received frame: interface, extended flag, id.
-[[nodiscard]] constexpr uint64_t tx_rx_key(uint16_t iface, uint32_t id, bool extended) noexcept
+[[nodiscard]] constexpr uint64_t TxRxKey(uint16_t iface, uint32_t id, bool extended) noexcept
 {
     return (static_cast<uint64_t>(iface) << 32) | (extended ? 0x80000000u : 0u) | id;
 }
@@ -117,16 +117,16 @@ void tx_apply_j1939_sa(const TxGenerator& gen, BusMessage& msg) noexcept;
 // matches (TX echoes and error frames ignored), due `delay_ms` after the frame's reception:
 // `now + delay_ms - (wall_now_ns - ts_ns)` (a timestamp older than 1 s counts as received now).
 // Wakes the sender.
-void tx_generator_on_rx(TxGenerator& gen, std::span<const BusMessage> msgs,
+void TxGeneratorOnRx(TxGenerator& gen, std::span<const BusMessage> msgs,
                         std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now(),
                         int64_t wall_now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::system_clock::now().time_since_epoch()).count());
 
 // Draws the tab's "Generator View" and "Message View" windows.
-void draw_tx_generator(App& app, const WorkspaceTab& tab, TxGenerator& gen);
+void DrawTxGenerator(App& app, const WorkspaceTab& tab, TxGenerator& gen);
 
 // Workspace persistence, same <frame> attributes as the Qt TxGeneratorWindow (plus
 // "driver", and trigger / rx_id / rx_extended / rx_interface / rx_driver / delay, which
 // older files lack and then load as Cyclic). Rows load stopped; the interface is resolved by name against ifaces.
-void tx_generator_save_xml(const TxGenerator& gen, const std::deque<Iface>& ifaces, pugi::xml_node el);
-void tx_generator_load_xml(TxGenerator& gen, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void TxGeneratorSaveXml(const TxGenerator& gen, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void TxGeneratorLoadXml(TxGenerator& gen, const std::deque<Iface>& ifaces, pugi::xml_node el);

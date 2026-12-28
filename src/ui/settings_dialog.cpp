@@ -16,37 +16,37 @@
 namespace
 {
 
-constexpr const char* popup = "Settings";
+constexpr const char* kPopup = "Settings";
 
 // Cancel, Esc and the title bar's X: drop the live theme / text size preview.
-void revert_preview(App& app, const SettingsDialogState& s)
+void RevertPreview(App& app, const SettingsDialogState& s)
 {
     app.settings.theme = s.saved_theme;
     app.settings.font_scale_pct = s.saved_font_scale_pct;
-    settings_apply_theme(app);
+    SettingsApplyTheme(app);
 }
 
 } // namespace
 
-void draw_settings_dialog(App& app, SettingsDialogState& s)
+void DrawSettingsDialog(App& app, SettingsDialogState& s)
 {
-    if (menu_take(app.menu, Command::Settings))
+    if (MenuTake(app.menu, Command::kSettings))
     {
         s = {.canblaster = app.menu.canblaster,
              .max_trace_size = static_cast<int>(std::min<uint64_t>(app.trace.max_size, 10000000)),
              .saved_theme = app.settings.theme,
              .saved_font_scale_pct = app.settings.font_scale_pct};
-        ImGui::OpenPopup(popup);
+        ImGui::OpenPopup(kPopup);
     }
     const float em = ImGui::GetFontSize();
     // BeginPopupModal also clears `open` while the popup is closed: revert only on the X itself.
-    const bool was_open = ImGui::IsPopupOpen(popup);
+    const bool was_open = ImGui::IsPopupOpen(kPopup);
     bool open = true;
-    if (!ImGui::BeginPopupModal(popup, &open, ImGuiWindowFlags_AlwaysAutoResize))
+    if (!ImGui::BeginPopupModal(kPopup, &open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         if (was_open && !open)
         {
-            revert_preview(app, s);
+            RevertPreview(app, s);
         }
         s.capture = -1; // closed mid-capture: the shortcuts must come back
         app.menu.capturing_shortcut = false;
@@ -73,7 +73,7 @@ void draw_settings_dialog(App& app, SettingsDialogState& s)
     }
     if (changed)
     {
-        settings_apply_theme(app); // live preview; Cancel reverts
+        SettingsApplyTheme(app); // live preview; Cancel reverts
     }
 
     ImGui::SeparatorText("Trace Window");
@@ -104,7 +104,7 @@ void draw_settings_dialog(App& app, SettingsDialogState& s)
     ImGui::SeparatorText("Updates");
     if (ImGui::Checkbox("Check for updates", &app.settings.update_check)) // applies at once, like the shortcuts
     {
-        updater_init(app.updater, app.settings.update_check); // keeps KRAKEN_UPDATE_CHECK=0; checks at once when on
+        UpdaterInit(app.updater, app.settings.update_check); // keeps KRAKEN_UPDATE_CHECK=0; checks at once when on
         ImGui::MarkIniSettingsDirty();
     }
     ImGui::SetItemTooltip("Asks GitHub for the latest release at start and once a day; the menu bar shows\n"
@@ -118,22 +118,22 @@ void draw_settings_dialog(App& app, SettingsDialogState& s)
     {
         ImGui::TableSetupColumn("Command", ImGuiTableColumnFlags_WidthStretch, 3.0f);
         ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthStretch, 2.0f);
-        for (int i = 0; i < static_cast<int>(Command::Count); ++i)
+        for (int i = 0; i < static_cast<int>(Command::kCount); ++i)
         {
             const auto cmd = static_cast<Command>(i);
-            if (cmd == Command::WorkspaceOpenRecent)
+            if (cmd == Command::kWorkspaceOpenRecent)
             {
                 continue;
             }
-            const std::string_view label = command_label(cmd);
+            const std::string_view label = CommandLabel(cmd);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(label.data(), label.data() + std::min(label.find("##"), label.size()));
             ImGui::TableNextColumn();
             ImGui::PushID(i);
-            const std::string name = s.capture == i ? "Press keys..." : chord_name(command_chord(app.menu, cmd));
-            vim_yank_table_row({{.label = "Command", .text = std::string(label.substr(0, std::min(label.find("##"), label.size())))},
+            const std::string name = s.capture == i ? "Press keys..." : ChordName(CommandChord(app.menu, cmd));
+            VimYankTableRow({{.label = "Command", .text = std::string(label.substr(0, std::min(label.find("##"), label.size())))},
                                 {.label = "Shortcut", .text = name}});
             if (ImGui::Button(name.c_str(), ImVec2(-FLT_MIN, 0.0f)))
             {
@@ -141,21 +141,21 @@ void draw_settings_dialog(App& app, SettingsDialogState& s)
             }
             ImGui::PopID();
         }
-        vim_yank_end_table();
+        VimYankEndTable();
     }
     ImGui::EndChild();
     if (ImGui::Button("Reset shortcuts"))
     {
-        app.menu.chords.fill(chord_default);
+        app.menu.chords.fill(kChordDefault);
         ImGui::MarkIniSettingsDirty();
     }
     app.menu.capturing_shortcut = s.capture >= 0;
     const bool capturing = app.menu.capturing_shortcut; // Esc then cancels the capture, not the dialog
     if (s.capture >= 0)
     {
-        if (const int chord = chord_capture(); chord != chord_capture_waiting)
+        if (const int chord = ChordCapture(); chord != kChordCaptureWaiting)
         {
-            if (chord != chord_capture_cancelled)
+            if (chord != kChordCaptureCancelled)
             {
                 app.menu.chords[static_cast<std::size_t>(s.capture)] = chord;
                 ImGui::MarkIniSettingsDirty();
@@ -176,7 +176,7 @@ void draw_settings_dialog(App& app, SettingsDialogState& s)
     ImGui::SameLine();
     if (ImGui::Button("Cancel", ImVec2(em * 6.0f, 0.0f)) || (!capturing && ImGui::Shortcut(ImGuiKey_Escape)))
     {
-        revert_preview(app, s);
+        RevertPreview(app, s);
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

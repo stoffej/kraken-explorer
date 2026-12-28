@@ -19,13 +19,13 @@ struct IfaceInfo;
 
 enum class SetupSel : uint8_t
 {
-    None,
-    Network,
-    Interfaces,
-    Interface,
-    Databases,
-    CanDb,
-    LinDb,
+    kNone,
+    kNetwork,
+    kInterfaces,
+    kInterface,
+    kDatabases,
+    kCanDb,
+    kLinDb,
 };
 
 // "LIN Frame Default Data" popup of the LIN page; edits SetupInterface::lin_frame_defaults.
@@ -40,7 +40,7 @@ struct SetupDialogState
 {
     bool open_request = false; // OpenPopup on the next draw
     Setup work;                // edited copy of App::setup
-    SetupSel sel = SetupSel::None;
+    SetupSel sel = SetupSel::kNone;
     int net = -1;              // selected network
     int item = -1;             // interface / database index for SetupSel::Interface, CanDb, LinDb
     int row = -1;              // selected row in the Interfaces / Databases page
@@ -55,9 +55,9 @@ struct SetupDialogState
 };
 
 // Copies App::setup into the dialog and opens it (Command::Setup).
-void setup_dialog_open(App& app, SetupDialogState& s);
+void SetupDialogOpen(App& app, SetupDialogState& s);
 // Draws the modal while open; OK writes the edited setup back to App::setup.
-void draw_setup_dialog(App& app, SetupDialogState& s);
+void DrawSetupDialog(App& app, SetupDialogState& s);
 
 // Logic behind the pages (testable without ImGui).
 // The choices the interface offers for the CAN page's combo boxes, given the current selection.
@@ -70,16 +70,16 @@ struct CanTimingLists
 };
 // Snaps bitrate / sample points / FD bitrate to entries the interface offers, as the Qt
 // combo boxes did; untouched (empty lists) when the interface lists no bitrates. Sets can_fd.
-CanTimingLists can_setup_snap(const IfaceInfo& info, SetupInterface& intf);
+CanTimingLists CanSetupSnap(const IfaceInfo& info, SetupInterface& intf);
 // Div+Seg1+Seg2 limits of the custom (FD) bitrate fields.
-[[nodiscard]] uint32_t custom_bitrate_clamp(uint32_t v) noexcept;
-[[nodiscard]] uint32_t custom_fd_bitrate_clamp(uint32_t v) noexcept;
+[[nodiscard]] uint32_t CustomBitrateClamp(uint32_t v) noexcept;
+[[nodiscard]] uint32_t CustomFdBitrateClamp(uint32_t v) noexcept;
 // LDF-derived settings: path, baud rate, timebase, jitter and protocol version.
-void lin_setup_apply_ldf(const LinDb& db, SetupInterface& intf);
+void LinSetupApplyLdf(const LinDb& db, SetupInterface& intf);
 // Writes a LIN signal's raw value into frame data (LSB first, bits past data.size() dropped).
-void lin_signal_write_raw(std::span<uint8_t> data, const LinSignal& sig, uint64_t raw) noexcept;
+void LinSignalWriteRaw(std::span<uint8_t> data, const LinSignal& sig, uint64_t raw) noexcept;
 // True when some network in `setup` already holds driver/name (Add Interfaces hides it:
 // one interface belongs to one network).
-[[nodiscard]] bool setup_interface_used(const Setup& setup, std::string_view driver, std::string_view name);
+[[nodiscard]] bool SetupInterfaceUsed(const Setup& setup, std::string_view driver, std::string_view name);
 // Frame data of `length` zero bytes with every signal's init value.
-[[nodiscard]] std::vector<uint8_t> lin_frame_init_data(const LinFrame& frame);
+[[nodiscard]] std::vector<uint8_t> LinFrameInitData(const LinFrame& frame);

@@ -24,10 +24,10 @@ namespace
 {
 
 std::vector<std::string> g_recent_dirs;
-constexpr std::size_t max_recent = 8;
+constexpr std::size_t kMaxRecent = 8;
 
 // Iterative glob with backtracking to the last '*'.
-bool glob_match(std::string_view p, std::string_view s)
+bool GlobMatch(std::string_view p, std::string_view s)
 {
     std::size_t pi = 0;
     std::size_t si = 0;
@@ -35,7 +35,7 @@ bool glob_match(std::string_view p, std::string_view s)
     std::size_t mark = 0;
     while (si < s.size())
     {
-        if (pi < p.size() && (p[pi] == '?' || ascii_lower(p[pi]) == ascii_lower(s[si])))
+        if (pi < p.size() && (p[pi] == '?' || AsciiLower(p[pi]) == AsciiLower(s[si])))
         {
             ++pi;
             ++si;
@@ -62,14 +62,14 @@ bool glob_match(std::string_view p, std::string_view s)
     return pi == p.size();
 }
 
-bool less_ci(const std::string& a, const std::string& b)
+bool LessCi(const std::string& a, const std::string& b)
 {
-    return std::ranges::lexicographical_compare(a, b, {}, ascii_lower, ascii_lower);
+    return std::ranges::lexicographical_compare(a, b, {}, AsciiLower, AsciiLower);
 }
 
-fs::path home_dir()
+fs::path HomeDir()
 {
-    if (fs::path home = platform_home_dir(); !home.empty())
+    if (fs::path home = PlatformHomeDir(); !home.empty())
     {
         return home;
     }
@@ -77,19 +77,19 @@ fs::path home_dir()
     return fs::current_path(ec);
 }
 
-bool is_dir(const fs::path& p)
+bool IsDir(const fs::path& p)
 {
     std::error_code ec;
     return fs::is_directory(p, ec);
 }
 
-const std::string& current_patterns(const FileDialog& d)
+const std::string& CurrentPatterns(const FileDialog& d)
 {
-    static const std::string all = "*";
-    return d.filters.empty() ? all : d.filters[static_cast<std::size_t>(d.filter)].patterns;
+    static const std::string kAll = "*";
+    return d.filters.empty() ? kAll : d.filters[static_cast<std::size_t>(d.filter)].patterns;
 }
 
-void navigate(FileDialog& d, const fs::path& target)
+void Navigate(FileDialog& d, const fs::path& target)
 {
     std::error_code ec;
     fs::path p = fs::absolute(target, ec).lexically_normal();
@@ -102,22 +102,22 @@ void navigate(FileDialog& d, const fs::path& target)
     d.selected.clear();
     d.confirm_path.clear();
     d.error.clear();
-    d.entries = file_dialog_list(p, d.show_hidden, d.error);
+    d.entries = FileDialogList(p, d.show_hidden, d.error);
     d.unreadable = !d.error.empty();
-    file_dialog_sort(d.entries, d.sort, d.ascending);
+    FileDialogSort(d.entries, d.sort, d.ascending);
 }
 
-void add_recent(const std::string& dir)
+void AddRecent(const std::string& dir)
 {
     std::erase(g_recent_dirs, dir);
     g_recent_dirs.insert(g_recent_dirs.begin(), dir);
-    if (g_recent_dirs.size() > max_recent)
+    if (g_recent_dirs.size() > kMaxRecent)
     {
-        g_recent_dirs.resize(max_recent);
+        g_recent_dirs.resize(kMaxRecent);
     }
 }
 
-std::string size_text(std::uintmax_t n)
+std::string SizeText(std::uintmax_t n)
 {
     if (n < 1024)
     {
@@ -133,12 +133,12 @@ std::string size_text(std::uintmax_t n)
     return std::format("{:.1f} {}", v, units[u]);
 }
 
-std::string time_text(fs::file_time_type t)
+std::string TimeText(fs::file_time_type t)
 {
     try
     {
         const auto sys = std::chrono::floor<std::chrono::minutes>(fs::file_time_type::clock::to_sys(t));
-        return std::format("{:%Y-%m-%d %H:%M}", to_local_time(sys));
+        return std::format("{:%Y-%m-%d %H:%M}", ToLocalTime(sys));
     }
     catch (const std::exception&)
     {
@@ -146,20 +146,20 @@ std::string time_text(fs::file_time_type t)
     }
 }
 
-bool visible_entry(const FileDialog& d, const FileEntry& e)
+bool VisibleEntry(const FileDialog& d, const FileEntry& e)
 {
     if (e.is_dir)
     {
         return true;
     }
-    return d.mode != FileDialogMode::SelectFolder && file_filter_match(current_patterns(d), e.name);
+    return d.mode != FileDialogMode::kSelectFolder && FileFilterMatch(CurrentPatterns(d), e.name);
 }
 
 // A pasted path as other programs hand it over: "C:\\x y" with quotes (Explorer's Copy as path),
 // a trailing newline from a terminal.
-std::string clean_path(std::string_view text)
+std::string CleanPath(std::string_view text)
 {
-    text = trim(text);
+    text = Trim(text);
     while (!text.empty() && (text.front() == '"' || text.front() == '\''))
     {
         text.remove_prefix(1);
@@ -168,47 +168,47 @@ std::string clean_path(std::string_view text)
     {
         text.remove_suffix(1);
     }
-    text = trim(text);
+    text = Trim(text);
     if (text == "~") // GTK and macOS: ~ is the home folder
     {
-        return home_dir().string();
+        return HomeDir().string();
     }
     if (text.starts_with("~/"))
     {
-        return (home_dir() / std::string(text.substr(2))).string();
+        return (HomeDir() / std::string(text.substr(2))).string();
     }
     return std::string(text);
 }
 
 // OK / Enter / double click. Returns the chosen paths, or navigates / reports an error.
-std::vector<std::string> accept(FileDialog& d)
+std::vector<std::string> Accept(FileDialog& d)
 {
     const auto full = [&](const std::string& name) { return (d.dir / name).lexically_normal(); };
-    if (d.mode == FileDialogMode::SelectFolder)
+    if (d.mode == FileDialogMode::kSelectFolder)
     {
-        const bool dir_selected = d.selected.size() == 1 && is_dir(full(d.selected.front()));
+        const bool dir_selected = d.selected.size() == 1 && IsDir(full(d.selected.front()));
         return {dir_selected ? full(d.selected.front()).string() : d.dir.string()};
     }
-    d.file_name = clean_path(d.file_name); // a full path pasted into Name, as Explorer and GTK take it
-    if (d.selected.size() == 1 && is_dir(full(d.selected.front())))
+    d.file_name = CleanPath(d.file_name); // a full path pasted into Name, as Explorer and GTK take it
+    if (d.selected.size() == 1 && IsDir(full(d.selected.front())))
     {
-        navigate(d, full(d.selected.front()));
+        Navigate(d, full(d.selected.front()));
         return {};
     }
-    if (d.mode == FileDialogMode::Save)
+    if (d.mode == FileDialogMode::kSave)
     {
         if (d.file_name.empty())
         {
             return {};
         }
-        if (const fs::path typed = full(d.file_name); is_dir(typed)) // a folder, before the type's extension is added
+        if (const fs::path typed = full(d.file_name); IsDir(typed)) // a folder, before the type's extension is added
         {
-            navigate(d, typed);
+            Navigate(d, typed);
             return {};
         }
-        const fs::path p = file_dialog_save_path(d.dir, d.file_name, current_patterns(d)).lexically_normal();
+        const fs::path p = FileDialogSavePath(d.dir, d.file_name, CurrentPatterns(d)).lexically_normal();
         std::error_code ec;
-        if (!is_dir(p.parent_path()))
+        if (!IsDir(p.parent_path()))
         {
             d.error = std::format("Folder {} does not exist", p.parent_path().string());
             return {};
@@ -224,9 +224,9 @@ std::vector<std::string> accept(FileDialog& d)
     if (d.selected.empty() && !d.file_name.empty())
     {
         const fs::path p = full(d.file_name);
-        if (is_dir(p))
+        if (IsDir(p))
         {
-            navigate(d, p);
+            Navigate(d, p);
             return {};
         }
         std::error_code ec;
@@ -239,7 +239,7 @@ std::vector<std::string> accept(FileDialog& d)
     }
     for (const auto& name : d.selected)
     {
-        if (!is_dir(full(name)))
+        if (!IsDir(full(name)))
         {
             out.push_back(full(name).string());
         }
@@ -247,14 +247,14 @@ std::vector<std::string> accept(FileDialog& d)
     return out;
 }
 
-void finish(FileDialog& d, const std::vector<std::string>& result)
+void Finish(FileDialog& d, const std::vector<std::string>& result)
 {
-    add_recent(d.mode == FileDialogMode::SelectFolder ? result.front() : d.dir.string());
+    AddRecent(d.mode == FileDialogMode::kSelectFolder ? result.front() : d.dir.string());
     d.visible = false;
     ImGui::CloseCurrentPopup();
 }
 
-void place(const char* label, const fs::path& p, FileDialog& d, std::optional<fs::path>& go)
+void Place(const char* label, const fs::path& p, FileDialog& d, std::optional<fs::path>& go)
 {
     if (ImGui::Selectable(label, d.dir == p))
     {
@@ -266,19 +266,19 @@ void place(const char* label, const fs::path& p, FileDialog& d, std::optional<fs
     }
 }
 
-void draw_places(FileDialog& d, std::optional<fs::path>& go)
+void DrawPlaces(FileDialog& d, std::optional<fs::path>& go)
 {
-    const fs::path home = home_dir();
+    const fs::path home = HomeDir();
     ImGui::SeparatorText("Places");
     ImGui::PushID("places");
-    place("Home", home, d, go);
-    if (is_dir(home / "Documents"))
+    Place("Home", home, d, go);
+    if (IsDir(home / "Documents"))
     {
-        place("Documents", home / "Documents", d, go);
+        Place("Documents", home / "Documents", d, go);
     }
-    for (const fs::path& root : platform_roots())
+    for (const fs::path& root : PlatformRoots())
     {
-        place(root == "/" ? "File System" : root.string().c_str(), root, d, go);
+        Place(root == "/" ? "File System" : root.string().c_str(), root, d, go);
     }
     ImGui::PopID();
     if (!g_recent_dirs.empty())
@@ -288,16 +288,16 @@ void draw_places(FileDialog& d, std::optional<fs::path>& go)
         {
             const fs::path p = g_recent_dirs[i];
             const std::string label = std::format("{}##recent{}", p.has_filename() ? p.filename().string() : p.string(), i);
-            place(label.c_str(), p, d, go);
+            Place(label.c_str(), p, d, go);
         }
     }
 }
 
 // Enter in the address bar: a folder is entered, a file (not when choosing a folder) is chosen
 // at once, as in Explorer and the GTK chooser.
-void go_location(FileDialog& d, std::optional<fs::path>& go, bool& accept_now)
+void GoLocation(FileDialog& d, std::optional<fs::path>& go, bool& accept_now)
 {
-    fs::path p = clean_path(d.location);
+    fs::path p = CleanPath(d.location);
     if (p.empty()) // cleared and entered: back to the shown folder
     {
         d.location = d.dir.string();
@@ -308,21 +308,21 @@ void go_location(FileDialog& d, std::optional<fs::path>& go, bool& accept_now)
     {
         p = d.dir / p; // "sub" or "../x": from the shown folder, not the process's
     }
-    if (is_dir(p))
+    if (IsDir(p))
     {
         go = p;
         return;
     }
-    if (d.mode == FileDialogMode::SelectFolder)
+    if (d.mode == FileDialogMode::kSelectFolder)
     {
         d.error = std::format("{} is not a folder", p.string());
         return;
     }
     std::error_code ec;
     const bool exists = fs::is_regular_file(p, ec);
-    if (exists || (d.mode == FileDialogMode::Save && is_dir(p.parent_path())))
+    if (exists || (d.mode == FileDialogMode::kSave && IsDir(p.parent_path())))
     {
-        navigate(d, p.parent_path()); // Save: a new file's path puts its name in the Name field
+        Navigate(d, p.parent_path()); // Save: a new file's path puts its name in the Name field
         d.file_name = p.filename().string();
         d.selected = exists ? std::vector<std::string>{d.file_name} : std::vector<std::string>{};
         accept_now = exists;
@@ -335,17 +335,17 @@ void go_location(FileDialog& d, std::optional<fs::path>& go, bool& accept_now)
 // field with the whole path selected so it can be copied, cut or replaced by a pasted one; a
 // typed '/' / '~' or Ctrl+V with nothing focused starts it with that text. Enter goes there, Esc
 // or a click elsewhere restores the breadcrumbs.
-void draw_breadcrumbs(FileDialog& d, std::optional<fs::path>& go, bool& accept_now)
+void DrawBreadcrumbs(FileDialog& d, std::optional<fs::path>& go, bool& accept_now)
 {
-    if (icon_button("##up", Icon::GoUp))
+    if (IconButton("##up", Icon::kGoUp))
     {
         go = d.dir.parent_path();
     }
     ImGui::SetItemTooltip("Up");
     ImGui::SameLine();
-    if (icon_button("##home", Icon::GoHome))
+    if (IconButton("##home", Icon::kGoHome))
     {
-        go = home_dir();
+        go = HomeDir();
     }
     ImGui::SetItemTooltip("Home");
     ImGui::SameLine();
@@ -383,7 +383,7 @@ void draw_breadcrumbs(FileDialog& d, std::optional<fs::path>& go, bool& accept_n
         if (prefill.empty() && chord(ImGuiKey_V))
         {
             const char* clip = ImGui::GetClipboardText();
-            prefill = clip != nullptr ? clean_path(clip) : "";
+            prefill = clip != nullptr ? CleanPath(clip) : "";
             if (prefill.contains('\n')) // not a path
             {
                 prefill.clear();
@@ -429,7 +429,7 @@ void draw_breadcrumbs(FileDialog& d, std::optional<fs::path>& go, bool& accept_n
         }
         if (entered)
         {
-            go_location(d, go, accept_now);
+            GoLocation(d, go, accept_now);
         }
         if (ImGui::IsItemDeactivated()) // Enter, Esc or a click elsewhere
         {
@@ -452,7 +452,7 @@ void draw_breadcrumbs(FileDialog& d, std::optional<fs::path>& go, bool& accept_n
             continue;
         }
         ImGui::PushID(i++);
-        same_line_or_wrap(button_width(label.c_str()));
+        SameLineOrWrap(ButtonWidth(label.c_str()));
         if (ImGui::Button(label.c_str()))
         {
             go = acc;
@@ -476,11 +476,11 @@ void draw_breadcrumbs(FileDialog& d, std::optional<fs::path>& go, bool& accept_n
     }
 }
 
-void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& accept_now)
+void DrawList(FileDialog& d, float height, std::optional<fs::path>& go, bool& accept_now)
 {
-    constexpr ImGuiTableFlags flags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
                                       ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable;
-    if (!ImGui::BeginTable("##files", 3, flags, ImVec2(0.0f, height)))
+    if (!ImGui::BeginTable("##files", 3, kFlags, ImVec2(0.0f, height)))
     {
         return;
     }
@@ -496,7 +496,7 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
         {
             d.sort = static_cast<FileSortColumn>(specs->Specs[0].ColumnIndex);
             d.ascending = specs->Specs[0].SortDirection != ImGuiSortDirection_Descending;
-            file_dialog_sort(d.entries, d.sort, d.ascending);
+            FileDialogSort(d.entries, d.sort, d.ascending);
         }
         specs->SpecsDirty = false;
     }
@@ -505,7 +505,7 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
     int cur = -1; // row of the single selected entry, for the vim motions
     for (int i = 0; i < static_cast<int>(d.entries.size()); ++i)
     {
-        if (visible_entry(d, d.entries[static_cast<std::size_t>(i)]))
+        if (VisibleEntry(d, d.entries[static_cast<std::size_t>(i)]))
         {
             if (d.selected.size() == 1 && d.selected.front() == d.entries[static_cast<std::size_t>(i)].name)
             {
@@ -517,7 +517,7 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
     int h = 0;
     const int page = static_cast<int>(height / ImGui::GetTextLineHeightWithSpacing());
     bool unused_search = false; // '/' is the address bar's, taken before the list sees it
-    const bool moved = vim_nav(d.vim, cur, static_cast<int>(rows.size()), page, unused_search, h);
+    const bool moved = HandleVimNav(d.vim, cur, static_cast<int>(rows.size()), page, unused_search, h);
     const FileEntry* cur_entry = cur >= 0 ? &d.entries[static_cast<std::size_t>(rows[static_cast<std::size_t>(cur)])] : nullptr;
     if (moved)
     {
@@ -551,7 +551,7 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(r);
-            icon_image(e.is_dir ? Icon::Folder : Icon::File);
+            IconImage(e.is_dir ? Icon::kFolder : Icon::kFile);
             ImGui::SameLine();
             const bool selected = std::ranges::contains(d.selected, e.name);
             if (moved && r == cur)
@@ -577,7 +577,7 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
                         accept_now = true;
                     }
                 }
-                else if (ImGui::GetIO().KeyCtrl && d.mode == FileDialogMode::OpenMultiple && !e.is_dir)
+                else if (ImGui::GetIO().KeyCtrl && d.mode == FileDialogMode::kOpenMultiple && !e.is_dir)
                 {
                     if (selected)
                     {
@@ -585,7 +585,7 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
                     }
                     else
                     {
-                        std::erase_if(d.selected, [&](const std::string& n) { return is_dir(d.dir / n); });
+                        std::erase_if(d.selected, [&](const std::string& n) { return IsDir(d.dir / n); });
                         d.selected.push_back(e.name);
                     }
                 }
@@ -598,19 +598,19 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
                     }
                 }
             }
-            vim_yank_table_row({{.label = "Name", .text = e.name},
+            VimYankTableRow({{.label = "Name", .text = e.name},
                                 {.label = "Path", .text = (d.dir / e.name).string()},
-                                {.label = "Size", .text = e.is_dir ? std::string() : size_text(e.size)},
-                                {.label = "Modified", .text = time_text(e.modified)}},
+                                {.label = "Size", .text = e.is_dir ? std::string() : SizeText(e.size)},
+                                {.label = "Modified", .text = TimeText(e.modified)}},
                                true);
             ImGui::PopID();
             ImGui::TableNextColumn();
             if (!e.is_dir)
             {
-                ImGui::TextUnformatted(size_text(e.size).c_str());
+                ImGui::TextUnformatted(SizeText(e.size).c_str());
             }
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(time_text(e.modified).c_str());
+            ImGui::TextUnformatted(TimeText(e.modified).c_str());
         }
     }
     if (rows.empty())
@@ -619,12 +619,12 @@ void draw_list(FileDialog& d, float height, std::optional<fs::path>& go, bool& a
         ImGui::TableNextColumn();
         ImGui::TextDisabled(d.unreadable ? "Cannot read folder" : "Empty folder"); // error may be a validation message
     }
-    vim_yank_end_table();
+    VimYankEndTable();
 }
 
 } // namespace
 
-bool file_filter_match(std::string_view patterns, std::string_view name)
+bool FileFilterMatch(std::string_view patterns, std::string_view name)
 {
     bool any = false;
     for (const auto part : patterns | std::views::split(' '))
@@ -635,7 +635,7 @@ bool file_filter_match(std::string_view patterns, std::string_view name)
             continue;
         }
         any = true;
-        if (glob_match(p, name))
+        if (GlobMatch(p, name))
         {
             return true;
         }
@@ -643,7 +643,7 @@ bool file_filter_match(std::string_view patterns, std::string_view name)
     return !any;
 }
 
-std::vector<FileEntry> file_dialog_list(const fs::path& dir, bool show_hidden, std::string& error)
+std::vector<FileEntry> FileDialogList(const fs::path& dir, bool show_hidden, std::string& error)
 {
     std::vector<FileEntry> out;
     std::error_code ec;
@@ -681,36 +681,36 @@ std::vector<FileEntry> file_dialog_list(const fs::path& dir, bool show_hidden, s
     return out;
 }
 
-void file_dialog_sort(std::vector<FileEntry>& entries, FileSortColumn column, bool ascending)
+void FileDialogSort(std::vector<FileEntry>& entries, FileSortColumn column, bool ascending)
 {
     std::ranges::stable_sort(entries, [&](const FileEntry& a, const FileEntry& b) {
         if (a.is_dir != b.is_dir)
         {
             return a.is_dir;
         }
-        const auto by_name = [&] { return ascending ? less_ci(a.name, b.name) : less_ci(b.name, a.name); };
+        const auto by_name = [&] { return ascending ? LessCi(a.name, b.name) : LessCi(b.name, a.name); };
         switch (column)
         {
-        case FileSortColumn::Size:
+        case FileSortColumn::kSize:
             if (a.size != b.size)
             {
                 return ascending ? a.size < b.size : a.size > b.size;
             }
             return by_name();
-        case FileSortColumn::Modified:
+        case FileSortColumn::kModified:
             if (a.modified != b.modified)
             {
                 return ascending ? a.modified < b.modified : a.modified > b.modified;
             }
             return by_name();
-        case FileSortColumn::Name:
+        case FileSortColumn::kName:
             break;
         }
         return by_name();
     });
 }
 
-fs::path file_dialog_save_path(const fs::path& dir, const std::string& name, std::string_view patterns)
+fs::path FileDialogSavePath(const fs::path& dir, const std::string& name, std::string_view patterns)
 {
     fs::path p = dir / name; // an absolute name replaces dir
     if (p.has_extension())
@@ -729,17 +729,17 @@ fs::path file_dialog_save_path(const fs::path& dir, const std::string& name, std
     return p;
 }
 
-std::string file_dialog_retype(const std::string& name, std::string_view patterns)
+std::string FileDialogRetype(const std::string& name, std::string_view patterns)
 {
     if (name.empty())
     {
         return name;
     }
-    const fs::path typed = file_dialog_save_path({}, fs::path(name).replace_extension().string(), patterns);
+    const fs::path typed = FileDialogSavePath({}, fs::path(name).replace_extension().string(), patterns);
     return typed.has_extension() ? typed.string() : name;
 }
 
-void file_dialog_open(FileDialog& d, FileDialogMode mode, std::string title, const std::string& start_path,
+void FileDialogOpen(FileDialog& d, FileDialogMode mode, std::string title, const std::string& start_path,
                       std::vector<FileFilter> filters)
 {
     const bool show_hidden = d.show_hidden; // viewer preference survives reopening
@@ -748,27 +748,27 @@ void file_dialog_open(FileDialog& d, FileDialogMode mode, std::string title, con
     d.visible = true;
     d.open_request = true;
 
-    fs::path dir = g_recent_dirs.empty() ? home_dir() : fs::path(g_recent_dirs.front());
+    fs::path dir = g_recent_dirs.empty() ? HomeDir() : fs::path(g_recent_dirs.front());
     const fs::path start(start_path);
-    if (!start_path.empty() && is_dir(start))
+    if (!start_path.empty() && IsDir(start))
     {
         dir = start;
     }
     else if (!start_path.empty())
     {
-        if (start.has_parent_path() && is_dir(start.parent_path()))
+        if (start.has_parent_path() && IsDir(start.parent_path()))
         {
             dir = start.parent_path();
         }
-        if (mode == FileDialogMode::Save)
+        if (mode == FileDialogMode::kSave)
         {
             d.file_name = start.filename().string();
         }
     }
-    navigate(d, dir);
+    Navigate(d, dir);
 }
 
-std::vector<std::string> file_dialog_draw(FileDialog& d)
+std::vector<std::string> FileDialogDraw(FileDialog& d)
 {
     std::vector<std::string> result;
     if (!d.visible)
@@ -793,26 +793,26 @@ std::vector<std::string> file_dialog_draw(FileDialog& d)
     std::optional<fs::path> go;
     bool accept_now = false;
 
-    draw_breadcrumbs(d, go, accept_now);
+    DrawBreadcrumbs(d, go, accept_now);
 
     const ImGuiStyle& style = ImGui::GetStyle();
     const float footer = ImGui::GetFrameHeightWithSpacing() * 2.0f + style.ItemSpacing.y;
     const float body = std::max(ImGui::GetContentRegionAvail().y - footer, em * 4.0f);
     ImGui::BeginChild("##places", ImVec2(em * 10.0f, body), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
-    draw_places(d, go);
+    DrawPlaces(d, go);
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginGroup();
-    draw_list(d, body, go, accept_now);
+    DrawList(d, body, go, accept_now);
     ImGui::EndGroup();
 
     // Footer row 1: name + type.
-    const bool has_filters = !d.filters.empty() && d.mode != FileDialogMode::SelectFolder;
+    const bool has_filters = !d.filters.empty() && d.mode != FileDialogMode::kSelectFolder;
     const float combo_w = has_filters ? em * 14.0f : 0.0f;
-    if (d.mode == FileDialogMode::SelectFolder)
+    if (d.mode == FileDialogMode::kSelectFolder)
     {
         const std::string target =
-            d.selected.size() == 1 && is_dir(d.dir / d.selected.front()) ? (d.dir / d.selected.front()).string() : d.dir.string();
+            d.selected.size() == 1 && IsDir(d.dir / d.selected.front()) ? (d.dir / d.selected.front()).string() : d.dir.string();
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("Folder: %s", target.c_str());
     }
@@ -845,9 +845,9 @@ std::vector<std::string> file_dialog_draw(FileDialog& d)
                 {
                     d.filter = i;
                     d.selected.clear();
-                    if (d.mode == FileDialogMode::Save) // the type picks the format: trace.asc -> trace.pcapng
+                    if (d.mode == FileDialogMode::kSave) // the type picks the format: trace.asc -> trace.pcapng
                     {
-                        d.file_name = file_dialog_retype(d.file_name, d.filters[static_cast<std::size_t>(i)].patterns);
+                        d.file_name = FileDialogRetype(d.file_name, d.filters[static_cast<std::size_t>(i)].patterns);
                         d.confirm_path.clear();
                     }
                 }
@@ -871,15 +871,15 @@ std::vector<std::string> file_dialog_draw(FileDialog& d)
     {
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
-        const ImVec4 color = d.confirm_path.empty() ? ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::error)) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        const ImVec4 color = d.confirm_path.empty() ? ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
         ImGui::PushTextWrapPos(right - buttons - style.ItemSpacing.x);
         ImGui::TextColored(color, "%s", message.c_str());
         ImGui::PopTextWrapPos();
     }
     ImGui::SameLine(right - buttons);
     const char* ok_label = !d.confirm_path.empty()                   ? "Replace"
-                           : d.mode == FileDialogMode::Save         ? "Save"
-                           : d.mode == FileDialogMode::SelectFolder ? "Select"
+                           : d.mode == FileDialogMode::kSave         ? "Save"
+                           : d.mode == FileDialogMode::kSelectFolder ? "Select"
                                                                     : "Open";
     if (ImGui::Button(ok_label, ImVec2(bw, 0.0f)))
     {
@@ -910,15 +910,15 @@ std::vector<std::string> file_dialog_draw(FileDialog& d)
     }
     if (go)
     {
-        navigate(d, *go);
+        Navigate(d, *go);
     }
     else if (accept_now)
     {
         d.error.clear();
-        result = accept(d);
+        result = Accept(d);
         if (!result.empty())
         {
-            finish(d, result);
+            Finish(d, result);
         }
     }
     if (cancel && d.visible)

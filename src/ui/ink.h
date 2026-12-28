@@ -55,10 +55,10 @@ struct InkState
     int typed = 0;         // letters of "ink" matched so far
 };
 
-inline constexpr float ink_life = 4.5f; // s from the trigger to the last trace
+inline constexpr float kInkLife = 4.5f; // s from the trigger to the last trace
 
-[[nodiscard]] bool ink_active(const InkState& s) noexcept;
+[[nodiscard]] bool InkActive(const InkState& s) noexcept;
 // Splats now: fresh random blobs and tentacles over the main viewport.
-void ink_trigger(InkState& s);
+void InkTrigger(InkState& s);
 // Watches the typed letters and draws the ink on the foreground; once per frame after the windows.
-void ink_frame(InkState& s);
+void InkFrame(InkState& s);

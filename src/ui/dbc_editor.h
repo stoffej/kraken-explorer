@@ -56,38 +56,38 @@ struct DbcEditorState
 
 // Replaces the editor's database with a copy of `db` (path = `path`), clears the selection and
 // the parse errors, runs dbc_check.
-void dbc_editor_load(DbcEditorState& s, const CanDb& db, std::string path);
+void DbcEditorLoad(DbcEditorState& s, const CanDb& db, std::string path);
 // Parses the file into the editor (whatever parsed is kept on a syntax error, so the window stays
 // usable) and stores the parse errors. False when the parser reported errors.
-bool dbc_editor_open_file(DbcEditorState& s, const std::filesystem::path& path);
+bool DbcEditorOpenFile(DbcEditorState& s, const std::filesystem::path& path);
 // Re-parses s.path from disk for syntax errors and runs dbc_check on the editor's copy.
-void dbc_editor_check(DbcEditorState& s);
+void DbcEditorCheck(DbcEditorState& s);
 // After any edit of s.db: dirty, dbc_check re-run, rows rebuilt (labels may have changed).
-void dbc_editor_mark(DbcEditorState& s);
+void DbcEditorMark(DbcEditorState& s);
 
 // Rows for s.query. Empty query: every message by id with all its signals. Otherwise a message is
 // listed when its name / id ("0x123", "123", "291") or one of its "Message.Signal" labels matches,
 // groups sorted by their best score, only the matching signals under each. Restores `selected`
 // from sel_id / sel_signal.
-void dbc_editor_rebuild_rows(DbcEditorState& s);
+void DbcEditorRebuildRows(DbcEditorState& s);
 // Selects row `row` (-1 clears); keeps sel_id / sel_signal in step.
-void dbc_editor_select(DbcEditorState& s, int row);
-[[nodiscard]] CanDbMessage* dbc_editor_selected_message(DbcEditorState& s);
-[[nodiscard]] CanDbSignal* dbc_editor_selected_signal(DbcEditorState& s);
+void DbcEditorSelect(DbcEditorState& s, int row);
+[[nodiscard]] CanDbMessage* DbcEditorSelectedMessage(DbcEditorState& s);
+[[nodiscard]] CanDbSignal* DbcEditorSelectedSignal(DbcEditorState& s);
 
 // Moves the message keyed old_raw to new_raw (raw_id included). False (nothing changed) when
 // new_raw is taken or old_raw does not exist.
-bool dbc_editor_set_message_id(DbcEditorState& s, uint32_t old_raw, uint32_t new_raw);
+bool DbcEditorSetMessageId(DbcEditorState& s, uint32_t old_raw, uint32_t new_raw);
 // New message at the lowest free standard id, selected. Returns its raw id.
-uint32_t dbc_editor_add_message(DbcEditorState& s);
+uint32_t DbcEditorAddMessage(DbcEditorState& s);
 // Appends "NewSignal" to the selected message and selects it. False without a selection.
-bool dbc_editor_add_signal(DbcEditorState& s);
+bool DbcEditorAddSignal(DbcEditorState& s);
 // Removes the selected signal, or the selected message with its signals. False without a selection.
-bool dbc_editor_delete_selected(DbcEditorState& s);
+bool DbcEditorDeleteSelected(DbcEditorState& s);
 
 // Writes with dbc_write_file; on success clears dirty, remembers the path and reloads the setup's
 // databases when one of them is that file. Errors go to the log.
-bool dbc_editor_save(App& app, DbcEditorState& s, const std::filesystem::path& path);
+bool DbcEditorSave(App& app, DbcEditorState& s, const std::filesystem::path& path);
 
 // The "DBC Editor" window of `tab` while s.open.
-void draw_dbc_editor(App& app, DbcEditorState& s, const WorkspaceTab& tab);
+void DrawDbcEditor(App& app, DbcEditorState& s, const WorkspaceTab& tab);

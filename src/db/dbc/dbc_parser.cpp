@@ -37,22 +37,22 @@ namespace
 // Bit mask so readers can ask for several token types at once.
 namespace tok
 {
-constexpr uint32_t whitespace = 1u << 0;
-constexpr uint32_t identifier = 1u << 1;
-constexpr uint32_t string = 1u << 2;
-constexpr uint32_t number = 1u << 3;
-constexpr uint32_t colon = 1u << 4;
-constexpr uint32_t pipe = 1u << 5;
-constexpr uint32_t at = 1u << 6;
-constexpr uint32_t plus = 1u << 7;
-constexpr uint32_t parenth_open = 1u << 8;
-constexpr uint32_t parenth_close = 1u << 9;
-constexpr uint32_t bracket_open = 1u << 10;
-constexpr uint32_t bracket_close = 1u << 11;
-constexpr uint32_t comma = 1u << 12;
-constexpr uint32_t semicolon = 1u << 13;
-constexpr uint32_t minus = 1u << 14;
-constexpr uint32_t all = 0xFFFFFFFFu;
+constexpr uint32_t kWhitespace = 1u << 0;
+constexpr uint32_t kIdentifier = 1u << 1;
+constexpr uint32_t kString = 1u << 2;
+constexpr uint32_t kNumber = 1u << 3;
+constexpr uint32_t kColon = 1u << 4;
+constexpr uint32_t kPipe = 1u << 5;
+constexpr uint32_t kAt = 1u << 6;
+constexpr uint32_t kPlus = 1u << 7;
+constexpr uint32_t kParenthOpen = 1u << 8;
+constexpr uint32_t kParenthClose = 1u << 9;
+constexpr uint32_t kBracketOpen = 1u << 10;
+constexpr uint32_t kBracketClose = 1u << 11;
+constexpr uint32_t kComma = 1u << 12;
+constexpr uint32_t kSemicolon = 1u << 13;
+constexpr uint32_t kMinus = 1u << 14;
+constexpr uint32_t kAll = 0xFFFFFFFFu;
 }
 
 struct DbcToken
@@ -80,84 +80,84 @@ struct DbcCursor
 };
 
 // QChar::isSpace() over Latin-1.
-[[nodiscard]] bool is_space(unsigned char c) noexcept
+[[nodiscard]] bool IsSpace(unsigned char c) noexcept
 {
     return c == ' ' || (c >= '\t' && c <= '\r') || c == 0x85 || c == 0xA0;
 }
 
-[[nodiscard]] bool is_digit(unsigned char c) noexcept { return c >= '0' && c <= '9'; }
+[[nodiscard]] bool IsDigit(unsigned char c) noexcept { return c >= '0' && c <= '9'; }
 
-[[nodiscard]] bool is_id_start(unsigned char c) noexcept
+[[nodiscard]] bool IsIdStart(unsigned char c) noexcept
 {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
 }
 
 // Full match of ^\d+(\.\d*)?([eE][-+]?\d*)?$ - the number token grows while this holds.
-[[nodiscard]] bool is_number_text(std::string_view s) noexcept
+[[nodiscard]] bool IsNumberText(std::string_view s) noexcept
 {
     size_t i = 0;
-    while (i < s.size() && is_digit(s[i])) { ++i; }
+    while (i < s.size() && IsDigit(s[i])) { ++i; }
     if (i == 0) { return false; }
     if (i < s.size() && s[i] == '.')
     {
         ++i;
-        while (i < s.size() && is_digit(s[i])) { ++i; }
+        while (i < s.size() && IsDigit(s[i])) { ++i; }
     }
     if (i < s.size() && (s[i] == 'E' || s[i] == 'e'))
     {
         ++i;
         if (i < s.size() && (s[i] == '-' || s[i] == '+')) { ++i; }
-        while (i < s.size() && is_digit(s[i])) { ++i; }
+        while (i < s.size() && IsDigit(s[i])) { ++i; }
     }
     return i == s.size();
 }
 
-[[nodiscard]] uint32_t single_char_type(unsigned char c) noexcept
+[[nodiscard]] uint32_t SingleCharType(unsigned char c) noexcept
 {
     switch (c)
     {
-        case ':': return tok::colon;
-        case '|': return tok::pipe;
-        case '@': return tok::at;
-        case '+': return tok::plus;
-        case '-': return tok::minus;
-        case '(': return tok::parenth_open;
-        case ')': return tok::parenth_close;
-        case '[': return tok::bracket_open;
-        case ']': return tok::bracket_close;
-        case ',': return tok::comma;
-        case ';': return tok::semicolon;
+        case ':': return tok::kColon;
+        case '|': return tok::kPipe;
+        case '@': return tok::kAt;
+        case '+': return tok::kPlus;
+        case '-': return tok::kMinus;
+        case '(': return tok::kParenthOpen;
+        case ')': return tok::kParenthClose;
+        case '[': return tok::kBracketOpen;
+        case ']': return tok::kBracketClose;
+        case ',': return tok::kComma;
+        case ';': return tok::kSemicolon;
         default: return 0;
     }
 }
 
 // Type of a token starting with c, 0 if no token may start with it.
-[[nodiscard]] uint32_t token_type_for(unsigned char c) noexcept
+[[nodiscard]] uint32_t TokenTypeFor(unsigned char c) noexcept
 {
-    if (is_space(c)) { return tok::whitespace; }
-    if (is_digit(c)) { return tok::number; }
-    if (c == '"') { return tok::string; }
-    if (const uint32_t t = single_char_type(c)) { return t; }
-    if (is_id_start(c)) { return tok::identifier; }
+    if (IsSpace(c)) { return tok::kWhitespace; }
+    if (IsDigit(c)) { return tok::kNumber; }
+    if (c == '"') { return tok::kString; }
+    if (const uint32_t t = SingleCharType(c)) { return t; }
+    if (IsIdStart(c)) { return tok::kIdentifier; }
     return 0;
 }
 
 // Updates string-token state as a side effect, like DbcStringToken::acceptsChar.
-[[nodiscard]] bool token_accepts(DbcToken& t, unsigned char c)
+[[nodiscard]] bool TokenAccepts(DbcToken& t, unsigned char c)
 {
     switch (t.type)
     {
-        case tok::whitespace:
-            return is_space(c);
-        case tok::identifier:
-            return t.data.empty() ? is_id_start(c) : (is_id_start(c) || is_digit(c));
-        case tok::number:
+        case tok::kWhitespace:
+            return IsSpace(c);
+        case tok::kIdentifier:
+            return t.data.empty() ? IsIdStart(c) : (IsIdStart(c) || IsDigit(c));
+        case tok::kNumber:
         {
             std::string s = t.data;
             s.push_back(static_cast<char>(c));
-            return is_number_text(s);
+            return IsNumberText(s);
         }
-        case tok::string:
+        case tok::kString:
             if (t.string_done) { return false; }
             if (t.data.empty()) { return c == '"'; }
             if (t.string_escape)
@@ -171,11 +171,11 @@ struct DbcCursor
             }
             return true;
         default:
-            return t.data.empty() && single_char_type(c) == t.type;
+            return t.data.empty() && SingleCharType(c) == t.type;
     }
 }
 
-void token_append(DbcToken& t, unsigned char c)
+void TokenAppend(DbcToken& t, unsigned char c)
 {
     if (c == '\n') { t.line_breaks++; }
     if (c < 0x80)
@@ -190,7 +190,7 @@ void token_append(DbcToken& t, unsigned char c)
     }
 }
 
-void report(DbcCursor& cur, int line, std::string message)
+void Report(DbcCursor& cur, int line, std::string message)
 {
     cur.failed = true;
     if (cur.errors)
@@ -202,7 +202,7 @@ void report(DbcCursor& cur, int line, std::string message)
 // false when a character no token can start with was seen; such characters are
 // reported (line and column) and skipped, the rest of the text is still tokenized.
 // The pre-port tokenizer stopped at the first one.
-[[nodiscard]] bool tokenize(std::string_view text, DbcCursor& cur)
+[[nodiscard]] bool Tokenize(std::string_view text, DbcCursor& cur)
 {
     DbcToken current;
     bool have_current = false;
@@ -226,52 +226,52 @@ void report(DbcCursor& cur, int line, std::string message)
 
         if (have_current)
         {
-            if (token_accepts(current, c))
+            if (TokenAccepts(current, c))
             {
-                token_append(current, c);
+                TokenAppend(current, c);
                 continue;
             }
             cur.tokens.push_back(std::move(current));
             have_current = false;
         }
 
-        const uint32_t type = token_type_for(c);
+        const uint32_t type = TokenTypeFor(c);
         if (type == 0)
         {
             ok = false;
-            report(cur, at_line, std::format("column {}: unexpected character 0x{:02X}", column, c));
+            Report(cur, at_line, std::format("column {}: unexpected character 0x{:02X}", column, c));
             continue;
         }
         current = DbcToken{.type = type, .line = at_line};
-        (void)token_accepts(current, c);   // arms the string-token state
-        token_append(current, c);
+        (void)TokenAccepts(current, c);   // arms the string-token state
+        TokenAppend(current, c);
         have_current = true;
     }
 
     // The pre-port tokenizer dropped the last token. A trailing whitespace token is
     // still dropped: sections rely on "no more tokens" as their ending, and a lone
     // line break at EOF would otherwise fail them. Any other final token is kept.
-    if (have_current && current.type != tok::whitespace)
+    if (have_current && current.type != tok::kWhitespace)
     {
         cur.tokens.push_back(std::move(current));
     }
     return ok;
 }
 
-[[nodiscard]] bool at_end(const DbcCursor& cur) noexcept { return cur.pos >= cur.tokens.size(); }
+[[nodiscard]] bool AtEnd(const DbcCursor& cur) noexcept { return cur.pos >= cur.tokens.size(); }
 
-[[nodiscard]] bool is_section_ending(const DbcToken* t, bool newline_is_ending = false) noexcept
+[[nodiscard]] bool IsSectionEnding(const DbcToken* t, bool newline_is_ending = false) noexcept
 {
     if (!t) { return true; }
     const int needed = newline_is_ending ? 1 : 2;
-    return t->type == tok::semicolon || (t->type == tok::whitespace && t->line_breaks >= needed);
+    return t->type == tok::kSemicolon || (t->type == tok::kWhitespace && t->line_breaks >= needed);
 }
 
 // Skipped whitespace stays consumed even when no token matched (as before the port).
-[[nodiscard]] const DbcToken* read_token(DbcCursor& cur, uint32_t mask, bool skip_whitespace = true,
+[[nodiscard]] const DbcToken* ReadToken(DbcCursor& cur, uint32_t mask, bool skip_whitespace = true,
                                          bool skip_section_ending = false, bool newline_is_ending = false)
 {
-    while (!at_end(cur))
+    while (!AtEnd(cur))
     {
         const DbcToken& t = cur.tokens[cur.pos];
         if (t.type & mask)
@@ -279,12 +279,12 @@ void report(DbcCursor& cur, int line, std::string message)
             cur.pos++;
             return &t;
         }
-        if (is_section_ending(&t, newline_is_ending))
+        if (IsSectionEnding(&t, newline_is_ending))
         {
             if (!skip_section_ending) { return nullptr; }
             cur.pos++;
         }
-        else if (skip_whitespace && t.type == tok::whitespace)
+        else if (skip_whitespace && t.type == tok::kWhitespace)
         {
             cur.pos++;
         }
@@ -296,39 +296,39 @@ void report(DbcCursor& cur, int line, std::string message)
     return nullptr;
 }
 
-[[nodiscard]] bool expect_section_ending(DbcCursor& cur, bool newline_is_ending = false)
+[[nodiscard]] bool ExpectSectionEnding(DbcCursor& cur, bool newline_is_ending = false)
 {
-    if (at_end(cur)) { return true; }
-    const DbcToken* t = read_token(cur, tok::whitespace | tok::semicolon);
-    return t && is_section_ending(t, newline_is_ending);
+    if (AtEnd(cur)) { return true; }
+    const DbcToken* t = ReadToken(cur, tok::kWhitespace | tok::kSemicolon);
+    return t && IsSectionEnding(t, newline_is_ending);
 }
 
 // --- silent readers: optional parts, nothing is reported ------------------------------
 
-[[nodiscard]] bool skip(DbcCursor& cur, uint32_t type, bool skip_whitespace = true)
+[[nodiscard]] bool Skip(DbcCursor& cur, uint32_t type, bool skip_whitespace = true)
 {
-    return read_token(cur, type, skip_whitespace) != nullptr;
+    return ReadToken(cur, type, skip_whitespace) != nullptr;
 }
 
-[[nodiscard]] bool read_data(DbcCursor& cur, uint32_t type, std::string& out, bool skip_whitespace = true,
+[[nodiscard]] bool ReadData(DbcCursor& cur, uint32_t type, std::string& out, bool skip_whitespace = true,
                              bool skip_section_ending = false, bool newline_is_ending = false)
 {
-    const DbcToken* t = read_token(cur, type, skip_whitespace, skip_section_ending, newline_is_ending);
+    const DbcToken* t = ReadToken(cur, type, skip_whitespace, skip_section_ending, newline_is_ending);
     if (!t) { return false; }
     out = t->data;
     return true;
 }
 
-[[nodiscard]] bool read_identifier(DbcCursor& cur, std::string& out, bool newline_is_ending = false)
+[[nodiscard]] bool ReadIdentifier(DbcCursor& cur, std::string& out, bool newline_is_ending = false)
 {
-    return read_data(cur, tok::identifier, out, true, false, newline_is_ending);
+    return ReadData(cur, tok::kIdentifier, out, true, false, newline_is_ending);
 }
 
 // Removes '\' escapes, then the surrounding quotes.
-[[nodiscard]] bool read_string(DbcCursor& cur, std::string& out)
+[[nodiscard]] bool ReadString(DbcCursor& cur, std::string& out)
 {
     std::string quoted;
-    if (!read_data(cur, tok::string, quoted)) { return false; }
+    if (!ReadData(cur, tok::kString, quoted)) { return false; }
 
     std::string unescaped;
     for (size_t i = 0; i < quoted.size(); ++i)
@@ -345,19 +345,19 @@ void report(DbcCursor& cur, int line, std::string message)
 }
 
 // Optional sign token followed by a number token.
-[[nodiscard]] bool read_number(DbcCursor& cur, std::string& out)
+[[nodiscard]] bool ReadNumber(DbcCursor& cur, std::string& out)
 {
     out.clear();
-    if (skip(cur, tok::minus))
+    if (Skip(cur, tok::kMinus))
     {
         out = "-";
     }
     else
     {
-        (void)skip(cur, tok::plus);
+        (void)Skip(cur, tok::kPlus);
     }
     std::string digits;
-    if (!read_data(cur, tok::number, digits)) { return false; }
+    if (!ReadData(cur, tok::kNumber, digits)) { return false; }
     out += digits;
     return true;
 }
@@ -365,43 +365,43 @@ void report(DbcCursor& cur, int line, std::string message)
 // --- reporting readers: required parts, a miss is an error of the current statement ---
 
 // Records "<statement>: <what>" at the statement's line; always false, for `return fail(...)`.
-[[nodiscard]] bool fail(DbcCursor& cur, std::string_view what)
+[[nodiscard]] bool Fail(DbcCursor& cur, std::string_view what)
 {
-    report(cur, cur.stmt_line, std::format("{}: {}", cur.stmt, what));
+    Report(cur, cur.stmt_line, std::format("{}: {}", cur.stmt, what));
     return false;
 }
 
-[[nodiscard]] bool need(DbcCursor& cur, uint32_t type, std::string_view what)
+[[nodiscard]] bool Need(DbcCursor& cur, uint32_t type, std::string_view what)
 {
-    return skip(cur, type) || fail(cur, std::format("expected {}", what));
+    return Skip(cur, type) || Fail(cur, std::format("expected {}", what));
 }
 
-[[nodiscard]] bool need_identifier(DbcCursor& cur, std::string& out, std::string_view what)
+[[nodiscard]] bool NeedIdentifier(DbcCursor& cur, std::string& out, std::string_view what)
 {
-    return read_identifier(cur, out) || fail(cur, std::format("expected {}", what));
+    return ReadIdentifier(cur, out) || Fail(cur, std::format("expected {}", what));
 }
 
-[[nodiscard]] bool need_string(DbcCursor& cur, std::string& out, std::string_view what)
+[[nodiscard]] bool NeedString(DbcCursor& cur, std::string& out, std::string_view what)
 {
-    return read_string(cur, out) || fail(cur, std::format("expected {} (quoted string)", what));
+    return ReadString(cur, out) || Fail(cur, std::format("expected {} (quoted string)", what));
 }
 
 template <typename T>
-[[nodiscard]] bool need_value(DbcCursor& cur, T& out, std::string_view what)
+[[nodiscard]] bool NeedValue(DbcCursor& cur, T& out, std::string_view what)
 {
     std::string s;
-    if (!read_number(cur, s)) { return fail(cur, std::format("expected {}", what)); }
-    if (!parse_number(s, out)) { return fail(cur, std::format("invalid {} '{}'", what, s)); }
+    if (!ReadNumber(cur, s)) { return Fail(cur, std::format("expected {}", what)); }
+    if (!ParseNumber(s, out)) { return Fail(cur, std::format("invalid {} '{}'", what, s)); }
     return true;
 }
 
-[[nodiscard]] bool need_section_ending(DbcCursor& cur, bool newline_is_ending = false)
+[[nodiscard]] bool NeedSectionEnding(DbcCursor& cur, bool newline_is_ending = false)
 {
-    return expect_section_ending(cur, newline_is_ending) || fail(cur, "expected end of statement");
+    return ExpectSectionEnding(cur, newline_is_ending) || Fail(cur, "expected end of statement");
 }
 
 // Starts a statement at the keyword token just read (cur.pos - 1).
-void stmt_begin(DbcCursor& cur, const DbcToken& keyword)
+void StmtBegin(DbcCursor& cur, const DbcToken& keyword)
 {
     cur.stmt = keyword.data;
     cur.stmt_line = keyword.line;
@@ -410,101 +410,101 @@ void stmt_begin(DbcCursor& cur, const DbcToken& keyword)
 
 // --- recovery --------------------------------------------------------------------------
 
-void skip_until_section_ending(DbcCursor& cur)
+void SkipUntilSectionEnding(DbcCursor& cur)
 {
-    while (!at_end(cur))
+    while (!AtEnd(cur))
     {
-        const DbcToken* t = read_token(cur, tok::all, false, false);
-        if (!t || is_section_ending(t)) { return; }
+        const DbcToken* t = ReadToken(cur, tok::kAll, false, false);
+        if (!t || IsSectionEnding(t)) { return; }
     }
 }
 
 // After a failed section: forget what it consumed and skip from behind its keyword to
 // the section ending, so the next section starts clean.
-void recover_section(DbcCursor& cur)
+void RecoverSection(DbcCursor& cur)
 {
     cur.pos = cur.stmt_pos + 1;
-    skip_until_section_ending(cur);
+    SkipUntilSectionEnding(cur);
 }
 
 // After a failed SG_ line: back to the end of that line (the first line break or ';'
 // behind the keyword), left unconsumed so the BO_ loop sees a possible section ending.
-void recover_line(DbcCursor& cur)
+void RecoverLine(DbcCursor& cur)
 {
     cur.pos = cur.stmt_pos + 1;
-    while (!at_end(cur))
+    while (!AtEnd(cur))
     {
         const DbcToken& t = cur.tokens[cur.pos];
-        if (t.type == tok::semicolon || (t.type == tok::whitespace && t.line_breaks > 0)) { return; }
+        if (t.type == tok::kSemicolon || (t.type == tok::kWhitespace && t.line_breaks > 0)) { return; }
         cur.pos++;
     }
 }
 
 // --- sections --------------------------------------------------------------------------
 
-[[nodiscard]] bool parse_identifier_list(DbcCursor& cur, std::vector<std::string>& list, bool newline_is_ending = false)
+[[nodiscard]] bool ParseIdentifierList(DbcCursor& cur, std::vector<std::string>& list, bool newline_is_ending = false)
 {
-    if (!need(cur, tok::colon, "':'")) { return false; }
+    if (!Need(cur, tok::kColon, "':'")) { return false; }
     std::string id;
-    while (read_identifier(cur, id, newline_is_ending))
+    while (ReadIdentifier(cur, id, newline_is_ending))
     {
         list.push_back(id);
     }
-    return need_section_ending(cur, newline_is_ending);
+    return NeedSectionEnding(cur, newline_is_ending);
 }
 
-[[nodiscard]] bool parse_version(DbcCursor& cur)
+[[nodiscard]] bool ParseVersion(DbcCursor& cur)
 {
     std::string ignored;   // nothing reads the version
-    return need_string(cur, ignored, "version") && need_section_ending(cur);
+    return NeedString(cur, ignored, "version") && NeedSectionEnding(cur);
 }
 
-[[nodiscard]] bool parse_bs(DbcCursor& cur)
+[[nodiscard]] bool ParseBs(DbcCursor& cur)
 {
-    return need(cur, tok::colon, "':'") && need_section_ending(cur);
+    return Need(cur, tok::kColon, "':'") && NeedSectionEnding(cur);
 }
 
-[[nodiscard]] bool parse_bu(DbcCursor& cur)
+[[nodiscard]] bool ParseBu(DbcCursor& cur)
 {
     std::vector<std::string> ignored;   // node names: nothing reads them
-    return parse_identifier_list(cur, ignored, true);
+    return ParseIdentifierList(cur, ignored, true);
 }
 
 // The SG_ keyword has been read; `sig` is appended to `msg` only when the line is complete.
-[[nodiscard]] bool parse_bo_sg(DbcCursor& cur, CanDbMessage& msg)
+[[nodiscard]] bool ParseBoSg(DbcCursor& cur, CanDbMessage& msg)
 {
     CanDbSignal sig;
-    if (!need_identifier(cur, sig.name, "signal name")) { return false; }
+    if (!NeedIdentifier(cur, sig.name, "signal name")) { return false; }
     cur.stmt += " " + sig.name;
 
     std::string mux;
-    if (read_identifier(cur, mux))
+    if (ReadIdentifier(cur, mux))
     {
         if (mux == "M")
         {
             sig.is_muxer = true;
         }
-        else if (mux.starts_with('m') && parse_number(std::string_view(mux).substr(1), sig.mux_value))
+        else if (mux.starts_with('m') && ParseNumber(std::string_view(mux).substr(1), sig.mux_value))
         {
             sig.is_muxed = true;
         }
         else
         {
-            return fail(cur, std::format("invalid multiplexer indicator '{}' (M or m<value>)", mux));
+            return Fail(cur, std::format("invalid multiplexer indicator '{}' (M or m<value>)", mux));
         }
     }
 
     int start_bit = 0;
     int length = 0;
     int byte_order = 0;
-    if (!need(cur, tok::colon, "':'")) { return false; }
-    if (!need_value(cur, start_bit, "start bit")) { return false; }
+    if (!Need(cur, tok::kColon, "':'")) { return false; }
+    if (!NeedValue(cur, start_bit, "start bit")) { return false; }
     sig.start_bit = static_cast<uint16_t>(start_bit);
-    if (!need(cur, tok::pipe, "'|' and length")) { return false; }
-    if (!need_value(cur, length, "length")) { return false; }
+    if (!Need(cur, tok::kPipe, "'|' and length")) { return false; }
+    if (!NeedValue(cur, length, "length")) { return false; }
     sig.length = static_cast<uint16_t>(length);
-    if (!need(cur, tok::at, "'@' and byte order")) { return false; }
-    if (!need_value(cur, byte_order, "byte order")) { return false; }
+    if (!Need(cur, tok::kAt, "'@' and byte order")) { return false; }
+    if (!NeedValue(cur, byte_order, "byte order")) { return false; }
     sig.big_endian = (byte_order == 0);
 
     // Motorola start bit (MSB in DBC sawtooth numbering) -> sequential MSB-first index.
@@ -515,39 +515,39 @@ void recover_line(DbcCursor& cur)
         sig.start_bit = static_cast<uint16_t>((row * 8) + (7 - column));
     }
 
-    if (skip(cur, tok::plus))
+    if (Skip(cur, tok::kPlus))
     {
         sig.is_unsigned = true;
     }
-    else if (skip(cur, tok::minus))
+    else if (Skip(cur, tok::kMinus))
     {
         sig.is_unsigned = false;
     }
     else
     {
-        return fail(cur, "expected sign '+' or '-'");
+        return Fail(cur, "expected sign '+' or '-'");
     }
 
-    if (!need(cur, tok::parenth_open, "'(' factor,offset ')'")) { return false; }
-    if (!need_value(cur, sig.factor, "factor")) { return false; }
-    if (!need(cur, tok::comma, "',' and offset")) { return false; }
-    if (!need_value(cur, sig.offset, "offset")) { return false; }
-    if (!need(cur, tok::parenth_close, "')'")) { return false; }
+    if (!Need(cur, tok::kParenthOpen, "'(' factor,offset ')'")) { return false; }
+    if (!NeedValue(cur, sig.factor, "factor")) { return false; }
+    if (!Need(cur, tok::kComma, "',' and offset")) { return false; }
+    if (!NeedValue(cur, sig.offset, "offset")) { return false; }
+    if (!Need(cur, tok::kParenthClose, "')'")) { return false; }
 
-    if (!need(cur, tok::bracket_open, "'[' min|max ']'")) { return false; }
-    if (!need_value(cur, sig.min, "minimum")) { return false; }
-    if (!need(cur, tok::pipe, "'|' and maximum")) { return false; }
-    if (!need_value(cur, sig.max, "maximum")) { return false; }
-    if (!need(cur, tok::bracket_close, "']'")) { return false; }
+    if (!Need(cur, tok::kBracketOpen, "'[' min|max ']'")) { return false; }
+    if (!NeedValue(cur, sig.min, "minimum")) { return false; }
+    if (!Need(cur, tok::kPipe, "'|' and maximum")) { return false; }
+    if (!NeedValue(cur, sig.max, "maximum")) { return false; }
+    if (!Need(cur, tok::kBracketClose, "']'")) { return false; }
 
-    if (!need_string(cur, sig.unit, "unit")) { return false; }
+    if (!NeedString(cur, sig.unit, "unit")) { return false; }
 
     // Receivers are validated but not stored.
     std::string receiver;
-    if (!need_identifier(cur, receiver, "receiver")) { return false; }
-    while (skip(cur, tok::comma, false))
+    if (!NeedIdentifier(cur, receiver, "receiver")) { return false; }
+    while (Skip(cur, tok::kComma, false))
     {
-        if (!need_identifier(cur, receiver, "receiver after ','")) { return false; }
+        if (!NeedIdentifier(cur, receiver, "receiver after ','")) { return false; }
     }
 
     msg.signals.push_back(std::move(sig));
@@ -558,19 +558,19 @@ void recover_line(DbcCursor& cur)
     return true;
 }
 
-[[nodiscard]] bool parse_bo(DbcCursor& cur, CanDb& db)
+[[nodiscard]] bool ParseBo(DbcCursor& cur, CanDb& db)
 {
     long long can_id = 0;
     int dlc = 0;
     std::string name;
     std::string sender;
 
-    if (!need_value(cur, can_id, "message id")) { return false; }
+    if (!NeedValue(cur, can_id, "message id")) { return false; }
     cur.stmt += " " + std::to_string(can_id);
-    if (!need_identifier(cur, name, "message name")) { return false; }
-    if (!need(cur, tok::colon, "':' after message name")) { return false; }
-    if (!need_value(cur, dlc, "dlc")) { return false; }
-    if (!need_identifier(cur, sender, "sender")) { return false; }
+    if (!NeedIdentifier(cur, name, "message name")) { return false; }
+    if (!Need(cur, tok::kColon, "':' after message name")) { return false; }
+    if (!NeedValue(cur, dlc, "dlc")) { return false; }
+    if (!NeedIdentifier(cur, sender, "sender")) { return false; }
     if (sender == "Vector__XXX") { sender.clear(); } // the DBC placeholder for "no node"
 
     const auto raw_id = static_cast<uint32_t>(can_id);
@@ -586,20 +586,20 @@ void recover_line(DbcCursor& cur)
     const int bo_line = cur.stmt_line;
     const size_t bo_pos = cur.stmt_pos;
     bool ok = true;
-    while (!expect_section_ending(cur))
+    while (!ExpectSectionEnding(cur))
     {
-        const DbcToken* sub = read_token(cur, tok::identifier);
+        const DbcToken* sub = ReadToken(cur, tok::kIdentifier);
         if (!sub || sub->data != "SG_")
         {
             std::string got = "end of file";
             if (sub) { got = sub->data; }
-            else if (!at_end(cur)) { got = cur.tokens[cur.pos].data; }
-            return fail(cur, std::format("expected SG_ or end of message, got '{}'", got));
+            else if (!AtEnd(cur)) { got = cur.tokens[cur.pos].data; }
+            return Fail(cur, std::format("expected SG_ or end of message, got '{}'", got));
         }
-        stmt_begin(cur, *sub);
-        if (!parse_bo_sg(cur, msg))
+        StmtBegin(cur, *sub);
+        if (!ParseBoSg(cur, msg))
         {
-            recover_line(cur);
+            RecoverLine(cur);
             ok = false;
         }
         cur.stmt = bo_stmt;
@@ -607,26 +607,26 @@ void recover_line(DbcCursor& cur)
         cur.stmt_pos = bo_pos;
     }
     // Bad signal lines are dropped, the message and its good signals are kept; the
-    // caller's recover_section() then lands on the same section ending this loop did.
+    // caller's RecoverSection() then lands on the same section ending this loop did.
     return ok;
 }
 
 // The message a CM_, VAL_ or SIG_VALTYPE_ line names. Some tools write an extended id there as the
 // bare 29-bit id, without the bit 31 its BO_ carries; cantools reads those files too.
-CanDbMessage* find_referenced_message(CanDb& db, long long id)
+CanDbMessage* FindReferencedMessage(CanDb& db, long long id)
 {
-    CanDbMessage* msg = can_db_find_message(db, static_cast<uint32_t>(id));
+    CanDbMessage* msg = CanDbFindMessage(db, static_cast<uint32_t>(id));
     if (msg == nullptr && id >= 0 && id <= 0x1FFFFFFF)
     {
-        msg = can_db_find_message(db, static_cast<uint32_t>(id) | 0x80000000u);
+        msg = CanDbFindMessage(db, static_cast<uint32_t>(id) | 0x80000000u);
     }
     return msg;
 }
 
-[[nodiscard]] bool parse_cm(DbcCursor& cur, CanDb& db)
+[[nodiscard]] bool ParseCm(DbcCursor& cur, CanDb& db)
 {
     std::string s;
-    if (read_string(cur, s))   // file comment: not kept
+    if (ReadString(cur, s))   // file comment: not kept
     {
         return true;
     }
@@ -634,58 +634,58 @@ CanDbMessage* find_referenced_message(CanDb& db, long long id)
     std::string kind;
     std::string id;
     long long ll = 0;
-    if (!need_identifier(cur, kind, "BU_, BO_ or SG_ or a quoted string")) { return false; }
+    if (!NeedIdentifier(cur, kind, "BU_, BO_ or SG_ or a quoted string")) { return false; }
     cur.stmt += " " + kind;
 
     if (kind == "BU_")
     {
-        if (!need_identifier(cur, id, "node name") || !need_string(cur, s, "comment")) { return false; }   // node comment: not kept
-        return need_section_ending(cur);
+        if (!NeedIdentifier(cur, id, "node name") || !NeedString(cur, s, "comment")) { return false; }   // node comment: not kept
+        return NeedSectionEnding(cur);
     }
     if (kind == "BO_")
     {
-        if (!need_value(cur, ll, "message id") || !need_string(cur, s, "comment")) { return false; }
-        CanDbMessage* msg = find_referenced_message(db, ll);
-        if (!msg) { return fail(cur, std::format("unknown message {}", ll)); }
+        if (!NeedValue(cur, ll, "message id") || !NeedString(cur, s, "comment")) { return false; }
+        CanDbMessage* msg = FindReferencedMessage(db, ll);
+        if (!msg) { return Fail(cur, std::format("unknown message {}", ll)); }
         msg->comment = s;
-        return need_section_ending(cur);
+        return NeedSectionEnding(cur);
     }
     if (kind == "SG_")
     {
-        if (!need_value(cur, ll, "message id")) { return false; }
-        if (!need_identifier(cur, id, "signal name")) { return false; }
-        CanDbMessage* msg = find_referenced_message(db, ll);
-        if (!msg) { return fail(cur, std::format("unknown message {}", ll)); }
-        CanDbSignal* sig = can_db_find_signal(*msg, id);
-        if (!sig) { return fail(cur, std::format("unknown signal {} of message {}", id, msg->name)); }
-        if (!need_string(cur, s, "comment")) { return false; }
+        if (!NeedValue(cur, ll, "message id")) { return false; }
+        if (!NeedIdentifier(cur, id, "signal name")) { return false; }
+        CanDbMessage* msg = FindReferencedMessage(db, ll);
+        if (!msg) { return Fail(cur, std::format("unknown message {}", ll)); }
+        CanDbSignal* sig = CanDbFindSignal(*msg, id);
+        if (!sig) { return Fail(cur, std::format("unknown signal {} of message {}", id, msg->name)); }
+        if (!NeedString(cur, s, "comment")) { return false; }
         sig->comment = s;
-        return need_section_ending(cur);
+        return NeedSectionEnding(cur);
     }
-    return fail(cur, std::format("unknown comment target '{}'", kind));
+    return Fail(cur, std::format("unknown comment target '{}'", kind));
 }
 
-[[nodiscard]] bool parse_val(DbcCursor& cur, CanDb& db)
+[[nodiscard]] bool ParseVal(DbcCursor& cur, CanDb& db)
 {
     long long can_id = 0;
     std::string signal_name;
-    if (!need_value(cur, can_id, "message id")) { return false; }
+    if (!NeedValue(cur, can_id, "message id")) { return false; }
     cur.stmt += " " + std::to_string(can_id);
-    if (!need_identifier(cur, signal_name, "signal name")) { return false; }
-    CanDbMessage* msg = find_referenced_message(db, can_id);
-    CanDbSignal* sig = msg ? can_db_find_signal(*msg, signal_name) : nullptr;
+    if (!NeedIdentifier(cur, signal_name, "signal name")) { return false; }
+    CanDbMessage* msg = FindReferencedMessage(db, can_id);
+    CanDbSignal* sig = msg ? CanDbFindSignal(*msg, signal_name) : nullptr;
     if (!sig)
     {
         // A value table left over from a signal that is gone: skipped, as SIG_VALTYPE_ and
         // other DBC tools do, rather than refusing the whole file.
-        log_warning(std::format("dbc: VAL_ for unknown signal {} of message {}", signal_name, can_id));
+        LogWarning(std::format("dbc: VAL_ for unknown signal {} of message {}", signal_name, can_id));
     }
 
-    while (!skip(cur, tok::semicolon))
+    while (!Skip(cur, tok::kSemicolon))
     {
         long long value = 0;
         std::string name;
-        if (!need_value(cur, value, "value or ';'") || !need_string(cur, name, "value name")) { return false; }
+        if (!NeedValue(cur, value, "value or ';'") || !NeedString(cur, name, "value name")) { return false; }
         if (sig)
         {
             sig->value_table[static_cast<uint64_t>(value)] = name;
@@ -695,83 +695,83 @@ CanDbMessage* find_referenced_message(CanDb& db, long long id)
 }
 
 // SIG_VALTYPE_ <id> <signal> : 1|2 ;  (1 = IEEE float, 2 = IEEE double)
-[[nodiscard]] bool parse_sig_valtype(DbcCursor& cur, CanDb& db)
+[[nodiscard]] bool ParseSigValtype(DbcCursor& cur, CanDb& db)
 {
     long long can_id = 0;
     std::string signal_name;
     int type = 0;
-    if (!need_value(cur, can_id, "message id") || !need_identifier(cur, signal_name, "signal name")) { return false; }
-    if (!need(cur, tok::colon, "':'") || !need_value(cur, type, "value type")) { return false; }
-    CanDbMessage* msg = find_referenced_message(db, can_id);
-    CanDbSignal* sig = msg ? can_db_find_signal(*msg, signal_name) : nullptr;
+    if (!NeedValue(cur, can_id, "message id") || !NeedIdentifier(cur, signal_name, "signal name")) { return false; }
+    if (!Need(cur, tok::kColon, "':'") || !NeedValue(cur, type, "value type")) { return false; }
+    CanDbMessage* msg = FindReferencedMessage(db, can_id);
+    CanDbSignal* sig = msg ? CanDbFindSignal(*msg, signal_name) : nullptr;
     if (!sig)
     {
-        log_warning(std::format("dbc: SIG_VALTYPE_ for unknown signal {} of message {}", signal_name, can_id));
+        LogWarning(std::format("dbc: SIG_VALTYPE_ for unknown signal {} of message {}", signal_name, can_id));
     }
     else if ((type == 1 && sig->length == 32) || (type == 2 && sig->length == 64))
     {
-        sig->value_type = type == 1 ? SignalValueType::float32 : SignalValueType::float64;
+        sig->value_type = type == 1 ? SignalValueType::kFloat32 : SignalValueType::kFloat64;
     }
     else if (type != 0)
     {
-        log_warning(std::format("dbc: SIG_VALTYPE_ {} of {} needs length {}, has {}; read as integer",
+        LogWarning(std::format("dbc: SIG_VALTYPE_ {} of {} needs length {}, has {}; read as integer",
                                 type, signal_name, type == 1 ? 32 : 64, sig->length));
     }
-    return need_section_ending(cur);
+    return NeedSectionEnding(cur);
 }
 
 // Every section, bad ones skipped. false when any failed.
-[[nodiscard]] bool parse_sections(DbcCursor& cur, CanDb& db)
+[[nodiscard]] bool ParseSections(DbcCursor& cur, CanDb& db)
 {
-    while (!at_end(cur))
+    while (!AtEnd(cur))
     {
-        const DbcToken* keyword = read_token(cur, tok::identifier, true, true);
+        const DbcToken* keyword = ReadToken(cur, tok::kIdentifier, true, true);
         if (!keyword)
         {
-            if (at_end(cur)) { break; }   // only section endings were left
+            if (AtEnd(cur)) { break; }   // only section endings were left
             const DbcToken& t = cur.tokens[cur.pos];
-            report(cur, t.line, std::format("unexpected '{}', expected a section keyword", t.data));
+            Report(cur, t.line, std::format("unexpected '{}', expected a section keyword", t.data));
             cur.pos++;
-            skip_until_section_ending(cur);
+            SkipUntilSectionEnding(cur);
             continue;
         }
-        stmt_begin(cur, *keyword);
+        StmtBegin(cur, *keyword);
         const std::string& section = keyword->data;
 
         bool ok = true;
-        if (section == "VERSION") { ok = parse_version(cur); }
+        if (section == "VERSION") { ok = ParseVersion(cur); }
         else if (section == "NS_")
         {
             std::vector<std::string> ignored;
-            ok = parse_identifier_list(cur, ignored);
+            ok = ParseIdentifierList(cur, ignored);
         }
-        else if (section == "BS_") { ok = parse_bs(cur); }
-        else if (section == "BU_") { ok = parse_bu(cur); }
-        else if (section == "BO_") { ok = parse_bo(cur, db); }
-        else if (section == "CM_") { ok = parse_cm(cur, db); }
-        else if (section == "VAL_") { ok = parse_val(cur, db); }
-        else if (section == "SIG_VALTYPE_") { ok = parse_sig_valtype(cur, db); }
-        else { skip_until_section_ending(cur); }
+        else if (section == "BS_") { ok = ParseBs(cur); }
+        else if (section == "BU_") { ok = ParseBu(cur); }
+        else if (section == "BO_") { ok = ParseBo(cur, db); }
+        else if (section == "CM_") { ok = ParseCm(cur, db); }
+        else if (section == "VAL_") { ok = ParseVal(cur, db); }
+        else if (section == "SIG_VALTYPE_") { ok = ParseSigValtype(cur, db); }
+        else { SkipUntilSectionEnding(cur); }
 
-        if (!ok) { recover_section(cur); }
+        if (!ok) { RecoverSection(cur); }
     }
     return !cur.failed;
 }
 
-[[nodiscard]] bool parse_text(std::string_view text, CanDb& db, std::string_view source, const std::string* path,
+[[nodiscard]] bool ParseText(std::string_view text, CanDb& db, std::string_view source, const std::string* path,
                               std::vector<DbcError>* errors)
 {
     DbcCursor cur;
     std::vector<DbcError> found;
     cur.errors = &found;
-    (void)tokenize(text, cur);
+    (void)Tokenize(text, cur);
     if (path) { db.path = *path; }
-    (void)parse_sections(cur, db);
+    (void)ParseSections(cur, db);
 
     if (found.empty()) { return true; }
     for (const DbcError& e : found)
     {
-        log_error(std::format("dbc parse error in {} at line {}: {}", source, e.line, e.message));
+        LogError(std::format("dbc parse error in {} at line {}: {}", source, e.line, e.message));
     }
     if (errors) { errors->insert(errors->end(), found.begin(), found.end()); }
     return false;
@@ -779,21 +779,21 @@ CanDbMessage* find_referenced_message(CanDb& db, long long id)
 
 } // namespace
 
-bool dbc_parse(std::string_view text, CanDb& db, std::vector<DbcError>* errors)
+bool DbcParse(std::string_view text, CanDb& db, std::vector<DbcError>* errors)
 {
-    return parse_text(text, db, "<text>", nullptr, errors);
+    return ParseText(text, db, "<text>", nullptr, errors);
 }
 
-bool dbc_parse_file(const std::filesystem::path& path, CanDb& db, std::vector<DbcError>* errors)
+bool DbcParseFile(const std::filesystem::path& path, CanDb& db, std::vector<DbcError>* errors)
 {
     const std::string name = path.string();
     std::ifstream in(path, std::ios::binary);
     if (!in)
     {
-        log_error(std::format("error parsing dbc file {}: cannot open", name));
+        LogError(std::format("error parsing dbc file {}: cannot open", name));
         if (errors) { errors->push_back(DbcError{.line = 0, .message = "cannot open file"}); }
         return false;
     }
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    return parse_text(text, db, name, &name, errors);
+    return ParseText(text, db, name, &name, errors);
 }

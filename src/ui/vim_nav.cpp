@@ -13,28 +13,28 @@
 namespace
 {
 
-constexpr double gg_timeout = 0.5; // seconds between the two g of gg
-constexpr double ctrl_w_timeout = 1.0;
+constexpr double kGgTimeout = 0.5; // seconds between the two g of gg
+constexpr double kCtrlWTimeout = 1.0;
 
-bool listening()
+bool Listening()
 {
     return !ImGui::GetIO().WantTextInput;
 }
 
 // The window move of a key after Ctrl+w: a typed letter, or the letter with Ctrl still held.
-bool window_dir(VimDir& dir)
+bool WindowDir(VimDir& dir)
 {
     ImGuiIO& io = ImGui::GetIO();
-    constexpr std::array<std::pair<ImGuiKey, VimDir>, 5> keys = {{
-        {ImGuiKey_H, VimDir::Left},
-        {ImGuiKey_J, VimDir::Down},
-        {ImGuiKey_K, VimDir::Up},
-        {ImGuiKey_L, VimDir::Right},
-        {ImGuiKey_W, VimDir::Next},
+    constexpr std::array<std::pair<ImGuiKey, VimDir>, 5> kEys = {{
+        {ImGuiKey_H, VimDir::kLeft},
+        {ImGuiKey_J, VimDir::kDown},
+        {ImGuiKey_K, VimDir::kUp},
+        {ImGuiKey_L, VimDir::kRight},
+        {ImGuiKey_W, VimDir::kNext},
     }};
     if (io.KeyCtrl)
     {
-        for (const auto& [key, d] : keys)
+        for (const auto& [key, d] : kEys)
         {
             if (ImGui::IsKeyPressed(key, false))
             {
@@ -52,25 +52,25 @@ bool window_dir(VimDir& dir)
     io.InputQueueCharacters.resize(0); // the key belongs to the window move, not the focused list
     switch (c)
     {
-    case 'h': dir = VimDir::Left; return true;
-    case 'j': dir = VimDir::Down; return true;
-    case 'k': dir = VimDir::Up; return true;
-    case 'l': dir = VimDir::Right; return true;
-    case 'w': dir = VimDir::Next; return true;
+    case 'h': dir = VimDir::kLeft; return true;
+    case 'j': dir = VimDir::kDown; return true;
+    case 'k': dir = VimDir::kUp; return true;
+    case 'l': dir = VimDir::kRight; return true;
+    case 'w': dir = VimDir::kNext; return true;
     default: return false;
     }
 }
 
 // The list's window or a child of it has focus. NoPopupHierarchy: an open popup (the copy
 // menu) takes the keys away from the list under it.
-bool list_focused()
+bool ListFocused()
 {
     return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
 }
 
 // Menu letter of every item: y for the first, else the first letter of the label not taken
 // yet ("Rx Frames" r, "Rx Errors" x, "Rx Overrun" o), 0 when the label has none left.
-std::string yank_keys(std::span<const VimYankItem> items)
+std::string YankKeys(std::span<const VimYankItem> items)
 {
     std::string keys(items.size(), '\0');
     std::string used = "y";
@@ -96,9 +96,9 @@ std::string yank_keys(std::span<const VimYankItem> items)
 
 } // namespace
 
-bool vim_nav(VimNav& v, int& selected, int count, int page_rows, bool& focus_search, int& h_delta)
+bool HandleVimNav(VimNav& v, int& selected, int count, int page_rows, bool& focus_search, int& h_delta)
 {
-    if (!listening() || !list_focused())
+    if (!Listening() || !ListFocused())
     {
         return false;
     }
@@ -111,7 +111,7 @@ bool vim_nav(VimNav& v, int& selected, int count, int page_rows, bool& focus_sea
     {
         if (c == 'g')
         {
-            if (v.g_time >= 0.0 && now - v.g_time <= gg_timeout)
+            if (v.g_time >= 0.0 && now - v.g_time <= kGgTimeout)
             {
                 target = 0;
                 jumped = true;
@@ -152,7 +152,7 @@ bool vim_nav(VimNav& v, int& selected, int count, int page_rows, bool& focus_sea
     return moved;
 }
 
-int vim_pick_window(std::span<const VimRect> rects, int from, VimDir dir, int prefer) noexcept
+int VimPickWindow(std::span<const VimRect> rects, int from, VimDir dir, int prefer) noexcept
 {
     const int n = static_cast<int>(rects.size());
     if (n == 0)
@@ -163,7 +163,7 @@ int vim_pick_window(std::span<const VimRect> rects, int from, VimDir dir, int pr
     {
         return 0;
     }
-    if (dir == VimDir::Next)
+    if (dir == VimDir::kNext)
     {
         return n > 1 ? (from + 1) % n : -1;
     }
@@ -184,8 +184,8 @@ int vim_pick_window(std::span<const VimRect> rects, int from, VimDir dir, int pr
         centre(i, x, y);
         const float dx = x - cx;
         const float dy = y - cy;
-        const bool ahead = dir == VimDir::Left ? dx < 0.0f : dir == VimDir::Right ? dx > 0.0f
-                         : dir == VimDir::Up   ? dy < 0.0f
+        const bool ahead = dir == VimDir::kLeft ? dx < 0.0f : dir == VimDir::kRight ? dx > 0.0f
+                         : dir == VimDir::kUp   ? dy < 0.0f
                                                : dy > 0.0f;
         if (i != from && ahead && i == prefer)
         {
@@ -201,9 +201,9 @@ int vim_pick_window(std::span<const VimRect> rects, int from, VimDir dir, int pr
     return best;
 }
 
-bool vim_yank()
+bool VimYank()
 {
-    if (!listening() || !list_focused())
+    if (!Listening() || !ListFocused())
     {
         return false;
     }
@@ -217,7 +217,7 @@ bool vim_yank()
     return true;
 }
 
-void vim_yank_menu(VimNav& v, std::span<const VimYankItem> items)
+void VimYankMenu(VimNav& v, std::span<const VimYankItem> items)
 {
     if (v.yank_menu == 1)
     {
@@ -243,7 +243,7 @@ void vim_yank_menu(VimNav& v, std::span<const VimYankItem> items)
         v.yank_x = v.yank_y = -1.0f;
         return;
     }
-    const std::string keys = yank_keys(items);
+    const std::string keys = YankKeys(items);
     int pick = -1;
     for (const ImWchar c : ImGui::GetIO().InputQueueCharacters)
     {
@@ -288,7 +288,7 @@ void vim_yank_menu(VimNav& v, std::span<const VimYankItem> items)
     ImGui::EndPopup();
 }
 
-bool vim_yank_right_click(VimNav& v)
+bool VimYankRightClick(VimNav& v)
 {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || !ImGui::IsMouseReleased(ImGuiMouseButton_Right))
     {
@@ -303,18 +303,18 @@ bool vim_yank_right_click(VimNav& v)
 
 namespace
 {
-VimNav g_table_nav; // vim_yank_table_row / vim_yank_end_table: the shared menu of tables without their own
+VimNav g_table_nav; // VimYankTableRow / VimYankEndTable: the shared menu of tables without their own
 std::vector<VimYankItem> g_table_items;
-ImGuiID g_table_id = 0; // the table whose row armed it: only its vim_yank_end_table draws the menu (several
+ImGuiID g_table_id = 0; // the table whose row armed it: only its VimYankEndTable draws the menu (several
                         // tables share one window, and a BeginPopup elsewhere would close it)
 } // namespace
 
-void vim_yank_table_row(std::initializer_list<VimYankItem> columns, bool item)
+void VimYankTableRow(std::initializer_list<VimYankItem> columns, bool item)
 {
     bool hit = false;
     if (item)
     {
-        hit = vim_yank_right_click(g_table_nav);
+        hit = VimYankRightClick(g_table_nav);
     }
     else if (ImGui::TableGetHoveredRow() == ImGui::TableGetRowIndex() && ImGui::IsMouseReleased(ImGuiMouseButton_Right)
              && ImGui::GetCurrentContext()->HoveredId == 0 && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
@@ -338,29 +338,29 @@ void vim_yank_table_row(std::initializer_list<VimYankItem> columns, bool item)
     }
 }
 
-void vim_yank_end_table()
+void VimYankEndTable()
 {
     const ImGuiID table = ImGui::GetCurrentTable()->ID;
     ImGui::EndTable();
     if (table == g_table_id)
     {
-        vim_yank_menu(g_table_nav, g_table_items);
+        VimYankMenu(g_table_nav, g_table_items);
     }
 }
 
-void vim_window_nav(VimNav& v, unsigned tab_uid)
+void VimWindowNav(VimNav& v, unsigned tab_uid)
 {
     ImGuiIO& io = ImGui::GetIO();
-    if (!listening() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+    if (!Listening() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
     {
         v.w_time = -1.0;
         return;
     }
     const double now = ImGui::GetTime();
-    VimDir dir = VimDir::Next;
-    if (v.w_time >= 0.0 && now - v.w_time <= ctrl_w_timeout)
+    VimDir dir = VimDir::kNext;
+    if (v.w_time >= 0.0 && now - v.w_time <= kCtrlWTimeout)
     {
-        if (!window_dir(dir))
+        if (!WindowDir(dir))
         {
             return;
         }
@@ -381,7 +381,7 @@ void vim_window_nav(VimNav& v, unsigned tab_uid)
         {
             return;
         }
-        dir = *it == 'H' ? VimDir::Left : *it == 'J' ? VimDir::Down : *it == 'K' ? VimDir::Up : VimDir::Right;
+        dir = *it == 'H' ? VimDir::kLeft : *it == 'J' ? VimDir::kDown : *it == 'K' ? VimDir::kUp : VimDir::kRight;
         q.erase(it);
     }
 
@@ -389,16 +389,16 @@ void vim_window_nav(VimNav& v, unsigned tab_uid)
     std::array<char, 16> suffix_buf{};
     const auto end = std::format_to_n(suffix_buf.data(), suffix_buf.size(), "@{}", tab_uid).out;
     const std::string_view suffix(suffix_buf.data(), end);
-    constexpr std::size_t max_windows = 32;
-    std::array<VimRect, max_windows> rects{};
-    std::array<ImGuiWindow*, max_windows> windows{};
+    constexpr std::size_t kMaxWindows = 32;
+    std::array<VimRect, kMaxWindows> rects{};
+    std::array<ImGuiWindow*, kMaxWindows> windows{};
     std::size_t n = 0;
     int from = -1;
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     const ImGuiWindow* focused = g.NavWindow != nullptr ? g.NavWindow->RootWindow : nullptr;
     for (ImGuiWindow* w : g.Windows)
     {
-        if (n == max_windows)
+        if (n == kMaxWindows)
         {
             break;
         }
@@ -419,7 +419,7 @@ void vim_window_nav(VimNav& v, unsigned tab_uid)
     {
         prefer = windows[i]->ID == v.w_came_from ? static_cast<int>(i) : prefer;
     }
-    const int to = vim_pick_window(std::span(rects.data(), n), from, dir, prefer);
+    const int to = VimPickWindow(std::span(rects.data(), n), from, dir, prefer);
     if (to >= 0)
     {
         v.w_came_from = from >= 0 ? windows[static_cast<std::size_t>(from)]->ID : 0;

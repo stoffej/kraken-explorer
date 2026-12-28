@@ -24,51 +24,51 @@
 
 #include <utility>
 
-LogState& log_state()
+LogState& GetLogState()
 {
     static LogState state;
     return state;
 }
 
-const LogEntry& log_entry_at(const LogState& state, size_t i)
+const LogEntry& LogEntryAt(const LogState& state, size_t i)
 {
     return state.entries[(state.head + i) % state.entries.size()];
 }
 
-void log_clear()
+void LogClear()
 {
-    auto& s = log_state();
+    auto& s = GetLogState();
     std::scoped_lock lock(s.mutex);
     s.entries.clear();
     s.head = 0;
 }
 
-std::string_view log_level_name(LogLevel level)
+std::string_view LogLevelName(LogLevel level)
 {
     switch (level)
     {
-        case LogLevel::Debug:    return "debug";
-        case LogLevel::Info:     return "info";
-        case LogLevel::Warning:  return "warning";
-        case LogLevel::Error:    return "error";
+        case LogLevel::kDebug:    return "debug";
+        case LogLevel::kInfo:     return "info";
+        case LogLevel::kWarning:  return "warning";
+        case LogLevel::kError:    return "error";
     }
     return "";
 }
 
-void log_msg(LogLevel level, std::string msg)
+void LogMsg(LogLevel level, std::string msg)
 {
     LogEntry entry{ .time = std::chrono::system_clock::now(), .level = level, .text = std::move(msg) };
 
-    auto& s = log_state();
+    auto& s = GetLogState();
     std::scoped_lock lock(s.mutex);
-    if (s.entries.size() < LogState::capacity)
+    if (s.entries.size() < LogState::kCapacity)
     {
         s.entries.push_back(std::move(entry));
     }
     else
     {
         s.entries[s.head] = std::move(entry);
-        s.head = (s.head + 1) % LogState::capacity;
+        s.head = (s.head + 1) % LogState::kCapacity;
     }
     ++s.total;
 }

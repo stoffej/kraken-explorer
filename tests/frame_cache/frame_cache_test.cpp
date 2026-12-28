@@ -24,19 +24,19 @@
 namespace
 {
 
-std::filesystem::path scratch(const char* name)
+std::filesystem::path Scratch(const char* name)
 {
     return std::filesystem::temp_directory_path() / std::format("kraken_fc_{}_{}", getpid(), name);
 }
 
-void write(const std::filesystem::path& p, const std::string& s)
+void Write(const std::filesystem::path& p, const std::string& s)
 {
     std::ofstream(p, std::ios::binary) << s;
 }
 
 // A /proc/self/status field in MB: VmHWM = peak RSS (mapped file pages included, the OS can
 // drop those), RssAnon = heap now (what really costs RAM).
-long status_mb(std::string_view field)
+long StatusMb(std::string_view field)
 {
     std::ifstream in("/proc/self/status");
     for (std::string line; std::getline(in, line);)
@@ -49,9 +49,9 @@ long status_mb(std::string_view field)
     return -1;
 }
 
-std::string mem() { return std::format("peak RSS {} MB, heap {} MB", status_mb("VmHWM:"), status_mb("RssAnon:")); }
+std::string Mem() { return std::format("peak RSS {} MB, heap {} MB", StatusMb("VmHWM:"), StatusMb("RssAnon:")); }
 
-double seconds_since(std::chrono::steady_clock::time_point t0)
+double SecondsSince(std::chrono::steady_clock::time_point t0)
 {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
@@ -67,19 +67,19 @@ TEST_CASE("frame cache matches replay_parse, sorted, with a per-id index")
                             "garbage\n"
                             "(4.000000) vcan0 333#04\n"
                             "(5.000000) vcan0 111#05\n";
-    const auto src = scratch("a.log");
-    const auto cache = scratch("a.kfc");
-    write(src, log);
+    const auto src = Scratch("a.log");
+    const auto cache = Scratch("a.kfc");
+    Write(src, log);
     {
-        auto built = frame_cache_build(src, cache, TraceFileFormat::CanDump);
+        auto built = FrameCacheBuild(src, cache, TraceFileFormat::kCanDump);
         REQUIRE(built.has_value());
-        frame_cache_close(*built);
-        frame_cache_wait_saved(); // tests reopen it from disk
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved(); // tests reopen it from disk
     }
-    auto c = frame_cache_open(src, cache);
+    auto c = FrameCacheOpen(src, cache);
     REQUIRE(c.has_value());
 
-    const ReplayFile ref = replay_parse(log, TraceFileFormat::CanDump);
+    const ReplayFile ref = ReplayParse(log, TraceFileFormat::kCanDump);
     REQUIRE(c->recs.size() == ref.frames.size());
     CHECK(c->channels == ref.channels);
     for (std::size_t i = 0; i + 1 < c->recs.size(); ++i)
@@ -90,15 +90,15 @@ TEST_CASE("frame cache matches replay_parse, sorted, with a per-id index")
     // The FD frame's payload is in the overflow area, its record keeps the index; decoded whole.
     REQUIRE(c->overflow.size() == 1);
     CHECK(c->recs[2].len == 20);
-    const BusMessage fd = frame_cache_frame(*c, 2);
+    const BusMessage fd = FrameCacheFrame(*c, 2);
     CHECK(fd.id == 0x444);
     CHECK(fd.len == 20);
-    CHECK(has_flag(fd, bus_flag::fd));
+    CHECK(HasFlag(fd, bus_flag::kFd));
     CHECK(fd.data[0] == 0x00);
     CHECK(fd.data[19] == 0x13);
     CHECK(fd.data[20] == 0);
-    CHECK(frame_cache_frame(*c, 1).data[0] == 3);
-    CHECK(frame_cache_frame(*c, 1).data[1] == 0);
+    CHECK(FrameCacheFrame(*c, 1).data[0] == 3);
+    CHECK(FrameCacheFrame(*c, 1).data[1] == 0);
 
     // Index: every frame exactly once, in its row, in time order.
     REQUIRE(c->rows.size() == 4);
@@ -115,7 +115,7 @@ TEST_CASE("frame cache matches replay_parse, sorted, with a per-id index")
     {
         for (uint64_t k = 0; k < r.count; ++k)
         {
-            const BusMessage m = frame_cache_frame(*c, c->row_frames[r.first + k]);
+            const BusMessage m = FrameCacheFrame(*c, c->row_frames[r.first + k]);
             CHECK(m.id == r.id);
             CHECK(m.iface == r.channel);
             if (k > 0)
@@ -127,28 +127,28 @@ TEST_CASE("frame cache matches replay_parse, sorted, with a per-id index")
     }
     CHECK(total == c->recs.size());
 
-    frame_cache_close(*c);
+    FrameCacheClose(*c);
 
     // Touched (new mtime), same content: the cache stays, and the next open needs no hash.
     std::filesystem::last_write_time(src, std::filesystem::last_write_time(src) + std::chrono::seconds(5));
-    auto touched = frame_cache_open(src, cache);
+    auto touched = FrameCacheOpen(src, cache);
     REQUIRE(touched.has_value());
-    frame_cache_close(*touched);
+    FrameCacheClose(*touched);
     // Same size, other content: stale. Other size: stale.
     std::string edited = log;
     edited[edited.find("111#05")] = '2';
-    write(src, edited);
-    CHECK(frame_cache_open(src, cache).error() == "Stale cache");
-    write(src, log + "(6.000000) vcan0 111#06\n");
-    CHECK(frame_cache_open(src, cache).error() == "Stale cache");
+    Write(src, edited);
+    CHECK(FrameCacheOpen(src, cache).error() == "Stale cache");
+    Write(src, log + "(6.000000) vcan0 111#06\n");
+    CHECK(FrameCacheOpen(src, cache).error() == "Stale cache");
     // Another format version: rebuilt, but not reported as a changed file.
     {
         std::fstream f(cache, std::ios::in | std::ios::out | std::ios::binary);
-        const uint32_t old_version = frame_cache_version - 1;
+        const uint32_t old_version = kFrameCacheVersion - 1;
         f.seekp(offsetof(FrameCacheHeader, version));
         f.write(reinterpret_cast<const char*>(&old_version), sizeof old_version);
     }
-    CHECK(frame_cache_open(src, cache).error() == "Old cache");
+    CHECK(FrameCacheOpen(src, cache).error() == "Old cache");
 
     std::filesystem::remove(src);
     std::filesystem::remove(cache);
@@ -157,8 +157,8 @@ TEST_CASE("frame cache matches replay_parse, sorted, with a per-id index")
 TEST_CASE("frame cache splits big text files at line ends")
 {
     // > 64 MB so the block loop runs more than once; every frame must survive the cut.
-    const auto src = scratch("big.log");
-    const auto cache = scratch("big.kfc");
+    const auto src = Scratch("big.log");
+    const auto cache = Scratch("big.kfc");
     std::size_t n = 0;
     {
         std::ofstream out(src, std::ios::binary);
@@ -171,12 +171,12 @@ TEST_CASE("frame cache splits big text files at line ends")
         }
     }
     {
-        auto built = frame_cache_build(src, cache, TraceFileFormat::CanDump);
+        auto built = FrameCacheBuild(src, cache, TraceFileFormat::kCanDump);
         REQUIRE(built.has_value());
-        frame_cache_close(*built);
-        frame_cache_wait_saved(); // tests reopen it from disk
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved(); // tests reopen it from disk
     }
-    auto c = frame_cache_open(src, cache);
+    auto c = FrameCacheOpen(src, cache);
     REQUIRE(c.has_value());
     CHECK(c->recs.size() == n);
     CHECK(c->recs.back().id == (n - 1) % 0x7FF);
@@ -208,7 +208,7 @@ TEST_CASE("frame cache splits big text files at line ends")
     const uint64_t size = std::filesystem::file_size(cache);
     CHECK(size >= 36 * n);
     CHECK(size <= 4096 + 36 * n + 0x7FF * sizeof(FrameCacheRow) + 64);
-    frame_cache_close(*c);
+    FrameCacheClose(*c);
     std::filesystem::remove(src);
     std::filesystem::remove(cache);
 }
@@ -216,29 +216,29 @@ TEST_CASE("frame cache splits big text files at line ends")
 TEST_CASE("file view: the trace shows the cache, a filter merges the per-id lists")
 {
     const std::string log = "(1.0) vcan0 111#01\n(2.0) vcan0 222#02\n(3.0) vcan0 111#03\n(4.0) vcan0 333#04\n(5.0) vcan0 222#05\n";
-    const auto src = scratch("view.log");
-    const auto cache = scratch("view.kfc");
-    write(src, log);
+    const auto src = Scratch("view.log");
+    const auto cache = Scratch("view.kfc");
+    Write(src, log);
     {
-        auto built = frame_cache_build(src, cache, TraceFileFormat::CanDump);
+        auto built = FrameCacheBuild(src, cache, TraceFileFormat::kCanDump);
         REQUIRE(built.has_value());
-        frame_cache_close(*built);
-        frame_cache_wait_saved(); // tests reopen it from disk
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved(); // tests reopen it from disk
     }
-    auto c = frame_cache_open(src, cache);
+    auto c = FrameCacheOpen(src, cache);
     REQUIRE(c.has_value());
     App app;
     app.trace_file = std::make_shared<FrameCache>(*c); // closed by hand below
-    trace_open_file(app.trace, app.trace_file->recs, app.trace_file->overflow);
-    CHECK(trace_size(app.trace) == 5);
-    CHECK(trace_at(app.trace, app.trace.begin + 3).id == 0x333);
+    TraceOpenFile(app.trace, app.trace_file->recs, app.trace_file->overflow);
+    CHECK(TraceSize(app.trace) == 5);
+    CHECK(TraceAt(app.trace, app.trace.begin + 3).id == 0x333);
 
     TraceWindowState s;
-    trace_window_update(s, app);
+    TraceWindowUpdate(s, app);
     REQUIRE(s.agg.size() == 3); // one Monitor row per id, from the index
     CHECK(s.agg[0].cycle.count == 1); // 0x111 at 1 and 3 s
     CHECK(s.agg[0].cycle.min_ns == 2'000'000'000);
-    CHECK(cycle_stats_median(s.agg[0].cycle) == 2e9);
+    CHECK(CycleStatsMedian(s.agg[0].cycle) == 2e9);
     CHECK(s.agg[1].cycle.count == 1); // 0x222 at 2 and 5 s
     CHECK(s.agg[1].cycle.min_ns == 3'000'000'000);
     CHECK(s.agg[2].cycle.count == 0); // 0x333 once
@@ -247,11 +247,11 @@ TEST_CASE("file view: the trace shows the cache, a filter merges the per-id list
     {
         s.filter.text = text;
         s.filter_dirty = true;
-        trace_window_update(s, app);
+        TraceWindowUpdate(s, app);
         for (int i = 0; i < 5000 && s.file_filter_result.valid(); ++i)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            trace_window_update(s, app);
+            TraceWindowUpdate(s, app);
         }
         CHECK_FALSE(s.file_filter_result.valid());
     };
@@ -261,15 +261,15 @@ TEST_CASE("file view: the trace shows the cache, a filter merges the per-id list
     CHECK(s.file_filtered == std::vector<uint32_t>{0, 1, 2, 3, 4}); // merged back into time order
     s.filter.text = "0x222";
     s.filter_dirty = true;
-    trace_window_update(s, app); // a merge starts...
+    TraceWindowUpdate(s, app); // a merge starts...
     filter("0x333");             // ...and a newer filter replaces it, finished or not
     CHECK(s.file_filtered == std::vector<uint32_t>{3});
 
-    const BusMessage live = frame_cache_frame(*c, 0);
-    trace_append(app.trace, std::span(&live, 1)); // live frames end the file view
+    const BusMessage live = FrameCacheFrame(*c, 0);
+    TraceAppend(app.trace, std::span(&live, 1)); // live frames end the file view
     CHECK(app.trace.file.empty());
-    CHECK(trace_size(app.trace) == 1);
-    frame_cache_close(*c);
+    CHECK(TraceSize(app.trace) == 1);
+    FrameCacheClose(*c);
     std::filesystem::remove(src);
     std::filesystem::remove(cache);
 }
@@ -278,36 +278,36 @@ namespace
 {
 
 // Every frame of the cache equals the parse of the whole file, in order.
-void check_same_as_parse(const std::filesystem::path& src, const std::string& bytes, TraceFileFormat format)
+void CheckSameAsParse(const std::filesystem::path& src, const std::string& bytes, TraceFileFormat format)
 {
-    const auto cache = scratch("blocks.kfc");
-    write(src, bytes);
+    const auto cache = Scratch("blocks.kfc");
+    Write(src, bytes);
     {
-        auto built = frame_cache_build(src, cache, format);
+        auto built = FrameCacheBuild(src, cache, format);
         REQUIRE(built.has_value());
-        frame_cache_close(*built);
-        frame_cache_wait_saved(); // tests reopen it from disk
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved(); // tests reopen it from disk
     }
-    auto c = frame_cache_open(src, cache);
+    auto c = FrameCacheOpen(src, cache);
     REQUIRE(c.has_value());
-    const ReplayFile ref = replay_parse(bytes, format);
+    const ReplayFile ref = ReplayParse(bytes, format);
     REQUIRE(c->recs.size() == ref.frames.size());
     CHECK(c->channels == ref.channels);
     std::size_t mismatches = 0;
     for (std::size_t i = 0; i < ref.frames.size(); ++i)
     {
-        const BusMessage a = frame_cache_frame(*c, i);
+        const BusMessage a = FrameCacheFrame(*c, i);
         const BusMessage& b = ref.frames[i];
         mismatches += a.ts_ns != b.ts_ns || a.id != b.id || a.flags != b.flags || a.len != b.len || a.iface != b.iface
                       || a.errors != b.errors || !std::equal(a.data.begin(), a.data.begin() + a.len, b.data.begin());
     }
     CHECK(mismatches == 0);
-    frame_cache_close(*c);
+    FrameCacheClose(*c);
     std::filesystem::remove(src);
     std::filesystem::remove(cache);
 }
 
-void le32(std::string& s, uint32_t v)
+void Le32(std::string& s, uint32_t v)
 {
     for (int i = 0; i < 4; ++i)
     {
@@ -322,20 +322,20 @@ TEST_CASE("frame cache splits a pcap between records")
     // > 32 MB of records of two sizes (classic and FD), so three blocks and cuts that do not fall
     // on a record boundary by chance; the global header (byte order, time unit) is passed to every block.
     std::string d;
-    le32(d, 0xA1B23C4D); // nanosecond magic
-    le32(d, 4 << 16 | 2);
-    le32(d, 0);
-    le32(d, 0);
-    le32(d, 65535);
-    le32(d, 227); // LINKTYPE_CAN_SOCKETCAN
+    Le32(d, 0xA1B23C4D); // nanosecond magic
+    Le32(d, 4 << 16 | 2);
+    Le32(d, 0);
+    Le32(d, 0);
+    Le32(d, 65535);
+    Le32(d, 227); // LINKTYPE_CAN_SOCKETCAN
     std::size_t n = 0;
     for (; d.size() < (std::size_t{34} << 20); ++n)
     {
         const bool fd = n % 3 == 0;
-        le32(d, static_cast<uint32_t>(1000 + n / 1000));
-        le32(d, static_cast<uint32_t>(n % 1000 * 1000));
-        le32(d, fd ? 72 : 16);
-        le32(d, fd ? 72 : 16);
+        Le32(d, static_cast<uint32_t>(1000 + n / 1000));
+        Le32(d, static_cast<uint32_t>(n % 1000 * 1000));
+        Le32(d, fd ? 72 : 16);
+        Le32(d, fd ? 72 : 16);
         const uint32_t id = static_cast<uint32_t>(n % 0x7FF);
         d += static_cast<char>(id >> 24);
         d += static_cast<char>(id >> 16);
@@ -348,7 +348,7 @@ TEST_CASE("frame cache splits a pcap between records")
             d += static_cast<char>(n + static_cast<std::size_t>(i));
         }
     }
-    check_same_as_parse(scratch("blocks.pcap"), d, TraceFileFormat::Pcap);
+    CheckSameAsParse(Scratch("blocks.pcap"), d, TraceFileFormat::kPcap);
 }
 
 TEST_CASE("frame cache splits a BLF between top-level objects")
@@ -363,8 +363,8 @@ TEST_CASE("frame cache splits a BLF between top-level objects")
         m.ts_ns = 1'700'000'000'000'000'000 + static_cast<int64_t>(n) * 100'000;
         m.id = static_cast<uint32_t>(n % 0x7FF);
         m.iface = static_cast<uint16_t>(n % 2);
-        m.flags = n % 5 == 0 ? bus_flag::tx : 0;
-        set_length(m, 8);
+        m.flags = n % 5 == 0 ? bus_flag::kTx : 0;
+        SetLength(m, 8);
         for (std::size_t i = 0; i < 8; ++i)
         {
             m.data[i] = static_cast<uint8_t>(n + i);
@@ -372,43 +372,43 @@ TEST_CASE("frame cache splits a BLF between top-level objects")
         frames.push_back(m);
     }
     std::ostringstream out;
-    write_trace_file(out, TraceFileFormat::Blf, frames, [](uint16_t) { return std::string(); });
+    WriteTraceFile(out, TraceFileFormat::kBlf, frames, [](uint16_t) { return std::string(); });
     REQUIRE(out.str().size() > (std::size_t{32} << 20));
-    check_same_as_parse(scratch("blocks.blf"), out.str(), TraceFileFormat::Blf);
+    CheckSameAsParse(Scratch("blocks.blf"), out.str(), TraceFileFormat::kBlf);
 }
 
 TEST_CASE("frame cache prune drops the least recently opened .kfc files, keeps the newest build")
 {
-    const auto dir = scratch("cache_home");
+    const auto dir = Scratch("cache_home");
     std::filesystem::create_directories(dir);
-    test_setenv("XDG_CACHE_HOME", dir);
-    const auto src_old = scratch("old.log");
-    const auto src_new = scratch("new.log");
-    write(src_old, "(1.0) vcan0 111#01\n");
-    write(src_new, "(1.0) vcan0 222#02\n");
-    const auto old_cache = frame_cache_path(src_old);
-    const auto new_cache = frame_cache_path(src_new);
+    TestSetenv("XDG_CACHE_HOME", dir);
+    const auto src_old = Scratch("old.log");
+    const auto src_new = Scratch("new.log");
+    Write(src_old, "(1.0) vcan0 111#01\n");
+    Write(src_new, "(1.0) vcan0 222#02\n");
+    const auto old_cache = FrameCachePath(src_old);
+    const auto new_cache = FrameCachePath(src_new);
     {
-        auto built = frame_cache_build(src_old, old_cache, TraceFileFormat::CanDump);
+        auto built = FrameCacheBuild(src_old, old_cache, TraceFileFormat::kCanDump);
         REQUIRE(built.has_value());
-        frame_cache_close(*built);
-        frame_cache_wait_saved(); // tests reopen it from disk
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved(); // tests reopen it from disk
     }
     std::filesystem::last_write_time(old_cache, std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
     {
-        auto built = frame_cache_build(src_new, new_cache, TraceFileFormat::CanDump);
+        auto built = FrameCacheBuild(src_new, new_cache, TraceFileFormat::kCanDump);
         REQUIRE(built.has_value());
-        frame_cache_close(*built);
-        frame_cache_wait_saved(); // tests reopen it from disk
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved(); // tests reopen it from disk
     }
     const auto other = old_cache.parent_path() / "notes.txt";
     const auto stale_tmp = old_cache.parent_path() / "x.kfc.1.tmp";
-    write(other, "x");
-    write(stale_tmp, "x");
+    Write(other, "x");
+    Write(stale_tmp, "x");
     std::filesystem::last_write_time(stale_tmp, std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
     CHECK(std::filesystem::exists(old_cache));
 
-    frame_cache_prune(old_cache.parent_path(), 1, new_cache);
+    FrameCachePrune(old_cache.parent_path(), 1, new_cache);
     CHECK(!std::filesystem::exists(old_cache));
     CHECK(std::filesystem::exists(new_cache));
     CHECK(std::filesystem::exists(other));
@@ -428,7 +428,7 @@ TEST_CASE("frame cache bench")
         return;
     }
     const std::filesystem::path src = file;
-    const auto format = trace_format_from_path(src.string()).value_or(TraceFileFormat::VectorAsc);
+    const auto format = TraceFormatFromPath(src.string()).value_or(TraceFileFormat::kVectorAsc);
     const double mb = static_cast<double>(std::filesystem::file_size(src)) / (1 << 20);
     auto t0 = std::chrono::steady_clock::now();
 
@@ -436,30 +436,30 @@ TEST_CASE("frame cache bench")
     {
         std::ifstream in(src, std::ios::binary);
         std::string data((std::istreambuf_iterator<char>(in)), {});
-        const double read_s = seconds_since(t0);
-        const ReplayFile f = replay_parse(data, format);
-        const double parse_s = seconds_since(t0) - read_s;
-        const auto rows = replay_id_rows(f);
+        const double read_s = SecondsSince(t0);
+        const ReplayFile f = ReplayParse(data, format);
+        const double parse_s = SecondsSince(t0) - read_s;
+        const auto rows = ReplayIdRows(f);
         std::printf("baseline %.0f MB: read %.2f s, parse %.2f s, id rows %.2f s, total %.2f s, %zu frames, %s\n",
-                    mb, read_s, parse_s, seconds_since(t0) - read_s - parse_s, seconds_since(t0), f.frames.size(), mem().c_str());
+                    mb, read_s, parse_s, SecondsSince(t0) - read_s - parse_s, SecondsSince(t0), f.frames.size(), Mem().c_str());
         return;
     }
 
-    const auto cache = frame_cache_path(src);
-    if (!frame_cache_open(src, cache).has_value())
+    const auto cache = FrameCachePath(src);
+    if (!FrameCacheOpen(src, cache).has_value())
     {
-        auto built = frame_cache_build(src, cache, format);
+        auto built = FrameCacheBuild(src, cache, format);
         REQUIRE(built.has_value());
-        const double build_s = seconds_since(t0);
-        frame_cache_close(*built);
-        frame_cache_wait_saved();
+        const double build_s = SecondsSince(t0);
+        FrameCacheClose(*built);
+        FrameCacheWaitSaved();
         std::printf("build %.0f MB: %.2f s (%.0f MB/s), saved after %.2f s, cache %.0f MB, %s\n", mb, build_s, mb / build_s,
-                    seconds_since(t0), static_cast<double>(std::filesystem::file_size(cache)) / (1 << 20), mem().c_str());
+                    SecondsSince(t0), static_cast<double>(std::filesystem::file_size(cache)) / (1 << 20), Mem().c_str());
     }
     t0 = std::chrono::steady_clock::now();
-    auto c = frame_cache_open(src, cache);
+    auto c = FrameCacheOpen(src, cache);
     REQUIRE(c.has_value());
-    std::printf("open: %.3f ms, %zu frames, %zu ids\n", seconds_since(t0) * 1e3, c->recs.size(), c->rows.size());
+    std::printf("open: %.3f ms, %zu frames, %zu ids\n", SecondsSince(t0) * 1e3, c->recs.size(), c->rows.size());
 
     // 1000 random jumps: seek to a time, read a page of 50 rows and the previous frame of each one's id.
     std::mt19937_64 rng(1);
@@ -473,14 +473,14 @@ TEST_CASE("frame cache bench")
         const auto top = static_cast<std::size_t>(std::ranges::lower_bound(c->recs, ts, {}, &FrameCacheRec::ts_ns) - c->recs.begin());
         for (std::size_t i = top; i < std::min(top + 50, c->recs.size()); ++i)
         {
-            const BusMessage m = frame_cache_frame(*c, i);
+            const BusMessage m = FrameCacheFrame(*c, i);
             const auto row = std::ranges::lower_bound(c->rows, std::pair{m.iface, m.id}, {},
                                                       [](const FrameCacheRow& r) { return std::pair{r.channel, r.id}; });
             const auto list = c->row_frames.subspan(row->first, row->count);
             sink += static_cast<uint64_t>(std::ranges::lower_bound(list, static_cast<uint32_t>(i)) - list.begin()) + m.data[0];
         }
     }
-    const double jumps_s = seconds_since(t0);
+    const double jumps_s = SecondsSince(t0);
     std::printf("jump + 50 rows with Δt: %.1f us per jump (sink %llu)\n", jumps_s * 1e3, static_cast<unsigned long long>(sink % 10));
 
     // Graph window: decode one id over the whole file (worst case zoomed out).
@@ -489,23 +489,23 @@ TEST_CASE("frame cache bench")
     double acc = 0.0;
     for (uint64_t k = 0; k < r.count; ++k)
     {
-        acc += static_cast<double>(extract_raw_signal(frame_cache_frame(*c, c->row_frames[r.first + k]), 0, 16, false));
+        acc += static_cast<double>(ExtractRawSignal(FrameCacheFrame(*c, c->row_frames[r.first + k]), 0, 16, false));
     }
     std::printf("decode id 0x%X over the whole file: %llu frames in %.1f ms (acc %.0f), %s\n", r.id,
-                static_cast<unsigned long long>(r.count), seconds_since(t0) * 1e3, acc / static_cast<double>(r.count), mem().c_str());
+                static_cast<unsigned long long>(r.count), SecondsSince(t0) * 1e3, acc / static_cast<double>(r.count), Mem().c_str());
 
     // The Graph search's seen-id filter when the file opens (one app frame): the row index vs every record.
     Trace view;
-    trace_open_file(view, c->recs, c->overflow);
+    TraceOpenFile(view, c->recs, c->overflow);
     t0 = std::chrono::steady_clock::now();
     SignalSeen by_rows;
-    signal_seen_update(by_rows, view, &*c);
-    const double rows_s = seconds_since(t0);
+    SignalSeenUpdate(by_rows, view, &*c);
+    const double rows_s = SecondsSince(t0);
     t0 = std::chrono::steady_clock::now();
     SignalSeen by_frames;
-    signal_seen_update(by_frames, view);
+    SignalSeenUpdate(by_frames, view);
     std::printf("seen ids: %.3f ms from the row index, %.1f ms scanning every frame (%zu ids)\n", rows_s * 1e3,
-                seconds_since(t0) * 1e3, by_rows.can.size() + by_rows.lin.size());
+                SecondsSince(t0) * 1e3, by_rows.can.size() + by_rows.lin.size());
     CHECK(by_rows.can == by_frames.can);
-    frame_cache_close(*c);
+    FrameCacheClose(*c);
 }

@@ -20,17 +20,17 @@
 namespace
 {
 
-void app_workspace_run(App& app, Command cmd, const std::string& recent_path)
+void AppWorkspaceRun(App& app, Command cmd, const std::string& recent_path)
 {
-    if (cmd == Command::WorkspaceNew)
+    if (cmd == Command::kWorkspaceNew)
     {
-        app_measurement_stop(app);
-        trace_clear(app.trace);
-        app.workspace.tabs.clear(); // draw_workspace adds a fresh default tab
+        AppMeasurementStop(app);
+        TraceClear(app.trace);
+        app.workspace.tabs.clear(); // DrawWorkspace adds a fresh default tab
         app.tx_generators.clear();  // else orphaned generators keep their rows (and threads)
         for (auto& [uid, r] : app.replays)
         {
-            replay_stop(r); // else the player keeps filling the new trace, with no window to stop it
+            ReplayStop(r); // else the player keeps filling the new trace, with no window to stop it
         }
         app.replays.clear();
         app.trace_windows.clear();
@@ -41,13 +41,13 @@ void app_workspace_run(App& app, Command cmd, const std::string& recent_path)
         app.macros.items.clear();
         app.dbc_editors.clear();
         app.setup = {};
-        ifaces_default_setup(app.ifaces, app.setup);
+        IfacesDefaultSetup(app.ifaces, app.setup);
         app.settings.workspace_path.clear();
         app.settings.snapshot_in = 2;
     }
-    else if (cmd == Command::WorkspaceOpen)
+    else if (cmd == Command::kWorkspaceOpen)
     {
-        workspace_open_dialog(app);
+        WorkspaceOpenDialog(app);
     }
     else
     {
@@ -55,32 +55,32 @@ void app_workspace_run(App& app, Command cmd, const std::string& recent_path)
     }
 }
 
-void app_workspace_commands(App& app)
+void AppWorkspaceCommands(App& app)
 {
-    constexpr const char* unsaved_popup = "Save changes?##workspace";
+    constexpr const char* kUnsavedPopup = "Save changes?##workspace";
     if (app.settings.snapshot_in > 0 && --app.settings.snapshot_in == 0)
     {
-        app.settings.saved_snapshot = workspace_snapshot(app);
+        app.settings.saved_snapshot = WorkspaceSnapshot(app);
     }
-    for (const Command cmd : {Command::WorkspaceNew, Command::WorkspaceOpen, Command::WorkspaceOpenRecent})
+    for (const Command cmd : {Command::kWorkspaceNew, Command::kWorkspaceOpen, Command::kWorkspaceOpenRecent})
     {
-        if (!menu_take(app.menu, cmd))
+        if (!MenuTake(app.menu, cmd))
         {
             continue;
         }
-        if (workspace_dirty(app))
+        if (WorkspaceDirty(app))
         {
             app.settings.unsaved_command = cmd;
             app.settings.unsaved_path = app.menu.recent_path;
-            ImGui::OpenPopup(unsaved_popup);
+            ImGui::OpenPopup(kUnsavedPopup);
         }
         else
         {
-            app_workspace_run(app, cmd, app.menu.recent_path);
+            AppWorkspaceRun(app, cmd, app.menu.recent_path);
         }
     }
     bool unsaved_open = true; // the title bar's X = Cancel
-    if (ImGui::BeginPopupModal(unsaved_popup, &unsaved_open, ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::BeginPopupModal(kUnsavedPopup, &unsaved_open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextUnformatted("The workspace has unsaved changes. Save them first?");
         const float bw = ImGui::GetFontSize() * 6.0f;
@@ -97,212 +97,212 @@ void app_workspace_commands(App& app)
         if (choice == 1 && app.settings.workspace_path.empty())
         {
             // ponytail: never saved -> Save As, and the New/Open is dropped; the user repeats it. Chain it after the save if that annoys.
-            workspace_save_dialog(app);
+            WorkspaceSaveDialog(app);
         }
-        else if (choice == 2 || (choice == 1 && workspace_save(app, app.settings.workspace_path)))
+        else if (choice == 2 || (choice == 1 && WorkspaceSave(app, app.settings.workspace_path)))
         {
-            app_workspace_run(app, app.settings.unsaved_command, app.settings.unsaved_path);
+            AppWorkspaceRun(app, app.settings.unsaved_command, app.settings.unsaved_path);
         }
         ImGui::EndPopup();
     }
-    const bool save_as = menu_take(app.menu, Command::WorkspaceSaveAs);
-    if (menu_take(app.menu, Command::WorkspaceSave) || save_as)
+    const bool save_as = MenuTake(app.menu, Command::kWorkspaceSaveAs);
+    if (MenuTake(app.menu, Command::kWorkspaceSave) || save_as)
     {
         if (save_as || app.settings.workspace_path.empty())
         {
-            workspace_save_dialog(app);
+            WorkspaceSaveDialog(app);
         }
         else
         {
-            workspace_save(app, app.settings.workspace_path);
+            WorkspaceSave(app, app.settings.workspace_path);
         }
     }
-    draw_workspace_dialog(app);
+    DrawWorkspaceDialog(app);
 }
 
 } // namespace
 
-void app_before_frame(App& app)
+void AppBeforeFrame(App& app)
 {
     if (app.settings.pending_open.empty())
     {
         return;
     }
     const std::string path = std::exchange(app.settings.pending_open, {});
-    app_measurement_stop(app);
-    trace_clear(app.trace);
-    workspace_load(app, path);
+    AppMeasurementStop(app);
+    TraceClear(app.trace);
+    WorkspaceLoad(app, path);
 }
 
-void app_trace_save(App& app, const std::string& path)
+void AppTraceSave(App& app, const std::string& path)
 {
     // CSV carries the DBC columns (sender, name, decoded signals) next to the raw data: the view of
     // the trace window, for a spreadsheet or pandas. The bus formats below carry frames only.
-    if (iequals(std::filesystem::path(path).extension().string(), ".csv"))
+    if (Iequals(std::filesystem::path(path).extension().string(), ".csv"))
     {
-        const int64_t n = trace_write_csv(app, path);
+        const int64_t n = TraceWriteCsv(app, path);
         if (n < 0)
         {
-            log_error(std::format("Cannot write {}", path));
+            LogError(std::format("Cannot write {}", path));
         }
         else
         {
-            log_info(std::format("Saved {} frames with decoded signals to {}", n, path));
+            LogInfo(std::format("Saved {} frames with decoded signals to {}", n, path));
         }
         return;
     }
-    const auto format = trace_format_from_path(path);
+    const auto format = TraceFormatFromPath(path);
     if (!format)
     {
-        log_error(std::format("Unknown trace format for {} (use .asc, .blf, .candump, .csv, .log, .mf4, .pcap, .pcapng or .trc)", path));
+        LogError(std::format("Unknown trace format for {} (use .asc, .blf, .candump, .csv, .log, .mf4, .pcap, .pcapng or .trc)", path));
         return;
     }
     // ponytail: the whole trace in RAM (88 B per frame, a file view decoded); a chunked writer if
     // exports of 100M-frame files matter.
-    const std::vector<BusMessage> msgs = trace_copy(app.trace);
+    const std::vector<BusMessage> msgs = TraceCopy(app.trace);
     std::ofstream out(std::filesystem::path(path), std::ios::binary);
     if (!out)
     {
-        log_error(std::format("Cannot write {}", path));
+        LogError(std::format("Cannot write {}", path));
         return;
     }
-    write_trace_file(out, *format, msgs, [&app](uint16_t iface)
+    WriteTraceFile(out, *format, msgs, [&app](uint16_t iface)
     {
         return iface < app.ifaces.size() ? app.ifaces[iface].info.name : std::to_string(iface);
     });
-    log_info(std::format("Saved {} frames to {}", msgs.size(), path));
+    LogInfo(std::format("Saved {} frames to {}", msgs.size(), path));
 }
 
-void app_frame(App& app)
+void AppFrame(App& app)
 {
-    tasks_drain(app.tasks, app);
+    TasksDrain(app.tasks, app);
     for (auto& iface : app.ifaces)
     {
-        inbox_take(iface.inbox, app.rx_scratch);
+        InboxTake(iface.inbox, app.rx_scratch);
     }
-    rx_id_width_update(app); // 11 / 29-bit pre-selection in the frame editors
+    RxIdWidthUpdate(app); // 11 / 29-bit pre-selection in the frame editors
     for (auto& [uid, gen] : app.tx_generators)
     {
-        tx_generator_on_rx(gen, app.rx_scratch); // Generator rows triggered "On receive"
+        TxGeneratorOnRx(gen, app.rx_scratch); // Generator rows triggered "On receive"
     }
-    uds_window_on_rx(app.uds, app.rx_scratch); // learns ECU addresses from the traffic
-    trace_append_sorted(app.trace, app.rx_scratch);
-    signal_seen_update(app.signal_seen, app.trace, app.trace_file.get()); // incremental; a file by its id index
+    UdsWindowOnRx(app.uds, app.rx_scratch); // learns ECU addresses from the traffic
+    TraceAppendSorted(app.trace, app.rx_scratch);
+    SignalSeenUpdate(app.signal_seen, app.trace, app.trace_file.get()); // incremental; a file by its id index
     for (auto& [uid, panel] : app.instrument_panels)
     {
-        instrument_panel_ingest(panel, app.setup, app.trace); // only the frames appended since last time
+        InstrumentPanelIngest(panel, app.setup, app.trace); // only the frames appended since last time
     }
     for (auto& [uid, watch] : app.watch_windows)
     {
-        watch_ingest(watch, app.setup, app.trace);
+        WatchIngest(watch, app.setup, app.trace);
     }
-    draw_main_menu(app);
-    app_workspace_commands(app);
-    if (menu_take(app.menu, Command::MeasurementStart))
+    DrawMainMenu(app);
+    AppWorkspaceCommands(app);
+    if (MenuTake(app.menu, Command::kMeasurementStart))
     {
-        app_measurement_start(app);
+        AppMeasurementStart(app);
     }
-    if (menu_take(app.menu, Command::MeasurementStop))
+    if (MenuTake(app.menu, Command::kMeasurementStop))
     {
-        app_measurement_stop(app);
+        AppMeasurementStop(app);
     }
-    if (menu_take(app.menu, Command::Record))
+    if (MenuTake(app.menu, Command::kRecord))
     {
-        recorder_set_armed(app.recorder, app.menu.record_armed, app.measuring);
+        RecorderSetArmed(app.recorder, app.menu.record_armed, app.measuring);
     }
-    if (const auto now = std::chrono::steady_clock::now(); now - app.recorder_drained >= Recorder::drain_interval)
+    if (const auto now = std::chrono::steady_clock::now(); now - app.recorder_drained >= Recorder::kDrainInterval)
     {
         app.recorder_drained = now;
-        recorder_drain(app.recorder);
+        RecorderDrain(app.recorder);
     }
     // The recorder disarms itself on write errors and, without stay_armed, after a measurement.
     app.menu.record_armed = app.recorder.armed;
     app.menu.record_status = app.recorder.recording
         ? std::format("REC {} ({} frames)", app.recorder.file_path, app.recorder.frames_written)
         : std::string{};
-    if (menu_take(app.menu, Command::ReloadInterfaces) && !app.measuring)
+    if (MenuTake(app.menu, Command::kReloadInterfaces) && !app.measuring)
     {
         canblast_enabled = app.menu.canblaster; // Driver > CANblaster applies on reload
-        ifaces_enumerate(app.ifaces);
+        IfacesEnumerate(app.ifaces);
     }
-    if (menu_take(app.menu, Command::Setup) && !app.measuring)
+    if (MenuTake(app.menu, Command::kSetup) && !app.measuring)
     {
-        setup_dialog_open(app, app.setup_dialog);
+        SetupDialogOpen(app, app.setup_dialog);
     }
-    updater_poll(app, app.updater);
-    draw_updater(app, app.updater);
-    draw_status_bar(app, app.status_bar);
-    draw_measurement_error(app);
-    if (WorkspaceTab* tab = draw_workspace(app))
+    UpdaterPoll(app, app.updater);
+    DrawUpdater(app, app.updater);
+    DrawStatusBar(app, app.status_bar);
+    DrawMeasurementError(app);
+    if (WorkspaceTab* tab = DrawWorkspace(app))
     {
-        vim_window_nav(app.vim_windows, tab->uid); // Ctrl+w h/j/k/l/w, before the windows take the keys
-        draw_trace_window(app, app.trace_windows[tab->uid], *tab);
-        draw_log_window(app.log_window, *tab);
-        draw_can_status(app, app.can_status, *tab);
-        draw_tx_generator(app, *tab, app.tx_generators[tab->uid]);
-        draw_script_window(app, app.script, *tab);
-        draw_value_search(app, app.value_searches[tab->uid], *tab);
-        if (menu_take(app.menu, Command::NewReplayView))
+        VimWindowNav(app.vim_windows, tab->uid); // Ctrl+w h/j/k/l/w, before the windows take the keys
+        DrawTraceWindow(app, app.trace_windows[tab->uid], *tab);
+        DrawLogWindow(app.log_window, *tab);
+        DrawCanStatus(app, app.can_status, *tab);
+        DrawTxGenerator(app, *tab, app.tx_generators[tab->uid]);
+        DrawScriptWindow(app, app.script, *tab);
+        DrawValueSearch(app, app.value_searches[tab->uid], *tab);
+        if (MenuTake(app.menu, Command::kNewReplayView))
         {
             app.replays[tab->uid].open = true;
         }
         // Trace > Save / Export write the whole trace store (the same thing: the view keeps no
         // separate filtered copy); Import opens the file in this tab's Replay view.
-        if (menu_take(app.menu, Command::TraceSave) || menu_take(app.menu, Command::TraceExportFull))
+        if (MenuTake(app.menu, Command::kTraceSave) || MenuTake(app.menu, Command::kTraceExportFull))
         {
-            file_dialog_open(app.trace_file_dialog, FileDialogMode::Save, "Save Trace", app.recorder.config.folder + "/trace.asc",
+            FileDialogOpen(app.trace_file_dialog, FileDialogMode::kSave, "Save Trace", app.recorder.config.folder + "/trace.asc",
                              {{"Vector ASC", "*.asc"}, {"Linux candump", "*.candump *.log"}, {"MDF4", "*.mf4"},
                               {"PCAP", "*.pcap"}, {"PCAPng", "*.pcapng"}, {"PEAK PCAN trace", "*.trc"},
                               {"CSV with DBC columns", "*.csv"}});
         }
-        if (menu_take(app.menu, Command::TraceImportFull))
+        if (MenuTake(app.menu, Command::kTraceImportFull))
         {
-            file_dialog_open(app.trace_file_dialog, FileDialogMode::Open, "Import Trace", app.recorder.config.folder, trace_read_filters);
+            FileDialogOpen(app.trace_file_dialog, FileDialogMode::kOpen, "Import Trace", app.recorder.config.folder, kTraceReadFilters);
         }
-        for (const auto& path : file_dialog_draw(app.trace_file_dialog))
+        for (const auto& path : FileDialogDraw(app.trace_file_dialog))
         {
-            if (app.trace_file_dialog.mode == FileDialogMode::Save)
+            if (app.trace_file_dialog.mode == FileDialogMode::kSave)
             {
-                app_trace_save(app, path);
+                AppTraceSave(app, path);
             }
             else
             {
                 Replay& r = app.replays[tab->uid];
                 r.open = true;
-                replay_load(app, r, path);
+                ReplayLoad(app, r, path);
             }
         }
-        if (menu_take(app.menu, Command::NewLinControl))
+        if (MenuTake(app.menu, Command::kNewLinControl))
         {
             app.lin_controls[tab->uid].open = true;
         }
         if (const auto it = app.lin_controls.find(tab->uid); it != app.lin_controls.end())
         {
-            draw_lin_control(app, *tab, it->second);
+            DrawLinControl(app, *tab, it->second);
         }
-        if (menu_take(app.menu, Command::NewInstrumentPanel))
+        if (MenuTake(app.menu, Command::kNewInstrumentPanel))
         {
             app.instrument_panels[tab->uid].open = true;
         }
         if (const auto it = app.instrument_panels.find(tab->uid); it != app.instrument_panels.end())
         {
-            draw_instrument_panel(app, *tab, it->second);
+            DrawInstrumentPanel(app, *tab, it->second);
         }
-        if (menu_take(app.menu, Command::NewWatchWindow))
+        if (MenuTake(app.menu, Command::kNewWatchWindow))
         {
             app.watch_windows[tab->uid].open = true;
         }
         if (const auto it = app.watch_windows.find(tab->uid); it != app.watch_windows.end())
         {
-            draw_watch_window(app, *tab, it->second);
+            DrawWatchWindow(app, *tab, it->second);
         }
-        if (menu_take(app.menu, Command::NewUdsDiagnostics))
+        if (MenuTake(app.menu, Command::kNewUdsDiagnostics))
         {
             app.uds.open = true;
-            ImGui::SetWindowFocus(workspace_window_name(*tab, "UDS Diagnostics").c_str()); // open by default: bring the tab to the front
+            ImGui::SetWindowFocus(WorkspaceWindowName(*tab, "UDS Diagnostics").c_str()); // open by default: bring the tab to the front
         }
-        draw_uds_window(app, app.uds, *tab);
-        if (menu_take(app.menu, Command::NewDbcEditor))
+        DrawUdsWindow(app, app.uds, *tab);
+        if (MenuTake(app.menu, Command::kNewDbcEditor))
         {
             DbcEditorState& ed = app.dbc_editors[tab->uid];
             ed.open = true;
@@ -313,7 +313,7 @@ void app_frame(App& app)
                 {
                     if (!net.can_dbs.empty())
                     {
-                        dbc_editor_load(ed, *net.can_dbs.front(), net.can_dbs.front()->path);
+                        DbcEditorLoad(ed, *net.can_dbs.front(), net.can_dbs.front()->path);
                         break;
                     }
                 }
@@ -321,63 +321,63 @@ void app_frame(App& app)
         }
         if (const auto it = app.dbc_editors.find(tab->uid); it != app.dbc_editors.end())
         {
-            draw_dbc_editor(app, it->second, *tab);
+            DrawDbcEditor(app, it->second, *tab);
         }
     }
-    if (menu_take(app.menu, Command::ConditionalLogging))
+    if (MenuTake(app.menu, Command::kConditionalLogging))
     {
-        conditional_logging_open(app.conditional_logging);
+        ConditionalLoggingOpen(app.conditional_logging);
     }
-    macros_frame(app, app.macros);
-    conditional_logging_frame(app, app.conditional_logging);
-    draw_conditional_logging(app, app.conditional_logging);
-    draw_graph_windows(app, workspace_current(app.workspace));
-    draw_setup_dialog(app, app.setup_dialog);
-    draw_recording_dialog(app, app.recording_dialog);
-    draw_convert(app, app.convert);
-    draw_settings_dialog(app, app.settings_dialog);
+    MacrosFrame(app, app.macros);
+    ConditionalLoggingFrame(app, app.conditional_logging);
+    DrawConditionalLogging(app, app.conditional_logging);
+    DrawGraphWindows(app, WorkspaceCurrent(app.workspace));
+    DrawSetupDialog(app, app.setup_dialog);
+    DrawRecordingDialog(app, app.recording_dialog);
+    DrawConvert(app, app.convert);
+    DrawSettingsDialog(app, app.settings_dialog);
     for (auto& [uid, replay] : app.replays)
     {
         if (const auto it = std::ranges::find(app.workspace.tabs, uid, &WorkspaceTab::uid); it != app.workspace.tabs.end())
         {
-            draw_replay(app, *it, replay); // also runs autoplay for tabs not shown
+            DrawReplay(app, *it, replay); // also runs autoplay for tabs not shown
         }
     }
-    draw_help_overlay(app.menu); // "?"
-    ink_frame(app.ink);          // "ink" typed: ink over everything
-    // Handlers in this frame take their commands with menu_take(); whatever nobody took expires here.
+    DrawHelpOverlay(app.menu); // "?"
+    InkFrame(app.ink);          // "ink" typed: ink over everything
+    // Handlers in this frame take their commands with MenuTake(); whatever nobody took expires here.
     app.menu.pending.reset();
 }
 
-void app_init_interfaces(App& app)
+void AppInitInterfaces(App& app)
 {
-    grip_attach(app.tasks, app.ifaces); // GrIP GPIO reports / capability updates
+    GripAttach(app.tasks, app.ifaces); // GrIP GPIO reports / capability updates
     app.recorder.iface_name = [&app](uint16_t i) { return i < app.ifaces.size() ? app.ifaces[i].info.name : std::string{}; };
     if (app.recorder.config.folder.empty()) // not in the settings ini yet
     {
-        const std::filesystem::path home = platform_home_dir();
+        const std::filesystem::path home = PlatformHomeDir();
         app.recorder.config.folder = ((home.empty() ? "." : home) / "Documents" / "KrakenExplorer").string();
     }
-    app.rx_consumers.push_back({.fn = recorder_rx_consumer, .user = &app.recorder});
-    app.rx_consumers.push_back({.fn = python_rx_consumer, .user = &app.python});
-    app.rx_consumers.push_back({.fn = uds_client_rx, .user = &app.uds_client});
+    app.rx_consumers.push_back({.fn = RecorderRxConsumer, .user = &app.recorder});
+    app.rx_consumers.push_back({.fn = PythonRxConsumer, .user = &app.python});
+    app.rx_consumers.push_back({.fn = UdsClientRx, .user = &app.uds_client});
     canblast_enabled = app.menu.canblaster;
-    ifaces_enumerate(app.ifaces);
+    IfacesEnumerate(app.ifaces);
     if (app.setup.networks.empty())
     {
-        ifaces_default_setup(app.ifaces, app.setup);
+        IfacesDefaultSetup(app.ifaces, app.setup);
     }
 }
 
-void draw_measurement_error(App& app)
+void DrawMeasurementError(App& app)
 {
-    constexpr const char* title = "Cannot start measurement";
-    if (!app.measurement_error.empty() && !ImGui::IsPopupOpen(title))
+    constexpr const char* kTitle = "Cannot start measurement";
+    if (!app.measurement_error.empty() && !ImGui::IsPopupOpen(kTitle))
     {
-        ImGui::OpenPopup(title);
+        ImGui::OpenPopup(kTitle);
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         return;
     }
@@ -387,7 +387,7 @@ void draw_measurement_error(App& app)
     {
         app.measurement_error.clear();
         ImGui::CloseCurrentPopup();
-        setup_dialog_open(app, app.setup_dialog);
+        SetupDialogOpen(app, app.setup_dialog);
     }
     ImGui::SameLine();
     if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -398,7 +398,7 @@ void draw_measurement_error(App& app)
     ImGui::EndPopup();
 }
 
-void app_measurement_start(App& app)
+void AppMeasurementStart(App& app)
 {
     if (app.measuring)
     {
@@ -408,7 +408,7 @@ void app_measurement_start(App& app)
     {
         // No network yet (nothing was up at startup, or a vcan was just created): one per interface
         // that is up, as at startup, so Start works without a visit to the setup dialog.
-        ifaces_default_setup(app.ifaces, app.setup);
+        IfacesDefaultSetup(app.ifaces, app.setup);
     }
     int enabled = 0;
     for (const auto& net : app.setup.networks)
@@ -422,12 +422,12 @@ void app_measurement_start(App& app)
     {
         app.measurement_error = "No interface is selected.\n"
                                 "Open Setup Interface... and enable the bus to listen on.";
-        log_warning("Measurement not started: no interface selected");
+        LogWarning("Measurement not started: no interface selected");
         return;
     }
-    log_info("Starting measurement");
-    recorder_measurement_starting(app.recorder); // before the RX threads, so no first frame is missed
-    const int opened = ifaces_start(app.ifaces, app.setup, app.rx_consumers, app.tasks.wake);
+    LogInfo("Starting measurement");
+    RecorderMeasurementStarting(app.recorder); // before the RX threads, so no first frame is missed
+    const int opened = IfacesStart(app.ifaces, app.setup, app.rx_consumers, app.tasks.wake);
     std::string down;
     for (const auto& net : app.setup.networks)
     {
@@ -441,24 +441,24 @@ void app_measurement_start(App& app)
     }
     if (opened == 0)
     {
-        recorder_measurement_aborted(app.recorder); // nothing started: no empty file, still armed
+        RecorderMeasurementAborted(app.recorder); // nothing started: no empty file, still armed
         app.measurement_error = std::format("Could not open: {}.\n"
                                             "The interface is down or missing. Bring the link up "
                                             "(e.g. sudo ip link set can0 up),\n"
                                             "or pick another one in Setup Interface...", down);
-        log_warning(std::format("Measurement not started, could not open: {}", down));
+        LogWarning(std::format("Measurement not started, could not open: {}", down));
         return;
     }
     if (!down.empty())
     {
         down = std::format("Measurement started without: {}", down);
-        status_bar_notice(app.status_bar, down);
-        log_warning(down);
+        StatusBarNotice(app.status_bar, down);
+        LogWarning(down);
     }
     app.measuring = true;
 }
 
-void app_measurement_stop(App& app)
+void AppMeasurementStop(App& app)
 {
     if (!app.measuring)
     {
@@ -466,15 +466,15 @@ void app_measurement_stop(App& app)
     }
     for (auto& [uid, gen] : app.tx_generators)
     {
-        tx_generator_stop_all(gen); // cyclic rows off before their interfaces close
+        TxGeneratorStopAll(gen); // cyclic rows off before their interfaces close
     }
-    ifaces_stop(app.ifaces);
+    IfacesStop(app.ifaces);
     for (auto& iface : app.ifaces)
     {
-        inbox_take(iface.inbox, app.rx_scratch); // the last batches after the join
+        InboxTake(iface.inbox, app.rx_scratch); // the last batches after the join
     }
-    trace_append_sorted(app.trace, app.rx_scratch);
+    TraceAppendSorted(app.trace, app.rx_scratch);
     app.measuring = false;
-    recorder_measurement_stopped(app.recorder); // after the join: flushes the queue, writes the footer
-    log_info(std::format("Measurement stopped, {} frames in trace", trace_size(app.trace)));
+    RecorderMeasurementStopped(app.recorder); // after the join: flushes the queue, writes the footer
+    LogInfo(std::format("Measurement stopped, {} frames in trace", TraceSize(app.trace)));
 }

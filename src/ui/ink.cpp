@@ -30,17 +30,17 @@
 
 #include <imgui.h>
 
-bool ink_active(const InkState& s) noexcept
+bool InkActive(const InkState& s) noexcept
 {
     return s.started >= 0.0;
 }
 
-void ink_trigger(InkState& s)
+void InkTrigger(InkState& s)
 {
     std::minstd_rand rng(static_cast<unsigned>(ImGui::GetTime() * 1000.0) + 1u);
     std::uniform_real_distribution<float> u(0.0f, 1.0f);
     const ImVec2 size = ImGui::GetMainViewport()->Size;
-    constexpr float tau = 2.0f * std::numbers::pi_v<float>;
+    constexpr float kTau = 2.0f * std::numbers::pi_v<float>;
     s.blobs.clear();
     for (int i = 0; i < 12; ++i)
     {
@@ -52,13 +52,13 @@ void ink_trigger(InkState& s)
         for (int k = 0; k < 12; ++k)
         {
             const bool droplet = k >= 6; // the first 6 lobes sit on the rim, the rest fly off it
-            b.lobes[static_cast<std::size_t>(k * 3)] = (static_cast<float>(k) + u(rng)) * tau / 12.0f;
+            b.lobes[static_cast<std::size_t>(k * 3)] = (static_cast<float>(k) + u(rng)) * kTau / 12.0f;
             b.lobes[static_cast<std::size_t>(k * 3 + 1)] = droplet ? 1.4f + 1.4f * u(rng) : 0.6f + 0.3f * u(rng);
             b.lobes[static_cast<std::size_t>(k * 3 + 2)] = droplet ? 0.06f + 0.12f * u(rng) : 0.3f + 0.3f * u(rng);
         }
         for (int k = 0; k < 10; ++k)
         {
-            b.streaks[static_cast<std::size_t>(k * 3)] = (static_cast<float>(k) + u(rng)) * tau / 10.0f;
+            b.streaks[static_cast<std::size_t>(k * 3)] = (static_cast<float>(k) + u(rng)) * kTau / 10.0f;
             b.streaks[static_cast<std::size_t>(k * 3 + 1)] = 1.3f + 1.4f * u(rng);
             b.streaks[static_cast<std::size_t>(k * 3 + 2)] = 0.06f + 0.14f * u(rng);
         }
@@ -71,7 +71,7 @@ void ink_trigger(InkState& s)
                                .reach = size.y * (0.5f + 0.4f * u(rng)),
                                .sway = 0.08f + 0.1f * u(rng),
                                .curl = (u(rng) < 0.5f ? -1.0f : 1.0f) * (0.3f + 0.4f * u(rng)),
-                               .phase = tau * u(rng)});
+                               .phase = kTau * u(rng)});
     }
     s.started = ImGui::GetTime();
 }
@@ -79,32 +79,32 @@ void ink_trigger(InkState& s)
 namespace
 {
 
-void watch_typed(InkState& s)
+void WatchTyped(InkState& s)
 {
-    constexpr ImGuiKey code[] = {ImGuiKey_I, ImGuiKey_N, ImGuiKey_K};
+    constexpr ImGuiKey kCode[] = {ImGuiKey_I, ImGuiKey_N, ImGuiKey_K};
     if (ImGui::GetIO().WantTextInput)
     {
         return;
     }
-    if (ImGui::IsKeyPressed(code[s.typed], false))
+    if (ImGui::IsKeyPressed(kCode[s.typed], false))
     {
-        if (++s.typed == static_cast<int>(std::size(code)))
+        if (++s.typed == static_cast<int>(std::size(kCode)))
         {
             s.typed = 0;
-            ink_trigger(s);
+            InkTrigger(s);
         }
         return;
     }
-    for (ImGuiKey k : code)
+    for (ImGuiKey k : kCode)
     {
         if (ImGui::IsKeyPressed(k, false))
         {
-            s.typed = k == code[0] ? 1 : 0; // out of order: start over (an "i" may begin a new attempt)
+            s.typed = k == kCode[0] ? 1 : 0; // out of order: start over (an "i" may begin a new attempt)
         }
     }
 }
 
-float smoothstep(float x)
+float Smoothstep(float x)
 {
     x = std::clamp(x, 0.0f, 1.0f);
     return x * x * (3.0f - 2.0f * x);
@@ -112,10 +112,10 @@ float smoothstep(float x)
 
 // A tentacle up from the bottom edge: it rises in the first second, whips about, and sinks back as
 // the ink fades. Dark skin, darker edges, teal suckers along the inner side.
-void draw_tentacle(ImDrawList* dl, const InkTentacle& tc, float now, float fade, float bottom)
+void DrawTentacle(ImDrawList* dl, const InkTentacle& tc, float now, float fade, float bottom)
 {
-    constexpr int segments = 48;
-    const float rise = smoothstep(now / 0.9f) * fade;
+    constexpr int kSegments = 48;
+    const float rise = Smoothstep(now / 0.9f) * fade;
     if (rise <= 0.01f)
     {
         return;
@@ -133,30 +133,30 @@ void draw_tentacle(ImDrawList* dl, const InkTentacle& tc, float now, float fade,
         return ImVec2(tc.x + sway + curl, bottom - reach * t);
     };
     const auto half = [&](float t) { return reach * 0.11f * std::pow(1.0f - t, 0.7f) + 1.5f; };
-    for (int i = 0; i <= segments; ++i)
+    for (int i = 0; i <= kSegments; ++i)
     {
-        const float t = static_cast<float>(i) / segments;
+        const float t = static_cast<float>(i) / kSegments;
         dl->PathLineTo({centre(t).x - half(t), centre(t).y});
     }
-    for (int i = segments; i >= 0; --i)
+    for (int i = kSegments; i >= 0; --i)
     {
-        const float t = static_cast<float>(i) / segments;
+        const float t = static_cast<float>(i) / kSegments;
         dl->PathLineTo({centre(t).x + half(t), centre(t).y});
     }
     dl->PathFillConcave(skin);
     for (const float side : {-1.0f, 1.0f})
     {
-        for (int i = 0; i <= segments; ++i)
+        for (int i = 0; i <= kSegments; ++i)
         {
-            const float t = static_cast<float>(i) / segments;
+            const float t = static_cast<float>(i) / kSegments;
             dl->PathLineTo({centre(t).x + side * half(t), centre(t).y});
         }
         dl->PathStroke(edge, 0, 3.0f);
     }
     const float inner = tc.curl < 0.0f ? -1.0f : 1.0f; // suckers face the way the tip curls
-    for (int i = 2; i < segments * 9 / 10; i += 3)
+    for (int i = 2; i < kSegments * 9 / 10; i += 3)
     {
-        const float t = static_cast<float>(i) / segments;
+        const float t = static_cast<float>(i) / kSegments;
         const float row = (i / 3) % 2 == 0 ? 0.55f : 0.15f;
         const ImVec2 c{centre(t).x + inner * half(t) * row, centre(t).y};
         const float r = half(t) * (row > 0.5f ? 0.4f : 0.28f);
@@ -165,7 +165,7 @@ void draw_tentacle(ImDrawList* dl, const InkTentacle& tc, float now, float fade,
     }
 }
 
-void draw_blob(ImDrawList* dl, const InkBlob& b, float now, float fade)
+void DrawBlob(ImDrawList* dl, const InkBlob& b, float now, float fade)
 {
     const float t = now - b.delay;
     if (t < 0.0f)
@@ -210,36 +210,36 @@ void draw_blob(ImDrawList* dl, const InkBlob& b, float now, float fade)
     }
 }
 
-void draw_ink(InkState& s)
+void DrawInk(InkState& s)
 {
     const float now = static_cast<float>(ImGui::GetTime() - s.started);
-    if (now > ink_life + 0.5f)
+    if (now > kInkLife + 0.5f)
     {
         s.started = -1.0;
         s.blobs.clear();
         s.tentacles.clear();
         return;
     }
-    const float fade = std::clamp((ink_life - now) / 1.2f, 0.0f, 1.0f);
+    const float fade = std::clamp((kInkLife - now) / 1.2f, 0.0f, 1.0f);
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList(vp);
     for (const InkTentacle& tc : s.tentacles)
     {
-        draw_tentacle(dl, tc, now, fade, vp->Pos.y + vp->Size.y);
+        DrawTentacle(dl, tc, now, fade, vp->Pos.y + vp->Size.y);
     }
     for (const InkBlob& b : s.blobs)
     {
-        draw_blob(dl, b, now, fade);
+        DrawBlob(dl, b, now, fade);
     }
 }
 
 } // namespace
 
-void ink_frame(InkState& s)
+void InkFrame(InkState& s)
 {
-    watch_typed(s);
-    if (ink_active(s))
+    WatchTyped(s);
+    if (InkActive(s))
     {
-        draw_ink(s);
+        DrawInk(s);
     }
 }

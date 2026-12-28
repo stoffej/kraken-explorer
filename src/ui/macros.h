@@ -42,14 +42,14 @@ namespace pugi
 class xml_node;
 }
 
-enum class MacroStepKind : uint8_t { Send, Wait, Command, Script, Count };
+enum class MacroStepKind : uint8_t { kSend, kWait, kCommand, kScript, kCount };
 
 struct MacroStep
 {
-    MacroStepKind kind = MacroStepKind::Send;
+    MacroStepKind kind = MacroStepKind::kSend;
     BusMessage frame{.iface = UINT16_MAX};        // Send: frame.iface is the App::ifaces index
     int wait_ms = 100;                            // Wait
-    Command command = Command::MeasurementStart;  // Command: as if picked from the menu
+    Command command = Command::kMeasurementStart;  // Command: as if picked from the menu
     std::string script;                           // Script: a Python file, run in the Script window
 };
 
@@ -73,16 +73,16 @@ struct Macros
 
 // Worker thread body: the steps in order. Frames go out through iface_send, commands and scripts
 // through tasks (main thread); a stop request ends a wait at once. Clears running.
-void macro_run(std::stop_token stop, std::vector<MacroStep> steps, std::deque<Iface>& ifaces, Tasks& tasks,
+void MacroRun(std::stop_token stop, std::vector<MacroStep> steps, std::deque<Iface>& ifaces, Tasks& tasks,
                std::shared_ptr<std::atomic<bool>> running);
 
-// Starts the macro unless it is still running (false). macro_stop joins it.
-bool macro_start(App& app, Macro& m);
-void macro_stop(Macro& m);
+// Starts the macro unless it is still running (false). MacroStop joins it.
+bool MacroStart(App& app, Macro& m);
+void MacroStop(Macro& m);
 
 // Every frame: starts the macros whose chord was pressed and draws the "Macros" window while open.
-void macros_frame(App& app, Macros& macros);
+void MacrosFrame(App& app, Macros& macros);
 
 // Workspace persistence; a frame's interface is saved as driver + name, a command by its label.
-void macros_save_xml(const Macros& macros, const std::deque<Iface>& ifaces, pugi::xml_node el);
-void macros_load_xml(Macros& macros, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void MacrosSaveXml(const Macros& macros, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void MacrosLoadXml(Macros& macros, const std::deque<Iface>& ifaces, pugi::xml_node el);

@@ -50,7 +50,7 @@ using namespace std::chrono_literals;
 
 // LeakSanitizer reads this at start-up (ignored without sanitizers): CPython keeps interned
 // objects and module state alive past Py_Finalize. Linked into every binary that embeds Python.
-extern "C" const char* __lsan_default_suppressions()
+extern "C" const char* LsanDefaultSuppressions()
 {
     return "leak:libpython\nleak:_PyObject_\nleak:PyObject_\nleak:_PyMem_\nleak:PyMem_\n";
 }
@@ -58,8 +58,8 @@ extern "C" const char* __lsan_default_suppressions()
 namespace
 {
 
-constexpr std::size_t console_max_bytes = 1 << 20;
-constexpr std::size_t rx_queue_max = 10000;
+constexpr std::size_t kConsoleMaxBytes = 1 << 20;
+constexpr std::size_t kRxQueueMax = 10000;
 
 // One interpreter, one engine: the module functions reach the App through these.
 App* g_app = nullptr;
@@ -67,17 +67,17 @@ PyState* g_state = nullptr;
 
 // Runs fn on the main thread and waits, with the GIL released so the main thread (and other
 // Python threads) can run meanwhile. Call with the GIL held.
-void on_main(const std::function<void(App&)>& fn)
+void OnMain(const std::function<void(App&)>& fn)
 {
     py::gil_scoped_release release;
-    tasks_run_on_main_blocking(g_app->tasks, *g_app, [&fn](App& a) { fn(a); });
+    TasksRunOnMainBlocking(g_app->tasks, *g_app, [&fn](App& a) { fn(a); });
 }
 
 // Refreshes the worker-side copy of the setup and the interface names, at most once a
 // second. The databases are shared with the main thread's setup: a DBC reload while a
 // script runs is the same benign race as before the port.
 // ponytail: time based, since Setup::generation is not readable off the main thread. Atomic generation if the interval shows.
-void refresh_snapshot(PyState& s)
+void RefreshSnapshot(PyState& s)
 {
     const auto now = std::chrono::steady_clock::now();
     if (now - s.snapshot_time < 1s)
@@ -86,7 +86,7 @@ void refresh_snapshot(PyState& s)
     }
     Setup setup;
     std::vector<std::string> names;
-    on_main([&](App& a)
+    OnMain([&](App& a)
     {
         setup = a.setup;
         for (const Iface& i : a.ifaces)
@@ -102,16 +102,16 @@ void refresh_snapshot(PyState& s)
 
 // No interface to go by: searches every network, first match wins. An int matches the
 // id with or without the extended bit (bit 31 of the DBC raw id).
-const CanDbMessage* find_can_message(const Setup& setup, const py::object& name_or_id)
+const CanDbMessage* FindCanMessage(const Setup& setup, const py::object& name_or_id)
 {
     const bool by_name = py::isinstance<py::str>(name_or_id);
     const std::string name = by_name ? name_or_id.cast<std::string>() : std::string{};
-    const uint32_t id = by_name ? 0 : name_or_id.cast<uint32_t>() & can_id_mask_extended;
+    const uint32_t id = by_name ? 0 : name_or_id.cast<uint32_t>() & kCanIdMaskExtended;
     for (const SetupNetwork& net : setup.networks)
     {
         for (const CanDbMessage* m : net.can_messages | std::views::values)
         {
-            if (by_name ? m->name == name : (m->raw_id & can_id_mask_extended) == id)
+            if (by_name ? m->name == name : (m->raw_id & kCanIdMaskExtended) == id)
             {
                 return m;
             }
@@ -121,7 +121,7 @@ const CanDbMessage* find_can_message(const Setup& setup, const py::object& name_
 }
 
 // The signal-definition dict used by lookup() and find_message().
-py::dict message_dict(const CanDbMessage& msg)
+py::dict MessageDict(const CanDbMessage& msg)
 {
     py::list sigs;
     for (const CanDbSignal& sig : msg.signals)
@@ -161,7 +161,7 @@ py::dict message_dict(const CanDbMessage& msg)
     return result;
 }
 
-py::dict lin_frame_dict(const LinFrame& frame)
+py::dict LinFrameDict(const LinFrame& frame)
 {
     py::list sigs;
     for (const LinSignal& sig : frame.signals)
@@ -188,13 +188,13 @@ py::dict lin_frame_dict(const LinFrame& frame)
     return d;
 }
 
-std::string format_names()
+std::string FormatNames()
 {
     std::string out;
-    for (const TraceFileFormat format : trace_file_formats)
+    for (const TraceFileFormat format : kTraceFileFormats)
     {
         out += out.empty() ? "" : ", ";
-        out += trace_format_name(format);
+        out += TraceFormatName(format);
     }
     return out;
 }
@@ -202,7 +202,7 @@ std::string format_names()
 // kraken.send / send_periodic / lin_* without interface_id: the first open interface (the
 // measurement's; ids of interfaces outside the setup come first and are never open), LIN calls the
 // first open LIN one; else 0.
-uint16_t send_iface(std::optional<uint16_t> interface_id, bool lin = false)
+uint16_t SendIface(std::optional<uint16_t> interface_id, bool lin = false)
 {
     if (interface_id)
     {
@@ -212,7 +212,7 @@ uint16_t send_iface(std::optional<uint16_t> interface_id, bool lin = false)
     for (Iface& i : g_app->ifaces)
     {
         std::shared_lock lock(i.io_mutex);
-        if (i.open && (!lin || i.info.bus_type == BusType::LIN))
+        if (i.open && (!lin || i.info.bus_type == BusType::kLin))
         {
             return i.index;
         }
@@ -220,14 +220,14 @@ uint16_t send_iface(std::optional<uint16_t> interface_id, bool lin = false)
     return 0;
 }
 
-bool python_uds_send(const BusMessage& m)
+bool PythonUdsSend(const BusMessage& m)
 {
-    return m.iface < g_app->ifaces.size() && iface_send(g_app->ifaces[m.iface], m);
+    return m.iface < g_app->ifaces.size() && IfaceSend(g_app->ifaces[m.iface], m);
 }
 
 // LIN control calls follow the iface_send contract: shared io lock, only while open.
 template <class Fn>
-void with_open_iface(uint16_t interface_id, Fn fn)
+void WithOpenIface(uint16_t interface_id, Fn fn)
 {
     if (interface_id >= g_app->ifaces.size())
     {
@@ -242,7 +242,7 @@ void with_open_iface(uint16_t interface_id, Fn fn)
     }
 }
 
-std::string read_input_line(PyState& s)
+std::string ReadInputLine(PyState& s)
 {
     std::unique_lock lock(s.mutex);
     s.input_cv.wait(lock, [&s] { return !s.input_queue.empty() || s.stop_requested; });
@@ -255,7 +255,7 @@ std::string read_input_line(PyState& s)
     return line;
 }
 
-void stop_all_periodic(PyState& s)
+void StopAllPeriodic(PyState& s)
 {
     std::map<int, std::jthread> tasks;
     {
@@ -273,7 +273,7 @@ void stop_all_periodic(PyState& s)
 // <prefix>/lib/pythonX.Y with the binary in <prefix>/bin as in an AppImage, or the
 // Python.framework in a macOS .app's Contents/Frameworks) wins over the compiled-in prefix.
 // Distro installs have none and keep libpython's own.
-void set_bundled_python_home()
+void SetBundledPythonHome()
 {
     if (const char* home = std::getenv("PYTHONHOME"); home != nullptr && *home != '\0')
     {
@@ -281,7 +281,7 @@ void set_bundled_python_home()
     }
 #ifndef _WIN32 // there Python finds a runtime shipped next to the executable (python3xx.dll) by itself
     std::error_code ec;
-    const fs::path exe = platform_exe_path();
+    const fs::path exe = PlatformExePath();
     if (exe.empty())
     {
         return;
@@ -300,7 +300,7 @@ void set_bundled_python_home()
 #endif
 }
 
-constexpr const char* prelude = R"(
+constexpr const char* kPrelude = R"(
 import io
 import sys
 
@@ -365,16 +365,16 @@ def _kraken_excepthook(args):
 _threading.excepthook = _kraken_excepthook
 )";
 
-void worker_main(PyState& s, App& app, std::string code, std::string name)
+void WorkerMain(PyState& s, App& app, std::string code, std::string name)
 {
     const PyGILState_STATE gstate = PyGILState_Ensure();
     try
     {
         py::dict globals = py::globals();
         globals["_kraken_output"] = py::cpp_function(
-            [&s](const std::string& text, bool is_err) { python_console_append(s, text, is_err); });
+            [&s](const std::string& text, bool is_err) { PythonConsoleAppend(s, text, is_err); });
         globals["_kraken_stop_check"] = py::cpp_function([&s]() -> bool { return s.stop_requested.load(); });
-        globals["_kraken_input"] = py::cpp_function([&s]() -> std::string { return read_input_line(s); },
+        globals["_kraken_input"] = py::cpp_function([&s]() -> std::string { return ReadInputLine(s); },
                                                       py::call_guard<py::gil_scoped_release>());
         globals["_kraken_sleep"] = py::cpp_function([&s](double secs) -> bool
         {
@@ -382,7 +382,7 @@ void worker_main(PyState& s, App& app, std::string code, std::string name)
             s.rx_cv.wait_for(lock, std::chrono::duration<double>(secs), [&s] { return s.stop_requested.load(); });
             return s.stop_requested.load();
         }, py::call_guard<py::gil_scoped_release>());
-        py::exec(prelude);
+        py::exec(kPrelude);
         try
         {
             const py::module_ builtins = py::module_::import("builtins");
@@ -393,12 +393,12 @@ void worker_main(PyState& s, App& app, std::string code, std::string name)
             const std::string what = e.what();
             if (what.find("KeyboardInterrupt") == std::string::npos)
             {
-                python_console_append(s, what + "\n", true);
+                PythonConsoleAppend(s, what + "\n", true);
             }
         }
         // Threads the script started (daemon ones too) stop at their next traced line: wait
         // for them, or a sleeping one would wake into the next run once stop_requested clears.
-        python_stop(s); // also wakes threads sleeping in time.sleep
+        PythonStop(s); // also wakes threads sleeping in time.sleep
         PyEval_SetTrace(nullptr, nullptr); // this thread's own lines must not raise now
         const py::object script_threads = py::eval(
             "lambda: [t for t in _threading.enumerate()"
@@ -413,12 +413,12 @@ void worker_main(PyState& s, App& app, std::string code, std::string name)
     }
     catch (const std::exception& e)
     {
-        python_console_append(s, std::string(e.what()) + "\n", true);
+        PythonConsoleAppend(s, std::string(e.what()) + "\n", true);
     }
     PyGILState_Release(gstate);
 
     s.stop_requested = true; // also when the prelude failed
-    stop_all_periodic(s);
+    StopAllPeriodic(s);
     s.running = false;
     if (app.tasks.wake != nullptr)
     {
@@ -427,21 +427,21 @@ void worker_main(PyState& s, App& app, std::string code, std::string name)
 }
 
 // Python property pair for one bus_flag bit (extended / fd / rtr / brs).
-auto flag_getter(uint16_t flag)
+auto FlagGetter(uint16_t flag)
 {
-    return [flag](const BusMessage& msg) { return has_flag(msg, flag); };
+    return [flag](const BusMessage& msg) { return HasFlag(msg, flag); };
 }
 
-auto flag_setter(uint16_t flag)
+auto FlagSetter(uint16_t flag)
 {
     return [flag](BusMessage& msg, bool on) { msg.flags = on ? msg.flags | flag : msg.flags & ~flag; };
 }
 
 // Payload length for Message.dlc / set_data: a CAN FD length (0-8, 12, 16, ... 64), LIN 0-8.
 // Anything else raises instead of going out as an invalid frame.
-int checked_length(long long len, bool lin)
+int CheckedLength(long long len, bool lin)
 {
-    if (len < 0 || (lin ? len > 8 : std::ranges::find(bus_dlc_lengths, len) == bus_dlc_lengths.end()))
+    if (len < 0 || (lin ? len > 8 : std::ranges::find(kBusDlcLengths, len) == kBusDlcLengths.end()))
     {
         throw py::value_error(lin ? std::format("{} bytes: a LIN frame has 0-8", len)
                                   : std::format("{} bytes is not a CAN FD length (0-8, 12, 16, 20, 24, 32, 48, 64)", len));
@@ -467,23 +467,23 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         .def_property("id", [](const BusMessage& msg) { return msg.id; },
                       [](BusMessage& msg, uint32_t id) { msg.id = id; })
         .def_property("dlc", [](const BusMessage& msg) { return msg.len; },
-                      [](BusMessage& msg, int len) { set_length(msg, checked_length(len, msg.type == BusType::LIN)); })
-        .def_property("extended", flag_getter(bus_flag::extended), flag_setter(bus_flag::extended))
-        .def_property("fd", flag_getter(bus_flag::fd), flag_setter(bus_flag::fd))
-        .def_property("rtr", flag_getter(bus_flag::rtr), flag_setter(bus_flag::rtr))
-        .def_property("brs", flag_getter(bus_flag::brs), flag_setter(bus_flag::brs))
+                      [](BusMessage& msg, int len) { SetLength(msg, CheckedLength(len, msg.type == BusType::kLin)); })
+        .def_property("extended", FlagGetter(bus_flag::kExtended), FlagSetter(bus_flag::kExtended))
+        .def_property("fd", FlagGetter(bus_flag::kFd), FlagSetter(bus_flag::kFd))
+        .def_property("rtr", FlagGetter(bus_flag::kRtr), FlagSetter(bus_flag::kRtr))
+        .def_property("brs", FlagGetter(bus_flag::kBrs), FlagSetter(bus_flag::kBrs))
         .def_property_readonly("interface_id", [](const BusMessage& msg) { return msg.iface; })
         .def_property_readonly("timestamp", [](const BusMessage& msg) { return static_cast<double>(msg.ts_ns) / 1e9; })
-        .def_property_readonly("is_rx", [](const BusMessage& msg) { return !has_flag(msg, bus_flag::tx); })
-        .def_property_readonly("is_lin_sleep", [](const BusMessage& msg) { return has_flag(msg, bus_flag::lin_sleep); })
-        .def_property_readonly("is_lin_wakeup", [](const BusMessage& msg) { return has_flag(msg, bus_flag::lin_wakeup); })
+        .def_property_readonly("is_rx", [](const BusMessage& msg) { return !HasFlag(msg, bus_flag::kTx); })
+        .def_property_readonly("is_lin_sleep", [](const BusMessage& msg) { return HasFlag(msg, bus_flag::kLinSleep); })
+        .def_property_readonly("is_lin_wakeup", [](const BusMessage& msg) { return HasFlag(msg, bus_flag::kLinWakeup); })
         .def("get_byte", [](const BusMessage& msg, int i) -> uint8_t
         {
-            return i >= 0 && i < bus_max_data_bytes ? msg.data[static_cast<std::size_t>(i)] : 0;
+            return i >= 0 && i < kBusMaxDataBytes ? msg.data[static_cast<std::size_t>(i)] : 0;
         })
         .def("set_byte", [](BusMessage& msg, int i, uint8_t value)
         {
-            if (i >= 0 && i < bus_max_data_bytes)
+            if (i >= 0 && i < kBusMaxDataBytes)
             {
                 msg.data[static_cast<std::size_t>(i)] = value;
             }
@@ -495,28 +495,28 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         .def("set_data", [](BusMessage& msg, const py::bytes& data)
         {
             const std::string s = data;
-            const int n = checked_length(static_cast<long long>(s.size()), msg.type == BusType::LIN);
-            set_length(msg, n);
+            const int n = CheckedLength(static_cast<long long>(s.size()), msg.type == BusType::kLin);
+            SetLength(msg, n);
             msg.data.fill(0);
             std::copy_n(s.data(), n, reinterpret_cast<char*>(msg.data.data()));
         })
         .def_property("bustype",
-            [](const BusMessage& msg) -> std::string { return msg.type == BusType::LIN ? "LIN" : "CAN"; },
-            [](BusMessage& msg, const std::string& s) { msg.type = s == "LIN" ? BusType::LIN : BusType::CAN; })
+            [](const BusMessage& msg) -> std::string { return msg.type == BusType::kLin ? "LIN" : "CAN"; },
+            [](BusMessage& msg, const std::string& s) { msg.type = s == "LIN" ? BusType::kLin : BusType::kCan; })
         .def("__repr__", [](const BusMessage& msg)
         {
-            std::string r = msg.type == BusType::LIN ? "<kraken.LinMessage id=" : "<kraken.Message id=";
-            append_id(r, msg);
+            std::string r = msg.type == BusType::kLin ? "<kraken.LinMessage id=" : "<kraken.Message id=";
+            AppendId(r, msg);
             r += std::format(" dlc={} data=", msg.len);
-            append_bytes(r, std::span<const uint8_t>(msg.data.data(), msg.len), false);
+            AppendBytes(r, std::span<const uint8_t>(msg.data.data(), msg.len), false);
             r += ">";
             return r;
         });
 
     m.def("make_lin_message", [](uint8_t id, uint8_t dlc)
     {
-        BusMessage msg{.id = id, .type = BusType::LIN};
-        set_length(msg, checked_length(dlc, true));
+        BusMessage msg{.id = id, .type = BusType::kLin};
+        SetLength(msg, CheckedLength(dlc, true));
         return msg;
     }, py::arg("id"), py::arg("dlc") = 0);
 
@@ -524,7 +524,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     m.def("lin_sleep", [](std::optional<uint16_t> interface_id)
     {
-        with_open_iface(send_iface(interface_id, true), [](Iface& i)
+        WithOpenIface(SendIface(interface_id, true), [](Iface& i)
         {
             if (i.ops->lin_sleep_wakeup != nullptr) i.ops->lin_sleep_wakeup(i, false);
         });
@@ -532,7 +532,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     m.def("lin_wakeup", [](std::optional<uint16_t> interface_id)
     {
-        with_open_iface(send_iface(interface_id, true), [](Iface& i)
+        WithOpenIface(SendIface(interface_id, true), [](Iface& i)
         {
             if (i.ops->lin_sleep_wakeup != nullptr) i.ops->lin_sleep_wakeup(i, true);
         });
@@ -540,7 +540,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     m.def("lin_set_schedule_table", [](uint8_t table_index, std::optional<uint16_t> interface_id)
     {
-        with_open_iface(send_iface(interface_id, true), [table_index](Iface& i)
+        WithOpenIface(SendIface(interface_id, true), [table_index](Iface& i)
         {
             if (i.ops->lin_set_schedule != nullptr) i.ops->lin_set_schedule(i, table_index);
         });
@@ -548,7 +548,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     m.def("send", [](BusMessage& msg, std::optional<uint16_t> iface_arg)
     {
-        const uint16_t interface_id = send_iface(iface_arg);
+        const uint16_t interface_id = SendIface(iface_arg);
         if (interface_id >= g_app->ifaces.size())
         {
             throw py::value_error(std::format("no interface with id {}", interface_id));
@@ -558,7 +558,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         bool sent = false;
         {
             py::gil_scoped_release release;
-            sent = iface_send(g_app->ifaces[interface_id], copy);
+            sent = IfaceSend(g_app->ifaces[interface_id], copy);
         }
         if (!sent)
         {
@@ -615,7 +615,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     m.def("send_periodic", [](BusMessage msg, unsigned interval_ms, std::optional<uint16_t> iface_arg) -> int
     {
-        const uint16_t interface_id = send_iface(iface_arg);
+        const uint16_t interface_id = SendIface(iface_arg);
         PyState& s = *g_state;
         msg.iface = interface_id;
         std::scoped_lock lock(s.periodic_mutex);
@@ -626,7 +626,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
             {
                 if (interface_id < g_app->ifaces.size())
                 {
-                    iface_send(g_app->ifaces[interface_id], msg);
+                    IfaceSend(g_app->ifaces[interface_id], msg);
                 }
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(interval_ms);
                 while (std::chrono::steady_clock::now() < deadline)
@@ -651,7 +651,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     const auto uds_target = [](uint32_t tx_id, uint32_t rx_id, bool extended, std::optional<uint16_t> iface_arg,
                                bool fd, bool brs, std::optional<int> tx_ae, std::optional<int> rx_ae, int padding)
     {
-        UdsTarget t{.iface = send_iface(iface_arg), .tx_id = tx_id, .rx_id = rx_id, .extended = extended,
+        UdsTarget t{.iface = SendIface(iface_arg), .tx_id = tx_id, .rx_id = rx_id, .extended = extended,
                     .padding = static_cast<uint8_t>(padding), .fd = fd, .brs = brs, .tx_len = 64};
         if (tx_ae)
         {
@@ -676,7 +676,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         UdsResult r;
         {
             py::gil_scoped_release release;
-            r = uds_request(g_app->uds_client, python_uds_send, t,
+            r = UdsRequest(g_app->uds_client, PythonUdsSend, t,
                             std::span(reinterpret_cast<const uint8_t*>(req.data()), req.size()), timing);
         }
         if (r.error.starts_with("no response"))
@@ -714,7 +714,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
                                  std::optional<bool> extended, uint32_t first, uint32_t last,
                                  const std::vector<uint8_t>& candidates, uint8_t tester, double wait)
     {
-        const uint16_t interface_id = send_iface(iface_arg);
+        const uint16_t interface_id = SendIface(iface_arg);
         std::vector<py::dict> out;
         std::vector<UdsEcu> found;
         const auto w = std::chrono::milliseconds(static_cast<int64_t>(wait * 1000.0));
@@ -735,13 +735,13 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
                     s.tester = tester;
                     s.candidates = candidates;
                     s.wait = w;
-                    const auto f = uds_sweep(g_app->uds_client, python_uds_send, s);
+                    const auto f = RunUdsSweep(g_app->uds_client, PythonUdsSend, s);
                     found.insert(found.end(), f.begin(), f.end());
                 }
             }
             else
             {
-                found = uds_scan(g_app->uds_client, python_uds_send, interface_id,
+                found = UdsScan(g_app->uds_client, PythonUdsSend, interface_id,
                                  w.count() ? w : std::chrono::milliseconds(300), {}, tester);
             }
         }
@@ -766,18 +766,18 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         std::vector<UdsServiceProbe> probes;
         {
             py::gil_scoped_release release;
-            probes = uds_service_scan(g_app->uds_client, python_uds_send, t, timing);
+            probes = UdsServiceScan(g_app->uds_client, PythonUdsSend, t, timing);
         }
         std::vector<py::dict> out;
         for (const UdsServiceProbe& p : probes)
         {
-            if (!p.supported())
+            if (!p.Supported())
             {
                 continue;
             }
             py::dict d;
             d["sid"] = p.sid;
-            d["name"] = uds_service_name(p.sid);
+            d["name"] = UdsServiceName(p.sid);
             out.push_back(d);
         }
         return out;
@@ -794,7 +794,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         std::vector<UdsDidValue> dids;
         {
             py::gil_scoped_release release;
-            dids = uds_did_scan(g_app->uds_client, python_uds_send, t, static_cast<uint16_t>(first),
+            dids = UdsDidScan(g_app->uds_client, PythonUdsSend, t, static_cast<uint16_t>(first),
                                 static_cast<uint16_t>(last), timing);
         }
         std::vector<py::dict> out;
@@ -802,7 +802,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         {
             py::dict d;
             d["did"] = v.did;
-            d["name"] = std::string(uds_did_name(v.did));
+            d["name"] = std::string(UdsDidName(v.did));
             d["data"] = py::bytes(reinterpret_cast<const char*>(v.data.data()), v.data.size());
             out.push_back(d);
         }
@@ -815,12 +815,12 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     {
         const std::string rq = request;
         const std::string rs = response;
-        return uds_describe(std::span(reinterpret_cast<const uint8_t*>(rq.data()), rq.size()),
+        return UdsDescribe(std::span(reinterpret_cast<const uint8_t*>(rq.data()), rq.size()),
                             std::span(reinterpret_cast<const uint8_t*>(rs.data()), rs.size()));
     }, "Readable text for a UDS response (DID / DTC / NRC names).",
        py::arg("request"), py::arg("response"));
 
-    m.def("uds_did_name", [](uint16_t did) { return std::string(uds_did_name(did)); },
+    m.def("uds_did_name", [](uint16_t did) { return std::string(UdsDidName(did)); },
           "ISO 14229-1 name of a standard data identifier (empty if not standard).", py::arg("did"));
 
     // --- Trace access (main thread) ---
@@ -828,7 +828,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("get_trace", [](int count)
     {
         std::vector<BusMessage> snapshot;
-        on_main([&](App& a) { snapshot = trace_copy(a.trace); });
+        OnMain([&](App& a) { snapshot = TraceCopy(a.trace); });
         if (count > 0 && static_cast<size_t>(count) < snapshot.size())
         {
             snapshot.erase(snapshot.begin(), snapshot.end() - count);
@@ -839,52 +839,52 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("trace_size", []() -> int
     {
         uint64_t size = 0;
-        on_main([&](App& a) { size = trace_size(a.trace); });
+        OnMain([&](App& a) { size = TraceSize(a.trace); });
         return static_cast<int>(size);
     });
 
-    m.def("clear_trace", []() { on_main([](App& a) { trace_clear(a.trace); }); });
+    m.def("clear_trace", []() { OnMain([](App& a) { TraceClear(a.trace); }); });
 
     m.def("save_trace", [](const std::string& path, const py::object& format)
     {
         // An explicit format wins; otherwise infer from the extension. Unlike the GUI save
         // dialog an unrecognised name is an error, not a silent fallback to ASC.
         std::optional<TraceFileFormat> resolved;
-        if (format.is_none() && iequals(std::filesystem::path(path).extension().string(), ".csv"))
+        if (format.is_none() && Iequals(std::filesystem::path(path).extension().string(), ".csv"))
         {
             // ponytail: the CSV writer (DBC columns) lives in the UI layer; kraken_python cannot link it.
             throw py::value_error("CSV with decoded signals is written by Trace > Save Trace to File or REST POST /trace/save");
         }
         if (format.is_none())
         {
-            resolved = trace_format_from_path(path);
+            resolved = TraceFormatFromPath(path);
             if (!resolved)
             {
                 throw py::value_error(std::format("cannot infer trace format from '{}'; pass format=... (one of {})",
-                                                  path, format_names()));
+                                                  path, FormatNames()));
             }
         }
         else
         {
             const std::string name = format.cast<std::string>();
-            resolved = trace_format_from_name(name);
+            resolved = TraceFormatFromName(name);
             if (!resolved)
             {
-                throw py::value_error(std::format("unknown trace format '{}'; expected one of {}", name, format_names()));
+                throw py::value_error(std::format("unknown trace format '{}'; expected one of {}", name, FormatNames()));
             }
         }
         PyState& s = *g_state;
-        refresh_snapshot(s);
+        RefreshSnapshot(s);
         const std::vector<std::string> names = s.iface_names;
         std::vector<BusMessage> msgs;
-        on_main([&](App& a) { msgs = trace_copy(a.trace); });
+        OnMain([&](App& a) { msgs = TraceCopy(a.trace); });
         py::gil_scoped_release release; // plain file IO from here on
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         if (!out)
         {
             throw std::runtime_error(std::format("cannot open '{}' for writing", path));
         }
-        write_trace_file(out, *resolved, msgs,
+        WriteTraceFile(out, *resolved, msgs,
                          [&names](uint16_t i) { return i < names.size() ? names[i] : std::string{}; });
         out.close();
         if (!out)
@@ -902,24 +902,24 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("measurement_running", []() -> bool
     {
         bool running = false;
-        on_main([&](App& a) { running = a.measuring; });
+        OnMain([&](App& a) { running = a.measuring; });
         return running;
     });
 
     m.def("start_measurement", []() -> bool
     {
-        // app_frame takes the command after its task drain, so the next task sees the result.
-        on_main([](App& a) { a.menu.pending.set(static_cast<std::size_t>(Command::MeasurementStart)); });
+        // AppFrame takes the command after its task drain, so the next task sees the result.
+        OnMain([](App& a) { a.menu.pending.set(static_cast<std::size_t>(Command::kMeasurementStart)); });
         bool running = false;
-        on_main([&](App& a) { running = a.measuring; });
+        OnMain([&](App& a) { running = a.measuring; });
         return running;
     });
 
     m.def("stop_measurement", []() -> bool
     {
-        on_main([](App& a) { a.menu.pending.set(static_cast<std::size_t>(Command::MeasurementStop)); });
+        OnMain([](App& a) { a.menu.pending.set(static_cast<std::size_t>(Command::kMeasurementStop)); });
         bool running = false;
-        on_main([&](App& a) { running = a.measuring; });
+        OnMain([&](App& a) { running = a.measuring; });
         return !running;
     });
 
@@ -935,7 +935,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
             std::string state;
         };
         std::vector<Row> rows;
-        on_main([&](App& a)
+        OnMain([&](App& a)
         {
             for (Iface& i : a.ifaces)
             {
@@ -951,8 +951,8 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
                     continue;
                 }
                 IfaceStats stats;
-                rows.push_back({.id = i.index, .name = i.info.name, .lin = i.info.bus_type == BusType::LIN,
-                                .state = iface_stats(i, stats) ? iface_state_name(stats.state) : ""});
+                rows.push_back({.id = i.index, .name = i.info.name, .lin = i.info.bus_type == BusType::kLin,
+                                .state = ReadIfaceStats(i, stats) ? IfaceStateName(stats.state) : ""});
             }
         });
         py::list result;
@@ -972,19 +972,19 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("interface_name", [](uint16_t id) -> std::string
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
+        RefreshSnapshot(s);
         return id < s.iface_names.size() ? s.iface_names[id] : std::string{};
     });
 
     m.def("interface_state", [](uint16_t interface_id) -> std::string
     {
         std::string state;
-        on_main([&](App& a)
+        OnMain([&](App& a)
         {
             IfaceStats stats;
-            if (interface_id < a.ifaces.size() && iface_stats(a.ifaces[interface_id], stats))
+            if (interface_id < a.ifaces.size() && ReadIfaceStats(a.ifaces[interface_id], stats))
             {
-                state = iface_state_name(stats.state);
+                state = IfaceStateName(stats.state);
             }
         });
         return state;
@@ -992,17 +992,17 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     // --- Logging ---
 
-    m.def("log", [](const std::string& text) { log_info(text); });
-    m.def("log_info", [](const std::string& text) { log_info(text); });
-    m.def("log_warning", [](const std::string& text) { log_warning(text); });
-    m.def("log_error", [](const std::string& text) { log_error(text); });
+    m.def("log", [](const std::string& text) { LogInfo(text); });
+    m.def("log_info", [](const std::string& text) { LogInfo(text); });
+    m.def("log_warning", [](const std::string& text) { LogWarning(text); });
+    m.def("log_error", [](const std::string& text) { LogError(text); });
 
     // --- DBC access (worker-side snapshot of the setup) ---
 
     m.def("databases", []()
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
+        RefreshSnapshot(s);
         py::list result;
         for (const SetupNetwork& net : s.setup.networks)
         {
@@ -1038,8 +1038,8 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("decode", [](const BusMessage& msg) -> py::object
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
-        const CanDbMessage* db = setup_find_can_message(s.setup, msg);
+        RefreshSnapshot(s);
+        const CanDbMessage* db = SetupFindCanMessage(s.setup, msg);
         if (db == nullptr)
         {
             return py::none();
@@ -1047,18 +1047,18 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         py::dict sigs;
         for (const CanDbSignal& sig : db->signals)
         {
-            if (!can_signal_present(*db, sig, msg))
+            if (!CanSignalPresent(*db, sig, msg))
             {
                 continue;
             }
-            const uint64_t raw = can_signal_extract_raw(sig, msg);
+            const uint64_t raw = CanSignalExtractRaw(sig, msg);
             py::dict info;
-            info["value"] = can_signal_raw_to_physical(sig, raw);
+            info["value"] = CanSignalRawToPhysical(sig, raw);
             info["raw"] = raw;
             info["unit"] = sig.unit;
             info["min"] = sig.min;
             info["max"] = sig.max;
-            if (const std::string_view name = can_signal_value_name(sig, raw); !name.empty())
+            if (const std::string_view name = CanSignalValueName(sig, raw); !name.empty())
             {
                 info["value_name"] = std::string(name);
             }
@@ -1078,49 +1078,49 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("lookup", [](const BusMessage& msg) -> py::object
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
-        const CanDbMessage* db = setup_find_can_message(s.setup, msg);
-        return db != nullptr ? py::object(message_dict(*db)) : py::none();
+        RefreshSnapshot(s);
+        const CanDbMessage* db = SetupFindCanMessage(s.setup, msg);
+        return db != nullptr ? py::object(MessageDict(*db)) : py::none();
     }, py::arg("msg"));
 
     // By name (str) or raw id (int); the same dict as lookup(), or None.
     m.def("find_message", [](const py::object& name_or_id) -> py::object
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
-        const CanDbMessage* db = find_can_message(s.setup, name_or_id);
-        return db != nullptr ? py::object(message_dict(*db)) : py::none();
+        RefreshSnapshot(s);
+        const CanDbMessage* db = FindCanMessage(s.setup, name_or_id);
+        return db != nullptr ? py::object(MessageDict(*db)) : py::none();
     }, py::arg("name_or_id"));
 
     m.def("signal_value", [](const BusMessage& msg, const std::string& signal_name) -> py::object
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
-        const CanDbMessage* db = setup_find_can_message(s.setup, msg);
-        const CanDbSignal* sig = db != nullptr ? can_db_find_signal(*db, signal_name) : nullptr;
-        return sig != nullptr ? py::cast(can_signal_extract_physical(*sig, msg)) : py::none();
+        RefreshSnapshot(s);
+        const CanDbMessage* db = SetupFindCanMessage(s.setup, msg);
+        const CanDbSignal* sig = db != nullptr ? CanDbFindSignal(*db, signal_name) : nullptr;
+        return sig != nullptr ? py::cast(CanSignalExtractPhysical(*sig, msg)) : py::none();
     }, py::arg("msg"), py::arg("signal_name"));
 
     // Builds a Message with the DBC id and DLC from physical signal values.
     m.def("encode", [](const py::object& name_or_id, const py::dict& values) -> BusMessage
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
-        const CanDbMessage* db = find_can_message(s.setup, name_or_id);
+        RefreshSnapshot(s);
+        const CanDbMessage* db = FindCanMessage(s.setup, name_or_id);
         if (db == nullptr)
         {
             throw py::value_error("message not found in loaded DBC databases");
         }
-        BusMessage msg{.id = db->raw_id & can_id_mask_extended};
+        BusMessage msg{.id = db->raw_id & kCanIdMaskExtended};
         if ((db->raw_id & 0x80000000u) != 0)
         {
-            msg.flags |= bus_flag::extended;
+            msg.flags |= bus_flag::kExtended;
         }
-        set_length(msg, db->dlc);
+        SetLength(msg, db->dlc);
         for (const auto& item : values)
         {
             const std::string name = item.first.cast<std::string>();
-            const CanDbSignal* sig = can_db_find_signal(*db, name);
+            const CanDbSignal* sig = CanDbFindSignal(*db, name);
             if (sig == nullptr)
             {
                 throw py::value_error("signal not found in DBC: " + name);
@@ -1129,7 +1129,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
             {
                 throw py::value_error(std::format("signal '{}' has factor=0 in DBC - cannot encode", name));
             }
-            can_signal_inject_physical(*sig, msg, item.second.cast<double>());
+            CanSignalInjectPhysical(*sig, msg, item.second.cast<double>());
         }
         return msg;
     }, py::arg("name_or_id"), py::arg("values"));
@@ -1139,7 +1139,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("lin_databases", []()
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
+        RefreshSnapshot(s);
         py::list result;
         for (const SetupNetwork& net : s.setup.networks)
         {
@@ -1154,7 +1154,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
                 py::list frames;
                 for (const auto& [id, frame] : db->frames)
                 {
-                    frames.append(lin_frame_dict(frame));
+                    frames.append(LinFrameDict(frame));
                 }
                 info["frames"] = frames;
                 result.append(info);
@@ -1166,7 +1166,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("find_lin_frame", [](const py::object& name_or_id) -> py::object
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
+        RefreshSnapshot(s);
         for (const SetupNetwork& net : s.setup.networks)
         {
             for (const auto& db : net.lin_dbs)
@@ -1174,7 +1174,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
                 const LinFrame* frame = nullptr;
                 if (py::isinstance<py::str>(name_or_id))
                 {
-                    frame = lin_db_find_frame(*db, name_or_id.cast<std::string>());
+                    frame = LinDbFindFrame(*db, name_or_id.cast<std::string>());
                 }
                 else if (const auto it = db->frames.find(static_cast<uint8_t>(name_or_id.cast<int>())); it != db->frames.end())
                 {
@@ -1182,7 +1182,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
                 }
                 if (frame != nullptr)
                 {
-                    return lin_frame_dict(*frame);
+                    return LinFrameDict(*frame);
                 }
             }
         }
@@ -1193,8 +1193,8 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("decode_lin", [](const BusMessage& msg) -> py::object
     {
         PyState& s = *g_state;
-        refresh_snapshot(s);
-        const LinFrame* frame = setup_find_lin_frame(s.setup, msg);
+        RefreshSnapshot(s);
+        const LinFrame* frame = SetupFindLinFrame(s.setup, msg);
         if (frame == nullptr)
         {
             return py::none();
@@ -1203,12 +1203,12 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
         py::dict sigs;
         for (const LinSignal& sig : frame->signals)
         {
-            const uint64_t raw = lin_signal_extract_raw(sig, payload);
+            const uint64_t raw = LinSignalExtractRaw(sig, payload);
             py::dict info;
-            info["value"] = lin_signal_raw_to_physical(sig, raw);
+            info["value"] = LinSignalRawToPhysical(sig, raw);
             info["raw"] = raw;
             info["unit"] = sig.unit;
-            if (const std::string_view name = lin_signal_value_name(sig, raw); !name.empty())
+            if (const std::string_view name = LinSignalValueName(sig, raw); !name.empty())
             {
                 info["value_name"] = std::string(name);
             }
@@ -1225,7 +1225,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 
     m.def("e2e_p2_compute_crc", [](const BusMessage& msg, uint16_t data_id) -> uint8_t
     {
-        return e2e_p2_compute_crc(msg, data_id);
+        return E2eP2ComputeCrc(msg, data_id);
     }, py::arg("msg"), py::arg("data_id"),
        "Compute AUTOSAR E2E Profile 2 CRC-8H2F over msg. Byte 0 is treated as 0x00; byte 1 "
        "must already hold the counter nibble. Returns the CRC byte without modifying the message.");
@@ -1233,7 +1233,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
     m.def("e2e_p2_protect", [](BusMessage& msg, uint16_t data_id, uint8_t counter)
     {
         msg.data[1] = counter & 0x0Fu;
-        msg.data[0] = e2e_p2_compute_crc(msg, data_id);
+        msg.data[0] = E2eP2ComputeCrc(msg, data_id);
     }, py::arg("msg"), py::arg("data_id"), py::arg("counter"),
        "Write the AUTOSAR E2E Profile 2 header into msg in place: counter nibble in byte 1, "
        "then the CRC in byte 0.");
@@ -1243,7 +1243,7 @@ PYBIND11_EMBEDDED_MODULE(kraken, m)
 // Engine
 // ---------------------------------------------------------------------------
 
-void python_console_append(PyState& s, std::string text, bool error)
+void PythonConsoleAppend(PyState& s, std::string text, bool error)
 {
     if (text.empty())
     {
@@ -1259,7 +1259,7 @@ void python_console_append(PyState& s, std::string text, bool error)
     {
         s.console.push_back({.text = std::move(text), .error = error});
     }
-    while (s.console_bytes > console_max_bytes)
+    while (s.console_bytes > kConsoleMaxBytes)
     {
         std::string& front = s.console.front().text;
         if (s.console.size() > 1)
@@ -1269,7 +1269,7 @@ void python_console_append(PyState& s, std::string text, bool error)
         }
         else
         {
-            const std::size_t drop = front.size() - console_max_bytes / 2;
+            const std::size_t drop = front.size() - kConsoleMaxBytes / 2;
             front.erase(0, drop);
             s.console_bytes -= drop;
         }
@@ -1277,7 +1277,7 @@ void python_console_append(PyState& s, std::string text, bool error)
     ++s.console_total;
 }
 
-void python_console_clear(PyState& s)
+void PythonConsoleClear(PyState& s)
 {
     std::scoped_lock lock(s.mutex);
     s.console.clear();
@@ -1285,14 +1285,14 @@ void python_console_clear(PyState& s)
     ++s.console_total;
 }
 
-void python_rx_consumer(void* user, const BusMessage& msg)
+void PythonRxConsumer(void* user, const BusMessage& msg)
 {
     PyState& s = *static_cast<PyState*>(user);
     if (!s.running.load(std::memory_order_relaxed))
     {
         return;
     }
-    if (msg.type == BusType::CAN && has_flag(msg, bus_flag::tx) && !s.echo_tx.load(std::memory_order_relaxed))
+    if (msg.type == BusType::kCan && HasFlag(msg, bus_flag::kTx) && !s.echo_tx.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -1300,12 +1300,12 @@ void python_rx_consumer(void* user, const BusMessage& msg)
         std::scoped_lock lock(s.mutex);
         const PyRxFilter& f = s.filter;
         if (f.active && ((msg.id & f.mask) != (f.id & f.mask)
-                         || (f.extended.has_value() && has_flag(msg, bus_flag::extended) != *f.extended)
+                         || (f.extended.has_value() && HasFlag(msg, bus_flag::kExtended) != *f.extended)
                          || (f.iface.has_value() && msg.iface != *f.iface)))
         {
             return;
         }
-        if (s.rx_queue.size() < rx_queue_max)
+        if (s.rx_queue.size() < kRxQueueMax)
         {
             s.rx_queue.push_back(msg);
             s.rx_cv.notify_one();
@@ -1314,12 +1314,12 @@ void python_rx_consumer(void* user, const BusMessage& msg)
     }
     if (s.rx_dropped.fetch_add(1, std::memory_order_relaxed) == 0)
     {
-        log_warning("Python: receive() queue full (" + std::to_string(rx_queue_max)
+        LogWarning("Python: receive() queue full (" + std::to_string(kRxQueueMax)
                     + " frames), dropping frames; see kraken.rx_dropped()");
     }
 }
 
-void python_input(PyState& s, std::string line)
+void PythonInput(PyState& s, std::string line)
 {
     if (!s.running)
     {
@@ -1334,22 +1334,22 @@ void python_input(PyState& s, std::string line)
     s.input_cv.notify_one();
 }
 
-bool python_run(App& app, PyState& s, std::string code, std::string name)
+bool PythonRun(App& app, PyState& s, std::string code, std::string name)
 {
     g_app = &app;
     g_state = &s;
     if (s.running)
     {
-        python_console_append(s, "A script is already running.\n", true);
+        PythonConsoleAppend(s, "A script is already running.\n", true);
         return false;
     }
-    python_poll(s);
-    python_console_clear(s);
+    PythonPoll(s);
+    PythonConsoleClear(s);
     if (s.main_thread_state == nullptr)
     {
         if (s.init_error.empty())
         {
-            set_bundled_python_home();
+            SetBundledPythonHome();
             try
             {
                 py::initialize_interpreter(false); // no SIGINT handler: Ctrl+C still ends the app
@@ -1361,7 +1361,7 @@ bool python_run(App& app, PyState& s, std::string code, std::string name)
         }
         if (!s.init_error.empty())
         {
-            python_console_append(s, "Python interpreter failed to initialize: " + s.init_error + "\n", true);
+            PythonConsoleAppend(s, "Python interpreter failed to initialize: " + s.init_error + "\n", true);
             return false;
         }
         s.main_thread_state = PyEval_SaveThread(); // the main thread never holds the GIL again
@@ -1376,11 +1376,11 @@ bool python_run(App& app, PyState& s, std::string code, std::string name)
     s.stop_requested = false;
     s.running = true;
     s.worker = std::jthread([&s, &app, code = std::move(code), name = std::move(name)]() mutable
-                            { worker_main(s, app, std::move(code), std::move(name)); });
+                            { WorkerMain(s, app, std::move(code), std::move(name)); });
     return true;
 }
 
-void python_stop(PyState& s)
+void PythonStop(PyState& s)
 {
     s.stop_requested = true;
     std::scoped_lock lock(s.mutex);
@@ -1388,7 +1388,7 @@ void python_stop(PyState& s)
     s.input_cv.notify_all();
 }
 
-void python_poll(PyState& s)
+void PythonPoll(PyState& s)
 {
     if (!s.running && s.worker.joinable())
     {
@@ -1396,17 +1396,17 @@ void python_poll(PyState& s)
     }
 }
 
-void python_shutdown(App& app, PyState& s)
+void PythonShutdown(App& app, PyState& s)
 {
-    python_stop(s);
+    PythonStop(s);
     // ponytail: time.sleep() is interruptible (prelude); a script blocked in another C call (socket recv) delays exit until it returns.
     while (s.running)
     {
-        tasks_drain(app.tasks, app); // the script may be waiting on a main-thread call
+        TasksDrain(app.tasks, app); // the script may be waiting on a main-thread call
         std::this_thread::sleep_for(10ms);
     }
-    python_poll(s);
-    stop_all_periodic(s);
+    PythonPoll(s);
+    StopAllPeriodic(s);
     if (s.main_thread_state != nullptr)
     {
         PyEval_RestoreThread(static_cast<PyThreadState*>(s.main_thread_state));

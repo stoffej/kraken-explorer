@@ -24,6 +24,9 @@
 
 #pragma once
 
+// CANlib's own names: they are looked up in the library by these strings and match Kvaser's documentation.
+// NOLINTBEGIN(readability-identifier-naming)
+
 #include <cstddef>
 
 using canHandle = int;
@@ -93,3 +96,5 @@ struct Canlib
 // The library, loaded (dlopen "libcanlib.so.1", then "libcanlib.so"; "canlib32.dll" on Windows) and initialised on the
 // first call; nullptr when it is not installed, which the driver reports as "no channels".
 const Canlib* canlib_load();
+
+// NOLINTEND(readability-identifier-naming)

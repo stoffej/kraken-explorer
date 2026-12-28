@@ -34,13 +34,13 @@
 namespace
 {
 
-using PayloadBits = std::bitset<bus_max_data_bytes * 8>;
+using PayloadBits = std::bitset<kBusMaxDataBytes * 8>;
 
 // The payload bits a signal covers, in the sequential MSB-first numbering that
-// CanDbSignal::start_bit uses for Motorola signals. Mirrors extract_raw_signal: a
+// CanDbSignal::start_bit uses for Motorola signals. Mirrors ExtractRawSignal: a
 // Motorola signal runs forward from start_bit; an Intel signal's bits count LSB-first
 // within each byte, so bit b of its range is byte b/8, MSB-first position 7 - b%8.
-[[nodiscard]] PayloadBits covered_bits(const CanDbSignal& sig)
+[[nodiscard]] PayloadBits CoveredBits(const CanDbSignal& sig)
 {
     PayloadBits bits;
     const unsigned end = std::min<unsigned>(sig.start_bit + sig.length, static_cast<unsigned>(bits.size()));
@@ -52,17 +52,17 @@ using PayloadBits = std::bitset<bus_max_data_bytes * 8>;
 }
 
 // Two multiplexed signals with different mux values are never on the bus together.
-[[nodiscard]] bool may_share_bits(const CanDbSignal& a, const CanDbSignal& b) noexcept
+[[nodiscard]] bool MayShareBits(const CanDbSignal& a, const CanDbSignal& b) noexcept
 {
     return a.is_muxed && b.is_muxed && a.mux_value != b.mux_value;
 }
 
-[[nodiscard]] std::string bit_range(const CanDbSignal& sig)
+[[nodiscard]] std::string BitRange(const CanDbSignal& sig)
 {
     return std::format("bits {}..{}", sig.start_bit, sig.start_bit + sig.length - 1);
 }
 
-void check_message(const CanDbMessage& msg, std::vector<DbcError>& errors)
+void CheckMessage(const CanDbMessage& msg, std::vector<DbcError>& errors)
 {
     const auto add = [&errors](std::string message)
     {
@@ -70,13 +70,13 @@ void check_message(const CanDbMessage& msg, std::vector<DbcError>& errors)
     };
 
     const int payload_bits = msg.dlc * 8;
-    const CanDbSignal* muxer = can_db_muxer(msg);
+    const CanDbSignal* muxer = CanDbMuxer(msg);
     std::set<std::string_view> names;
     std::vector<PayloadBits> covered;
     covered.reserve(msg.signals.size());
     for (const CanDbSignal& sig : msg.signals)
     {
-        covered.push_back(covered_bits(sig));
+        covered.push_back(CoveredBits(sig));
     }
 
     for (size_t i = 0; i < msg.signals.size(); ++i)
@@ -91,7 +91,7 @@ void check_message(const CanDbMessage& msg, std::vector<DbcError>& errors)
         }
         else if (sig.start_bit + sig.length > payload_bits)
         {
-            add(std::format("{}: {} exceed dlc {} (bits 0..{})", id, bit_range(sig), msg.dlc, payload_bits - 1));
+            add(std::format("{}: {} exceed dlc {} (bits 0..{})", id, BitRange(sig), msg.dlc, payload_bits - 1));
         }
         if (sig.is_muxed && !muxer)
         {
@@ -99,11 +99,11 @@ void check_message(const CanDbMessage& msg, std::vector<DbcError>& errors)
         }
         if (sig.factor == 0.0) { add(id + ": factor 0"); }
         if (sig.min > sig.max) { add(std::format("{}: min {} > max {}", id, sig.min, sig.max)); }
-        if (sig.value_type == SignalValueType::float32 && sig.length != 32)
+        if (sig.value_type == SignalValueType::kFloat32 && sig.length != 32)
         {
             add(std::format("{}: float32 needs length 32, has {}", id, sig.length));
         }
-        if (sig.value_type == SignalValueType::float64 && sig.length != 64)
+        if (sig.value_type == SignalValueType::kFloat64 && sig.length != 64)
         {
             add(std::format("{}: float64 needs length 64, has {}", id, sig.length));
         }
@@ -111,10 +111,10 @@ void check_message(const CanDbMessage& msg, std::vector<DbcError>& errors)
         for (size_t j = i + 1; j < msg.signals.size(); ++j)
         {
             const CanDbSignal& other = msg.signals[j];
-            if (may_share_bits(sig, other)) { continue; }
+            if (MayShareBits(sig, other)) { continue; }
             if ((covered[i] & covered[j]).any())
             {
-                add(std::format("{}: {} overlap {} ({})", id, bit_range(sig), other.name, bit_range(other)));
+                add(std::format("{}: {} overlap {} ({})", id, BitRange(sig), other.name, BitRange(other)));
             }
         }
     }
@@ -122,7 +122,7 @@ void check_message(const CanDbMessage& msg, std::vector<DbcError>& errors)
 
 } // namespace
 
-std::vector<DbcError> dbc_check(const CanDb& db)
+std::vector<DbcError> DbcCheck(const CanDb& db)
 {
     std::vector<DbcError> errors;
     std::map<std::string_view, uint32_t> names;   // message name -> first raw id
@@ -135,7 +135,7 @@ std::vector<DbcError> dbc_check(const CanDb& db)
                 .message = std::format("{}: duplicate message name (ids {} and {})", msg.name, it->second, raw_id),
             });
         }
-        check_message(msg, errors);
+        CheckMessage(msg, errors);
     }
     return errors;
 }

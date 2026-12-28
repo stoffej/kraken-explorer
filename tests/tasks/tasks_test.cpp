@@ -26,14 +26,14 @@ TEST_CASE("posted tasks run in order on drain, move-only captures allowed")
     tasks.wake = [] { ++*wake_counter; };
 
     auto p = std::make_unique<int>(2);
-    tasks_post(tasks, [](App& a) { a.seen.push_back(1); });
-    tasks_post(tasks, [p = std::move(p)](App& a) { a.seen.push_back(*p); });
+    TasksPost(tasks, [](App& a) { a.seen.push_back(1); });
+    TasksPost(tasks, [p = std::move(p)](App& a) { a.seen.push_back(*p); });
     CHECK(app.seen.empty());
     CHECK(wakes == 2);
 
-    tasks_drain(tasks, app);
+    TasksDrain(tasks, app);
     CHECK(app.seen == std::vector<int>{1, 2});
-    tasks_drain(tasks, app);
+    TasksDrain(tasks, app);
     CHECK(app.seen.size() == 2);
 }
 
@@ -41,14 +41,14 @@ TEST_CASE("task posted while draining runs on the next drain")
 {
     Tasks tasks;
     App app;
-    tasks_post(tasks, [&tasks](App& a)
+    TasksPost(tasks, [&tasks](App& a)
     {
         a.seen.push_back(1);
-        tasks_post(tasks, [](App& b) { b.seen.push_back(2); });
+        TasksPost(tasks, [](App& b) { b.seen.push_back(2); });
     });
-    tasks_drain(tasks, app);
+    TasksDrain(tasks, app);
     CHECK(app.seen == std::vector<int>{1});
-    tasks_drain(tasks, app);
+    TasksDrain(tasks, app);
     CHECK(app.seen == std::vector<int>{1, 2});
 }
 
@@ -63,14 +63,14 @@ TEST_CASE("run_on_main_blocking from a worker runs on the main thread and rethro
 
     std::jthread worker([&]
     {
-        tasks_run_on_main_blocking(tasks, app, [&](App& a)
+        TasksRunOnMainBlocking(tasks, app, [&](App& a)
         {
             ran_on = std::this_thread::get_id();
             a.seen.push_back(7);
         });
         try
         {
-            tasks_run_on_main_blocking(tasks, app, [](App&) { throw std::runtime_error("boom"); });
+            TasksRunOnMainBlocking(tasks, app, [](App&) { throw std::runtime_error("boom"); });
         }
         catch (const std::runtime_error&)
         {
@@ -81,7 +81,7 @@ TEST_CASE("run_on_main_blocking from a worker runs on the main thread and rethro
 
     while (!finished)
     {
-        tasks_drain(tasks, app);
+        TasksDrain(tasks, app);
         std::this_thread::yield();
     }
     worker.join();
@@ -94,7 +94,7 @@ TEST_CASE("run_on_main_blocking on the main thread runs inline")
 {
     Tasks tasks;
     App app;
-    tasks_run_on_main_blocking(tasks, app, [](App& a) { a.seen.push_back(3); });
+    TasksRunOnMainBlocking(tasks, app, [](App& a) { a.seen.push_back(3); });
     CHECK(app.seen == std::vector<int>{3});
     CHECK(tasks.queue.empty());
 }

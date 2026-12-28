@@ -47,11 +47,11 @@
 #endif
 
 // socket(2), close-on-exec; starts Winsock on first use.
-[[nodiscard]] inline int net_socket(int domain, int type, int protocol)
+[[nodiscard]] inline int NetSocket(int domain, int type, int protocol)
 {
 #ifdef _WIN32
-    static const int started = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d); }();
-    return started == 0 ? static_cast<int>(socket(domain, type, protocol)) : -1;
+    static const int kStarted = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d); }();
+    return kStarted == 0 ? static_cast<int>(socket(domain, type, protocol)) : -1;
 #elif defined(__APPLE__) // no SOCK_CLOEXEC there
     const int fd = socket(domain, type, protocol);
     if (fd >= 0)
@@ -64,7 +64,7 @@
 #endif
 }
 
-inline void net_close(int fd)
+inline void NetClose(int fd)
 {
 #ifdef _WIN32
     closesocket(static_cast<SOCKET>(fd));
@@ -74,7 +74,7 @@ inline void net_close(int fd)
 }
 
 // Waits until fd is readable: > 0 readable (or hung up), 0 timeout or interrupted, < 0 error.
-[[nodiscard]] inline int net_wait_readable(int fd, int timeout_ms)
+[[nodiscard]] inline int NetWaitReadable(int fd, int timeout_ms)
 {
 #ifdef _WIN32
     WSAPOLLFD p{.fd = static_cast<SOCKET>(fd), .events = POLLIN, .revents = 0};
@@ -86,16 +86,16 @@ inline void net_close(int fd)
 #endif
 }
 
-inline int net_setsockopt(int fd, int level, int name, const void* value, std::size_t size)
+inline int NetSetsockopt(int fd, int level, int name, const void* value, std::size_t size)
 {
     return setsockopt(fd, level, name, static_cast<const char*>(value), static_cast<socklen_t>(size));
 }
 
 // recvfrom(2); with dontwait it returns -1 instead of blocking when nothing is queued.
-[[nodiscard]] inline long net_recvfrom(int fd, void* buf, std::size_t size, bool dontwait, sockaddr* from, socklen_t* from_len)
+[[nodiscard]] inline long NetRecvfrom(int fd, void* buf, std::size_t size, bool dontwait, sockaddr* from, socklen_t* from_len)
 {
 #ifdef _WIN32
-    if (dontwait && net_wait_readable(fd, 0) <= 0) // no MSG_DONTWAIT in Winsock
+    if (dontwait && NetWaitReadable(fd, 0) <= 0) // no MSG_DONTWAIT in Winsock
     {
         return -1;
     }
@@ -106,7 +106,7 @@ inline int net_setsockopt(int fd, int level, int name, const void* value, std::s
 }
 
 // Text of the last socket error on this thread.
-[[nodiscard]] inline std::string net_error_text()
+[[nodiscard]] inline std::string NetErrorText()
 {
 #ifdef _WIN32
     return "Winsock error " + std::to_string(WSAGetLastError());

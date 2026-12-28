@@ -45,12 +45,12 @@
 
 struct Tasks;
 
-extern const DriverOps grip_driver;
+extern const DriverOps kGripDriver;
 
 // GPIO reports go to GripDevice::gpio and late capability changes to the matching
 // Iface::info, both as tasks on the main thread. Call once at startup, before any device
-// opens (app_init_interfaces); until then they are dropped.
-void grip_attach(Tasks& tasks, std::deque<Iface>& ifaces);
+// opens (AppInitInterfaces); until then they are dropped.
+void GripAttach(Tasks& tasks, std::deque<Iface>& ifaces);
 
 // Serial port of the CANIL, set by enumerate (first 1a86:55d3 found); open() connects there.
 // Main thread only.
@@ -62,29 +62,29 @@ extern std::string grip_port;
 
 namespace grip
 {
-inline constexpr uint8_t version = 4;          // GrIP protocol version in every header
-inline constexpr std::size_t max_payload = 256;
+inline constexpr uint8_t kVersion = 4;          // GrIP protocol version in every header
+inline constexpr std::size_t kMaxPayload = 256;
 
 enum MsgType : uint8_t
 {
-    msg_system_cmd = 0,
-    msg_data = 2,
-    msg_data_no_response = 3,
-    msg_notification = 4,
-    msg_response = 5,
-    msg_error = 6,
-    msg_sync = 7,
-    msg_max = 8,
+    kMsgSystemCmd = 0,
+    kMsgData = 2,
+    kMsgDataNoResponse = 3,
+    kMsgNotification = 4,
+    kMsgResponse = 5,
+    kMsgError = 6,
+    kMsgSync = 7,
+    kMsgMax = 8,
 };
 
 enum Ret : uint8_t
 {
-    ret_ok = 0,
-    ret_wrong_param = 5,
+    kRetOk = 0,
+    kRetWrongParam = 5,
 };
 
 // CRC-8/SAE-J1850 (poly 0x1D, init 0xFF, xorout 0xFF, not reflected).
-[[nodiscard]] constexpr uint8_t crc8(std::span<const uint8_t> data) noexcept
+[[nodiscard]] constexpr uint8_t Crc8(std::span<const uint8_t> data) noexcept
 {
     uint8_t crc = 0xFF;
     for (uint8_t b : data)
@@ -103,21 +103,21 @@ struct GripPacket
 {
     uint8_t msg_type = 0;
     uint16_t length = 0;
-    std::array<uint8_t, grip::max_payload> data{};
+    std::array<uint8_t, grip::kMaxPayload> data{};
 };
 
-// Receive state machine. grip_parse() appends complete packets to `packets` and the
+// Receive state machine. GripParse() appends complete packets to `packets` and the
 // return codes the host has to acknowledge (MSG_RESPONSE) to `acks`; the caller drains both.
 struct GripParser
 {
     enum class State : uint8_t
     {
-        Idle,
-        Header,
-        WaitSot,
-        Data,
+        kIdle,
+        kHeader,
+        kWaitSot,
+        kData,
     };
-    State state = State::Idle;
+    State state = State::kIdle;
     std::array<char, 16> hex{};      // header hex digits / one payload hex pair
     std::size_t count = 0;           // hex digits (Header, Data) collected so far
     GripPacket pkt;
@@ -128,21 +128,21 @@ struct GripParser
 };
 
 // Appends one encoded packet to out. False (nothing appended) if payload > 256 bytes.
-bool grip_encode(std::string& out, uint8_t msg_type, uint8_t ret, std::span<const uint8_t> payload);
-void grip_parse(GripParser& p, std::span<const uint8_t> bytes);
+bool GripEncode(std::string& out, uint8_t msg_type, uint8_t ret, std::span<const uint8_t> payload);
+void GripParse(GripParser& p, std::span<const uint8_t> bytes);
 
 // ---------------------------------------------------------------------------
 // Device
 // ---------------------------------------------------------------------------
 
-inline constexpr int grip_gpio_digital_pins = 16;
-inline constexpr int grip_gpio_analog_pins = 8;     // pins 0..7 also report mV
-inline constexpr int grip_gpio_max_cycle_ms = 255;  // cycle time is one byte on the wire
+inline constexpr int kGripGpioDigitalPins = 16;
+inline constexpr int kGripGpioAnalogPins = 8;     // pins 0..7 also report mV
+inline constexpr int kGripGpioMaxCycleMs = 255;  // cycle time is one byte on the wire
 
 struct GripGpio
 {
     uint16_t pins = 0;                                  // bit N = level of pin N
-    std::array<uint16_t, grip_gpio_analog_pins> mv{};   // voltage per analog pin
+    std::array<uint16_t, kGripGpioAnalogPins> mv{};   // voltage per analog pin
     uint64_t reports = 0;                               // number of reports received
 };
 
@@ -167,7 +167,7 @@ struct GripDevice
 {
     std::string port_name;
     SerialPort port;
-    std::mutex write_mutex;              // serialises serial_write (any thread)
+    std::mutex write_mutex;              // serialises SerialWrite (any thread)
 
     std::mutex mutex;                    // guards everything down to `failed`
     std::condition_variable cv;          // notified on every processed packet
@@ -184,7 +184,7 @@ struct GripDevice
     std::map<uint16_t, uint32_t> caps;   // key (bus_type << 8) | channel -> grip_cap bits
     bool failed = false;                 // serial error, worker stopped
 
-    GripGpio gpio;                       // main thread only, updated through the tasks of grip_attach()
+    GripGpio gpio;                       // main thread only, updated through the tasks of GripAttach()
 
     std::jthread worker;                 // last member: joined before the rest is destroyed
 };
@@ -192,44 +192,44 @@ struct GripDevice
 // GrIP capability bits of DATA_CHANNEL_CAPABILITIES.
 namespace grip_cap
 {
-inline constexpr uint32_t can_baud_10k = 1u << 0;
-inline constexpr uint32_t can_baud_20k = 1u << 1;
-inline constexpr uint32_t can_baud_50k = 1u << 2;
-inline constexpr uint32_t can_baud_100k = 1u << 3;
-inline constexpr uint32_t can_baud_125k = 1u << 4;
-inline constexpr uint32_t can_baud_250k = 1u << 5;
-inline constexpr uint32_t can_baud_500k = 1u << 6;
-inline constexpr uint32_t can_baud_1m = 1u << 7;
-inline constexpr uint32_t can_listen_only = 1u << 8;
-inline constexpr uint32_t can_abom = 1u << 9;
-inline constexpr uint32_t can_txecho = 1u << 10;
-inline constexpr uint32_t can_fd = 1u << 11;
-inline constexpr uint32_t lin_mode_master = 1u << 8;
-inline constexpr uint32_t lin_mode_slave = 1u << 9;
+inline constexpr uint32_t kCanBaud10k = 1u << 0;
+inline constexpr uint32_t kCanBaud20k = 1u << 1;
+inline constexpr uint32_t kCanBaud50k = 1u << 2;
+inline constexpr uint32_t kCanBaud100k = 1u << 3;
+inline constexpr uint32_t kCanBaud125k = 1u << 4;
+inline constexpr uint32_t kCanBaud250k = 1u << 5;
+inline constexpr uint32_t kCanBaud500k = 1u << 6;
+inline constexpr uint32_t kCanBaud1m = 1u << 7;
+inline constexpr uint32_t kCanListenOnly = 1u << 8;
+inline constexpr uint32_t kCanAbom = 1u << 9;
+inline constexpr uint32_t kCanTxecho = 1u << 10;
+inline constexpr uint32_t kCanFd = 1u << 11;
+inline constexpr uint32_t kLinModeMaster = 1u << 8;
+inline constexpr uint32_t kLinModeSlave = 1u << 9;
 }
 
 enum GripCanState : uint8_t
 {
-    grip_can_off = 0,
-    grip_can_stopped,
-    grip_can_active,
-    grip_can_error_warning,
-    grip_can_error_passive,
+    kGripCanOff = 0,
+    kGripCanStopped,
+    kGripCanActive,
+    kGripCanErrorWarning,
+    kGripCanErrorPassive,
 };
 
 // Opens the port (3 Mbaud), starts the worker and asks for the device info (waits up to
 // 200 ms for it). Null if the port cannot be opened. The last shared_ptr closes it.
-[[nodiscard]] std::shared_ptr<GripDevice> grip_device_open(const std::string& port_name);
+[[nodiscard]] std::shared_ptr<GripDevice> GripDeviceOpen(const std::string& port_name);
 
 // Asks for the capabilities of one channel (bus_type 0 = CAN, 1 = LIN) and waits up to
 // timeout for them. Returns the last known bits, 0 if none arrived.
-uint32_t grip_request_caps(GripDevice& dev, uint8_t bus_type, uint8_t ch, std::chrono::milliseconds timeout);
+uint32_t GripRequestCaps(GripDevice& dev, uint8_t bus_type, uint8_t ch, std::chrono::milliseconds timeout);
 
 // The device of the running measurement (GpioControl window), null when none is open.
-[[nodiscard]] std::shared_ptr<GripDevice> grip_open_device();
+[[nodiscard]] std::shared_ptr<GripDevice> GripOpenDevice();
 
-void grip_gpio_config(GripDevice& dev, bool enable, uint8_t cycle_ms, uint16_t dir_mask);
-void grip_gpio_output(GripDevice& dev, uint16_t mask);
+void GripGpioConfig(GripDevice& dev, bool enable, uint8_t cycle_ms, uint16_t dir_mask);
+void GripGpioOutput(GripDevice& dev, uint16_t mask);
 
 // Setup-dialog view of a channel from its GrIP capability bits (0 = unknown: defaults).
-void grip_apply_caps(IfaceInfo& info, bool lin, bool fd_channel, uint32_t caps);
+void GripApplyCaps(IfaceInfo& info, bool lin, bool fd_channel, uint32_t caps);

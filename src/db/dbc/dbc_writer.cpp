@@ -31,7 +31,7 @@
 namespace
 {
 
-constexpr std::string_view header = R"(VERSION ""
+constexpr std::string_view kHeader = R"(VERSION ""
 
 
 NS_ : 
@@ -61,11 +61,11 @@ BS_:
 
 BU_:)";
 
-constexpr std::string_view no_node = "Vector__XXX";
+constexpr std::string_view kNoNode = "Vector__XXX";
 
 // Shortest text that reads back to the same double. The parser's number token only
 // accepts an upper-case exponent marker.
-void append_number(std::string& out, double v)
+void AppendNumber(std::string& out, double v)
 {
     const size_t begin = out.size();
     std::format_to(std::back_inserter(out), "{}", v);
@@ -76,7 +76,7 @@ void append_number(std::string& out, double v)
 // parser (which reads the file as Latin-1 and widens every byte >= 0x80).
 // ponytail: code points above U+00FF have no Latin-1 byte and are passed through as
 // UTF-8, which the parser then reads as two Latin-1 characters; DBC has no encoding rule.
-void append_quoted(std::string& out, std::string_view s)
+void AppendQuoted(std::string& out, std::string_view s)
 {
     out.push_back('"');
     for (size_t i = 0; i < s.size(); ++i)
@@ -95,44 +95,44 @@ void append_quoted(std::string& out, std::string_view s)
     out.push_back('"');
 }
 
-[[nodiscard]] std::string_view sender_of(const CanDbMessage& msg) noexcept
+[[nodiscard]] std::string_view SenderOf(const CanDbMessage& msg) noexcept
 {
-    return msg.sender.empty() ? no_node : std::string_view(msg.sender);
+    return msg.sender.empty() ? kNoNode : std::string_view(msg.sender);
 }
 
-void append_signal(std::string& out, const CanDbSignal& sig)
+void AppendSignal(std::string& out, const CanDbSignal& sig)
 {
     out += " SG_ ";
     out += sig.name;
     if (sig.is_muxer) { out += " M"; }
     else if (sig.is_muxed) { std::format_to(std::back_inserter(out), " m{}", sig.mux_value); }
-    std::format_to(std::back_inserter(out), " : {}|{}@{}{} (", dbc_start_bit(sig), sig.length,
+    std::format_to(std::back_inserter(out), " : {}|{}@{}{} (", DbcStartBit(sig), sig.length,
                    sig.big_endian ? 0 : 1, sig.is_unsigned ? '+' : '-');
-    append_number(out, sig.factor);
+    AppendNumber(out, sig.factor);
     out.push_back(',');
-    append_number(out, sig.offset);
+    AppendNumber(out, sig.offset);
     out += ") [";
-    append_number(out, sig.min);
+    AppendNumber(out, sig.min);
     out.push_back('|');
-    append_number(out, sig.max);
+    AppendNumber(out, sig.max);
     out += "] ";
-    append_quoted(out, sig.unit);
+    AppendQuoted(out, sig.unit);
     out.push_back(' ');
-    out += no_node;   // receivers are not stored
+    out += kNoNode;   // receivers are not stored
     out.push_back('\n');
 }
 
 } // namespace
 
-void dbc_write(const CanDb& db, std::ostream& out)
+void DbcWrite(const CanDb& db, std::ostream& out)
 {
-    std::string text{header};
+    std::string text{kHeader};
 
     std::vector<std::string_view> nodes;   // unique senders, first seen first
     for (const auto& [raw_id, msg] : db.messages)
     {
-        const std::string_view sender = sender_of(msg);
-        if (sender != no_node && std::ranges::find(nodes, sender) == nodes.end())
+        const std::string_view sender = SenderOf(msg);
+        if (sender != kNoNode && std::ranges::find(nodes, sender) == nodes.end())
         {
             nodes.push_back(sender);
         }
@@ -146,10 +146,10 @@ void dbc_write(const CanDb& db, std::ostream& out)
 
     for (const auto& [raw_id, msg] : db.messages)
     {
-        std::format_to(std::back_inserter(text), "BO_ {} {}: {} {}\n", msg.raw_id, msg.name, msg.dlc, sender_of(msg));
+        std::format_to(std::back_inserter(text), "BO_ {} {}: {} {}\n", msg.raw_id, msg.name, msg.dlc, SenderOf(msg));
         for (const CanDbSignal& sig : msg.signals)
         {
-            append_signal(text, sig);
+            AppendSignal(text, sig);
         }
         text.push_back('\n');
     }
@@ -159,14 +159,14 @@ void dbc_write(const CanDb& db, std::ostream& out)
         if (!msg.comment.empty())
         {
             std::format_to(std::back_inserter(text), "CM_ BO_ {} ", msg.raw_id);
-            append_quoted(text, msg.comment);
+            AppendQuoted(text, msg.comment);
             text += ";\n";
         }
         for (const CanDbSignal& sig : msg.signals)
         {
             if (sig.comment.empty()) { continue; }
             std::format_to(std::back_inserter(text), "CM_ SG_ {} {} ", msg.raw_id, sig.name);
-            append_quoted(text, sig.comment);
+            AppendQuoted(text, sig.comment);
             text += ";\n";
         }
     }
@@ -180,7 +180,7 @@ void dbc_write(const CanDb& db, std::ostream& out)
             for (const auto& [value, name] : sig.value_table)
             {
                 std::format_to(std::back_inserter(text), " {} ", value);
-                append_quoted(text, name);
+                AppendQuoted(text, name);
             }
             text += " ;\n";
         }
@@ -190,16 +190,16 @@ void dbc_write(const CanDb& db, std::ostream& out)
     {
         for (const CanDbSignal& sig : msg.signals)
         {
-            if (sig.value_type == SignalValueType::integer) { continue; }
+            if (sig.value_type == SignalValueType::kInteger) { continue; }
             std::format_to(std::back_inserter(text), "SIG_VALTYPE_ {} {} : {};\n", msg.raw_id, sig.name,
-                           sig.value_type == SignalValueType::float32 ? 1 : 2);
+                           sig.value_type == SignalValueType::kFloat32 ? 1 : 2);
         }
     }
 
     out << text;
 }
 
-bool dbc_write_file(const CanDb& db, const std::filesystem::path& path, std::string* error)
+bool DbcWriteFile(const CanDb& db, const std::filesystem::path& path, std::string* error)
 {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out)
@@ -207,7 +207,7 @@ bool dbc_write_file(const CanDb& db, const std::filesystem::path& path, std::str
         if (error) { *error = std::format("cannot open {} for writing", path.string()); }
         return false;
     }
-    dbc_write(db, out);
+    DbcWrite(db, out);
     out.flush();
     if (!out)
     {
@@ -217,14 +217,14 @@ bool dbc_write_file(const CanDb& db, const std::filesystem::path& path, std::str
     return true;
 }
 
-unsigned dbc_start_bit(const CanDbSignal& sig) noexcept
+unsigned DbcStartBit(const CanDbSignal& sig) noexcept
 {
     if (!sig.big_endian) { return sig.start_bit; }
     return (sig.start_bit / 8u) * 8u + 7u - (sig.start_bit % 8u);
 }
 
-void dbc_set_start_bit(CanDbSignal& sig, unsigned dbc_bit) noexcept
+void DbcSetStartBit(CanDbSignal& sig, unsigned dbc_bit) noexcept
 {
     sig.start_bit = static_cast<uint16_t>(dbc_bit);
-    sig.start_bit = static_cast<uint16_t>(dbc_start_bit(sig)); // the mapping is its own inverse
+    sig.start_bit = static_cast<uint16_t>(DbcStartBit(sig)); // the mapping is its own inverse
 }

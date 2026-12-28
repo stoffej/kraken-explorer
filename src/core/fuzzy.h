@@ -17,50 +17,50 @@ namespace fuzzy_detail
 
 enum class CharClass
 {
-    Separator, // '.', '_', ' ', '-', '/' and anything that isn't alphanumeric
-    Lower,
-    Upper,
-    Digit,
+    kSeparator, // '.', '_', ' ', '-', '/' and anything that isn't alphanumeric
+    kLower,
+    kUpper,
+    kDigit,
 };
 
-constexpr int score_match = 16;
-constexpr int gap_start = -3;
-constexpr int gap_extension = -1;
-constexpr int bonus_boundary = 8;    // first char, or after a separator
-constexpr int bonus_camel = 7;       // lower -> Upper, letter -> digit
-constexpr int bonus_consecutive = 4; // = -(gap_start + gap_extension): a run never loses to a gap
-constexpr int first_char_multiplier = 2;
+constexpr int kScoreMatch = 16;
+constexpr int kGapStart = -3;
+constexpr int kGapExtension = -1;
+constexpr int kBonusBoundary = 8;    // first char, or after a separator
+constexpr int kBonusCamel = 7;       // lower -> Upper, letter -> digit
+constexpr int kBonusConsecutive = 4; // = -(kGapStart + kGapExtension): a run never loses to a gap
+constexpr int kFirstCharMultiplier = 2;
 
-constexpr CharClass classify(char c) noexcept
+constexpr CharClass Classify(char c) noexcept
 {
     if (c >= 'a' && c <= 'z')
     {
-        return CharClass::Lower;
+        return CharClass::kLower;
     }
     if (c >= 'A' && c <= 'Z')
     {
-        return CharClass::Upper;
+        return CharClass::kUpper;
     }
     if (c >= '0' && c <= '9')
     {
-        return CharClass::Digit;
+        return CharClass::kDigit;
     }
-    return CharClass::Separator;
+    return CharClass::kSeparator;
 }
 
-constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
+constexpr int BonusFor(CharClass prev, CharClass cur) noexcept
 {
-    if (cur == CharClass::Separator)
+    if (cur == CharClass::kSeparator)
     {
         return 0;
     }
-    if (prev == CharClass::Separator)
+    if (prev == CharClass::kSeparator)
     {
-        return bonus_boundary;
+        return kBonusBoundary;
     }
-    if ((prev == CharClass::Lower && cur == CharClass::Upper) || (prev != CharClass::Digit && cur == CharClass::Digit))
+    if ((prev == CharClass::kLower && cur == CharClass::kUpper) || (prev != CharClass::kDigit && cur == CharClass::kDigit))
     {
-        return bonus_camel;
+        return kBonusCamel;
     }
     return 0;
 }
@@ -69,7 +69,7 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
 
 // -1 = pattern is not a subsequence of text; otherwise higher is better. An empty pattern
 // matches everything with score 0. positions (optional) receives the matched text indices.
-[[nodiscard]] inline int fuzzy_score(std::string_view pattern, std::string_view text, std::vector<int>* positions = nullptr)
+[[nodiscard]] inline int FuzzyScore(std::string_view pattern, std::string_view text, std::vector<int>* positions = nullptr)
 {
     using namespace fuzzy_detail;
     if (positions != nullptr)
@@ -85,7 +85,7 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
     std::size_t end = 0;
     for (std::size_t i = 0; i < text.size(); ++i)
     {
-        if (ascii_lower(text[i]) == ascii_lower(pattern[pi]) && ++pi == pattern.size())
+        if (AsciiLower(text[i]) == AsciiLower(pattern[pi]) && ++pi == pattern.size())
         {
             end = i + 1;
             break;
@@ -99,7 +99,7 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
     std::size_t begin = end;
     for (std::size_t i = end; i-- > 0;)
     {
-        if (ascii_lower(text[i]) == ascii_lower(pattern[pi - 1]) && --pi == 0)
+        if (AsciiLower(text[i]) == AsciiLower(pattern[pi - 1]) && --pi == 0)
         {
             begin = i;
             break;
@@ -109,13 +109,13 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
     int consecutive = 0;
     int first_bonus = 0;
     bool in_gap = false;
-    CharClass prev = begin == 0 ? CharClass::Separator : classify(text[begin - 1]);
+    CharClass prev = begin == 0 ? CharClass::kSeparator : Classify(text[begin - 1]);
     for (std::size_t i = begin; i < end; ++i)
     {
-        const CharClass cls = classify(text[i]);
-        if (pi < pattern.size() && ascii_lower(text[i]) == ascii_lower(pattern[pi]))
+        const CharClass cls = Classify(text[i]);
+        if (pi < pattern.size() && AsciiLower(text[i]) == AsciiLower(pattern[pi]))
         {
-            int bonus = bonus_for(prev, cls);
+            int bonus = BonusFor(prev, cls);
             if (consecutive == 0)
             {
                 first_bonus = bonus;
@@ -123,13 +123,13 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
             else
             {
                 // A run keeps the bonus of its start (a boundary inside the run takes over).
-                if (bonus >= bonus_boundary && bonus > first_bonus)
+                if (bonus >= kBonusBoundary && bonus > first_bonus)
                 {
                     first_bonus = bonus;
                 }
-                bonus = std::max({bonus, first_bonus, bonus_consecutive});
+                bonus = std::max({bonus, first_bonus, kBonusConsecutive});
             }
-            score += score_match + (pi == 0 ? bonus * first_char_multiplier : bonus);
+            score += kScoreMatch + (pi == 0 ? bonus * kFirstCharMultiplier : bonus);
             in_gap = false;
             ++consecutive;
             ++pi;
@@ -140,7 +140,7 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
         }
         else
         {
-            score += in_gap ? gap_extension : gap_start;
+            score += in_gap ? kGapExtension : kGapStart;
             in_gap = true;
             consecutive = 0;
             first_bonus = 0;
@@ -152,12 +152,12 @@ constexpr int bonus_for(CharClass prev, CharClass cur) noexcept
 
 // ripgrep's --smart-case substring search: case-insensitive unless the pattern has an upper-case
 // letter. Index of the first match, npos when none; an empty pattern matches at 0.
-[[nodiscard]] inline std::size_t smart_find(std::string_view text, std::string_view pattern) noexcept
+[[nodiscard]] inline std::size_t SmartFind(std::string_view text, std::string_view pattern) noexcept
 {
     if (std::ranges::any_of(pattern, [](char c) { return c >= 'A' && c <= 'Z'; }))
     {
         return text.find(pattern);
     }
-    const auto hit = std::ranges::search(text, pattern, {}, ascii_lower, ascii_lower);
+    const auto hit = std::ranges::search(text, pattern, {}, AsciiLower, AsciiLower);
     return hit.empty() && !pattern.empty() ? std::string_view::npos : static_cast<std::size_t>(hit.begin() - text.begin());
 }

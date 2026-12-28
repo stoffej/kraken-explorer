@@ -30,7 +30,7 @@ namespace
 
 // Pressure: Motorola, DBC start bit 7 (MSB of byte 0), bytes 0-1 big-endian, 0.1 bar.
 // Speed: Intel bytes 2-3, 0.25 rpm. Temp: byte 4, offset -40. Horn: bit 0 of byte 5.
-constexpr const char* dbc = R"(VERSION ""
+constexpr const char* kDbc = R"(VERSION ""
 
 BU_: ECU
 
@@ -46,13 +46,13 @@ VAL_ 291 Temp 0 "Off" 60 "Warm" 140 "Hot" ;
 BusMessage sent;
 int sends = 0;
 
-int fake_read(Iface&, BusMessage*, int, int timeout_ms)
+int FakeRead(Iface&, BusMessage*, int, int timeout_ms)
 {
     std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 5)));
     return 0;
 }
 
-const DriverOps fake_can = {
+const DriverOps kFakeCan = {
     .name = "FakeCan",
     .enumerate = nullptr,
     .open = [](Iface&, const IfaceConfig&) { return true; },
@@ -63,30 +63,30 @@ const DriverOps fake_can = {
         ++sends;
         return true;
     },
-    .read = fake_read,
+    .read = FakeRead,
     .stats = nullptr,
     .lin_sleep_wakeup = nullptr,
     .lin_set_schedule = nullptr,
     .lin_diag_request = nullptr,
 };
 
-void add_db(Setup& setup)
+void AddDb(Setup& setup)
 {
     auto db = std::make_shared<CanDb>();
-    REQUIRE(dbc_parse(dbc, *db));
+    REQUIRE(DbcParse(kDbc, *db));
     setup.networks.push_back({.name = "Net", .can_dbs = {db}});
-    setup_rebuild_cache(setup);
+    SetupRebuildCache(setup);
 }
 
-Instrument bound(InstrumentKind kind, const char* signal)
+Instrument Bound(InstrumentKind kind, const char* signal)
 {
     return {.kind = kind, .network = "Net", .raw_id = 291, .signal = signal};
 }
 
-BusMessage engine_frame(std::array<uint8_t, 8> bytes, int64_t ts)
+BusMessage EngineFrame(std::array<uint8_t, 8> bytes, int64_t ts)
 {
     BusMessage m{.id = 0x123, .ts_ns = ts};
-    set_length(m, 8);
+    SetLength(m, 8);
     std::copy(bytes.begin(), bytes.end(), m.data.begin());
     return m;
 }
@@ -96,23 +96,23 @@ BusMessage engine_frame(std::array<uint8_t, 8> bytes, int64_t ts)
 TEST_CASE("last value per bound signal follows the frames appended to the trace")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Gauge, "Speed"), bound(InstrumentKind::Numeric, "Pressure"),
-               bound(InstrumentKind::Led, "Temp"), bound(InstrumentKind::Trend, "Speed"),
-               bound(InstrumentKind::Bar, "Missing")};
+    p.items = {Bound(InstrumentKind::kGauge, "Speed"), Bound(InstrumentKind::kNumeric, "Pressure"),
+               Bound(InstrumentKind::kLed, "Temp"), Bound(InstrumentKind::kTrend, "Speed"),
+               Bound(InstrumentKind::kBar, "Missing")};
     Trace trace;
-    instrument_panel_ingest(p, setup, trace);
+    InstrumentPanelIngest(p, setup, trace);
     REQUIRE(p.items[0].sig != nullptr);
     CHECK(p.items[4].sig == nullptr); // stays, shown unbound
     CHECK_FALSE(p.items[0].has_value);
 
     // Pressure 0x01A9 = 425 -> 42.5 bar; Speed 0x36B0 = 14000 -> 3500 rpm; Temp 0x82 = 130 -> 90 degC.
     BusMessage other{.id = 0x124};
-    set_length(other, 8);
-    const std::array<BusMessage, 2> batch = {engine_frame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1000), other};
-    trace_append(trace, batch);
-    instrument_panel_ingest(p, setup, trace);
+    SetLength(other, 8);
+    const std::array<BusMessage, 2> batch = {EngineFrame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1000), other};
+    TraceAppend(trace, batch);
+    InstrumentPanelIngest(p, setup, trace);
     CHECK(p.items[0].value == doctest::Approx(3500.0));
     CHECK(p.items[1].value == doctest::Approx(42.5));
     CHECK(p.items[2].value == doctest::Approx(90.0));
@@ -120,51 +120,51 @@ TEST_CASE("last value per bound signal follows the frames appended to the trace"
     CHECK_FALSE(p.items[4].has_value);
 
     // Only the new frame is decoded: Speed 0x0FA0 = 4000 -> 1000 rpm; Temp 0x00 -> -40 degC.
-    const std::array<BusMessage, 1> next = {engine_frame({0x00, 0x7B, 0xA0, 0x0F, 0x00, 0, 0, 0}, 2000)};
-    trace_append(trace, next);
-    instrument_panel_ingest(p, setup, trace);
+    const std::array<BusMessage, 1> next = {EngineFrame({0x00, 0x7B, 0xA0, 0x0F, 0x00, 0, 0, 0}, 2000)};
+    TraceAppend(trace, next);
+    InstrumentPanelIngest(p, setup, trace);
     CHECK(p.items[0].value == doctest::Approx(1000.0));
     CHECK(p.items[1].value == doctest::Approx(12.3));
     CHECK(p.items[2].value == doctest::Approx(-40.0));
     CHECK(p.items[3].trend.size() == 2);
-    instrument_panel_ingest(p, setup, trace); // nothing new
+    InstrumentPanelIngest(p, setup, trace); // nothing new
     CHECK(p.items[3].trend.size() == 2);
 
-    trace_clear(trace);
-    instrument_panel_ingest(p, setup, trace);
+    TraceClear(trace);
+    InstrumentPanelIngest(p, setup, trace);
     CHECK_FALSE(p.items[0].has_value);
 }
 
 TEST_CASE("input widgets encode into the message's bytes")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Button, "Horn"), bound(InstrumentKind::Slider, "Speed"),
-               bound(InstrumentKind::Slider, "Pressure")};
+    p.items = {Bound(InstrumentKind::kButton, "Horn"), Bound(InstrumentKind::kSlider, "Speed"),
+               Bound(InstrumentKind::kSlider, "Pressure")};
     Trace trace;
-    instrument_panel_ingest(p, setup, trace);
+    InstrumentPanelIngest(p, setup, trace);
 
     // Nothing seen yet: zeroed frame of the DBC length, id 0x123, Horn = bit 0 of byte 5.
-    BusMessage m = instrument_encode(p.items[0], 1.0);
+    BusMessage m = InstrumentEncode(p.items[0], 1.0);
     CHECK(m.id == 0x123);
     CHECK(m.len == 8);
-    CHECK_FALSE(has_flag(m, bus_flag::extended));
+    CHECK_FALSE(HasFlag(m, bus_flag::kExtended));
     CHECK(m.data[5] == 0x01);
     CHECK(std::all_of(m.data.begin(), m.data.begin() + 5, [](uint8_t b) { return b == 0; }));
 
     // After a frame: the other signals keep their bytes. Speed 1000 rpm -> 4000 = 0x0FA0, Intel.
-    const std::array<BusMessage, 1> batch = {engine_frame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1)};
-    trace_append(trace, batch);
-    instrument_panel_ingest(p, setup, trace);
-    m = instrument_encode(p.items[1], 1000.0);
+    const std::array<BusMessage, 1> batch = {EngineFrame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1)};
+    TraceAppend(trace, batch);
+    InstrumentPanelIngest(p, setup, trace);
+    m = InstrumentEncode(p.items[1], 1000.0);
     CHECK(m.data[0] == 0x01);
     CHECK(m.data[1] == 0xA9);
     CHECK(m.data[2] == 0xA0);
     CHECK(m.data[3] == 0x0F);
     CHECK(m.data[4] == 0x82);
     // Pressure 12.3 bar -> 123 = 0x007B, Motorola: byte 0 = 0x00, byte 1 = 0x7B.
-    m = instrument_encode(p.items[2], 12.3);
+    m = InstrumentEncode(p.items[2], 12.3);
     CHECK(m.data[0] == 0x00);
     CHECK(m.data[1] == 0x7B);
     CHECK(m.data[2] == 0xB0);
@@ -174,36 +174,36 @@ TEST_CASE("instrument_send goes out through iface_send on the chosen interface")
 {
     App app;
     Iface& can = app.ifaces.emplace_back();
-    can.ops = &fake_can;
+    can.ops = &kFakeCan;
     can.info.name = "can0";
-    add_db(app.setup);
+    AddDb(app.setup);
     app.setup.networks[0].interfaces.push_back({.driver = "FakeCan", .name = "can0"});
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Checkbox, "Horn")};
-    instrument_panel_ingest(p, app.setup, app.trace);
-    CHECK_FALSE(instrument_send(app, p.items[0], 1.0)); // no interface chosen
+    p.items = {Bound(InstrumentKind::kCheckbox, "Horn")};
+    InstrumentPanelIngest(p, app.setup, app.trace);
+    CHECK_FALSE(InstrumentSend(app, p.items[0], 1.0)); // no interface chosen
     p.items[0].iface = 0;
-    CHECK_FALSE(instrument_send(app, p.items[0], 1.0)); // interface closed
-    REQUIRE(ifaces_start(app.ifaces, app.setup, {}, nullptr) == 1);
-    CHECK(instrument_send(app, p.items[0], 1.0));
+    CHECK_FALSE(InstrumentSend(app, p.items[0], 1.0)); // interface closed
+    REQUIRE(IfacesStart(app.ifaces, app.setup, {}, nullptr) == 1);
+    CHECK(InstrumentSend(app, p.items[0], 1.0));
     CHECK(sends == 1);
     CHECK(sent.id == 0x123);
     CHECK(sent.data[5] == 0x01);
-    ifaces_stop(app.ifaces);
+    IfacesStop(app.ifaces);
 }
 
 TEST_CASE("workspace XML round trip keeps layout and bindings")
 {
     std::deque<Iface> ifaces;
     Iface& can = ifaces.emplace_back();
-    can.ops = &fake_can;
+    can.ops = &kFakeCan;
     can.info.name = "can0";
     InstrumentPanel p;
     p.columns = 6;
     p.edit = false;
-    Instrument g = bound(InstrumentKind::Gauge, "Speed");
+    Instrument g = Bound(InstrumentKind::kGauge, "Speed");
     g.label = "RPM";
-    g.icon = Icon::Gauge;
+    g.icon = Icon::kGauge;
     g.decimals = 2;
     g.names = false;
     g.col = 2;
@@ -213,19 +213,19 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
     g.min = 0;
     g.max = 8000;
     g.red_from = 6500;
-    Instrument l = bound(InstrumentKind::Led, "Temp");
-    l.led = LedCondition::Above;
+    Instrument l = Bound(InstrumentKind::kLed, "Temp");
+    l.led = LedCondition::kAbove;
     l.threshold = 100;
-    Instrument b = bound(InstrumentKind::Button, "Horn");
+    Instrument b = Bound(InstrumentKind::kButton, "Horn");
     b.iface = 0;
     b.toggle = true;
     b.on_value = 1;
     b.off_value = 0;
-    Instrument t = bound(InstrumentKind::Trend, "Pressure");
+    Instrument t = Bound(InstrumentKind::kTrend, "Pressure");
     t.trend_len = 250;
-    Instrument v = bound(InstrumentKind::Bar, "Speed");
+    Instrument v = Bound(InstrumentKind::kBar, "Speed");
     v.vertical = true;
-    Instrument k = bound(InstrumentKind::Knob, "Pressure");
+    Instrument k = Bound(InstrumentKind::kKnob, "Pressure");
     k.iface = 0;
     k.min = 1.5;
     k.max = 12.5;
@@ -234,20 +234,20 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
 
     pugi::xml_document doc;
     pugi::xml_node el = doc.append_child("instrumentpanel");
-    instrument_panel_save_xml(p, ifaces, el);
+    InstrumentPanelSaveXml(p, ifaces, el);
     InstrumentPanel q;
-    instrument_panel_load_xml(q, ifaces, el);
+    InstrumentPanelLoadXml(q, ifaces, el);
     CHECK(q.columns == 6);
     CHECK_FALSE(q.edit);
     REQUIRE(q.items.size() == 6);
-    CHECK(q.items[0].kind == InstrumentKind::Gauge);
+    CHECK(q.items[0].kind == InstrumentKind::kGauge);
     CHECK(q.items[0].label == "RPM");
-    CHECK(q.items[0].icon == Icon::Gauge);
+    CHECK(q.items[0].icon == Icon::kGauge);
     CHECK(q.items[0].decimals == 2);
     CHECK_FALSE(q.items[0].names);
     CHECK(q.items[1].decimals == -1); // defaults
     CHECK(q.items[1].names);
-    CHECK(q.items[1].icon == Icon::Count); // none saved
+    CHECK(q.items[1].icon == Icon::kCount); // none saved
     CHECK(q.items[0].col == 2);
     CHECK(q.items[0].row == 1);
     CHECK(q.items[0].col_span == 2);
@@ -258,14 +258,14 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
     CHECK(q.items[0].max == 8000);
     CHECK(q.items[0].red_from == 6500);
     CHECK(q.items[0].iface == UINT16_MAX);
-    CHECK(q.items[1].led == LedCondition::Above);
+    CHECK(q.items[1].led == LedCondition::kAbove);
     CHECK(q.items[1].threshold == 100);
-    CHECK(q.items[2].kind == InstrumentKind::Button);
+    CHECK(q.items[2].kind == InstrumentKind::kButton);
     CHECK(q.items[2].iface == 0);
     CHECK(q.items[2].toggle);
     CHECK(q.items[3].trend_len == 250);
     CHECK(q.items[4].vertical);
-    CHECK(q.items[5].kind == InstrumentKind::Knob);
+    CHECK(q.items[5].kind == InstrumentKind::kKnob);
     CHECK(q.items[5].signal == "Pressure");
     CHECK(q.items[5].iface == 0);
     CHECK(q.items[5].min == 1.5);
@@ -276,31 +276,31 @@ TEST_CASE("workspace XML round trip keeps layout and bindings")
 TEST_CASE("knob / slider values snap to the signal's resolution and range")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Knob, "Speed"), bound(InstrumentKind::Knob, "Pressure")};
+    p.items = {Bound(InstrumentKind::kKnob, "Speed"), Bound(InstrumentKind::kKnob, "Pressure")};
     Trace trace;
-    instrument_panel_ingest(p, setup, trace);
+    InstrumentPanelIngest(p, setup, trace);
     Instrument& speed = p.items[0];
     speed.min = 0;
     speed.max = 8000;
     // 3000 rpm -> 12000 = 0x2EE0, Intel bytes 2-3.
-    BusMessage m = instrument_encode(speed, instrument_snap(speed, 3000.0));
+    BusMessage m = InstrumentEncode(speed, InstrumentSnap(speed, 3000.0));
     CHECK(m.data[2] == 0xE0);
     CHECK(m.data[3] == 0x2E);
     // Clamped to max: 8000 rpm -> 32000 = 0x7D00; below min clamps to 0.
-    m = instrument_encode(speed, instrument_snap(speed, 9000.0));
+    m = InstrumentEncode(speed, InstrumentSnap(speed, 9000.0));
     CHECK(m.data[2] == 0x00);
     CHECK(m.data[3] == 0x7D);
-    CHECK(instrument_snap(speed, -5.0) == 0.0);
+    CHECK(InstrumentSnap(speed, -5.0) == 0.0);
 
     // Pressure resolution 0.1 bar: 12.34 -> 12.3 bar -> 123 = 0x007B, Motorola.
     Instrument& pressure = p.items[1];
     pressure.min = 0;
     pressure.max = 100;
-    const double pv = instrument_snap(pressure, 12.34);
+    const double pv = InstrumentSnap(pressure, 12.34);
     CHECK(pv == doctest::Approx(12.3));
-    m = instrument_encode(pressure, pv);
+    m = InstrumentEncode(pressure, pv);
     CHECK(m.data[0] == 0x00);
     CHECK(m.data[1] == 0x7B);
 }
@@ -308,61 +308,61 @@ TEST_CASE("knob / slider values snap to the signal's resolution and range")
 TEST_CASE("value text: decimals, unit and DBC value names")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Numeric, "Speed"), bound(InstrumentKind::Numeric, "Temp")};
+    p.items = {Bound(InstrumentKind::kNumeric, "Speed"), Bound(InstrumentKind::kNumeric, "Temp")};
     Trace trace;
-    CHECK(instrument_value_text(p.items[0]) == "-");
+    CHECK(InstrumentValueText(p.items[0]) == "-");
     // Speed 0x0FA0 = 4000 -> 1000 rpm; Temp raw 140 -> 100 degC = "Hot".
-    const std::array<BusMessage, 1> batch = {engine_frame({0, 0, 0xA0, 0x0F, 140, 0, 0, 0}, 1)};
-    trace_append(trace, batch);
-    instrument_panel_ingest(p, setup, trace);
+    const std::array<BusMessage, 1> batch = {EngineFrame({0, 0, 0xA0, 0x0F, 140, 0, 0, 0}, 1)};
+    TraceAppend(trace, batch);
+    InstrumentPanelIngest(p, setup, trace);
     Instrument& speed = p.items[0];
     speed.decimals = 0;
-    CHECK(instrument_value_text(speed) == "1000 rpm");
+    CHECK(InstrumentValueText(speed) == "1000 rpm");
     speed.decimals = 3;
-    CHECK(instrument_value_text(speed) == "1000.000 rpm");
+    CHECK(InstrumentValueText(speed) == "1000.000 rpm");
     Instrument& temp = p.items[1];
-    CHECK(instrument_value_text(temp) == "Hot");
+    CHECK(InstrumentValueText(temp) == "Hot");
     temp.names = false;
     temp.decimals = 1;
-    CHECK(instrument_value_text(temp) == "100.0 degC");
+    CHECK(InstrumentValueText(temp) == "100.0 degC");
 }
 
 TEST_CASE("the lever snaps to the DBC value table's entries, else to the resolution")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Lever, "Temp"), bound(InstrumentKind::Lever, "Speed")};
+    p.items = {Bound(InstrumentKind::kLever, "Temp"), Bound(InstrumentKind::kLever, "Speed")};
     Trace trace;
-    instrument_panel_ingest(p, setup, trace);
+    InstrumentPanelIngest(p, setup, trace);
     Instrument& temp = p.items[0]; // detents -40 (Off), 20 (Warm), 100 (Hot)
     temp.min = -40;
     temp.max = 215;
-    CHECK(instrument_lever_value(temp, 0.0) == -40.0);
-    CHECK(instrument_lever_value(temp, 0.3) == 20.0);  // 36.5 -> Warm
-    CHECK(instrument_lever_value(temp, 1.0) == 100.0); // 215 -> Hot, the highest
+    CHECK(InstrumentLeverValue(temp, 0.0) == -40.0);
+    CHECK(InstrumentLeverValue(temp, 0.3) == 20.0);  // 36.5 -> Warm
+    CHECK(InstrumentLeverValue(temp, 1.0) == 100.0); // 215 -> Hot, the highest
     temp.min = 0; // Off outside the range: no longer a detent
-    CHECK(instrument_lever_value(temp, 0.0) == 20.0);
+    CHECK(InstrumentLeverValue(temp, 0.0) == 20.0);
     Instrument& speed = p.items[1];
     speed.min = 0;
     speed.max = 8000;
-    CHECK(instrument_lever_value(speed, 0.5) == 4000.0);
-    CHECK(instrument_lever_value(speed, 2.0) == 8000.0); // clamped
+    CHECK(InstrumentLeverValue(speed, 0.5) == 4000.0);
+    CHECK(InstrumentLeverValue(speed, 2.0) == 8000.0); // clamped
 }
 
 TEST_CASE("input widgets follow the value received on the bus")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     InstrumentPanel p;
-    p.items = {bound(InstrumentKind::Knob, "Speed"), bound(InstrumentKind::Slider, "Pressure"), bound(InstrumentKind::Checkbox, "Horn")};
+    p.items = {Bound(InstrumentKind::kKnob, "Speed"), Bound(InstrumentKind::kSlider, "Pressure"), Bound(InstrumentKind::kCheckbox, "Horn")};
     Trace trace;
     // Pressure 0x01A9 = 42.5 bar, Speed 0x0FA0 = 1000 rpm, Horn on.
-    const std::array<BusMessage, 1> batch = {engine_frame({0x01, 0xA9, 0xA0, 0x0F, 0x82, 0x01, 0, 0}, 1)};
-    trace_append(trace, batch);
-    instrument_panel_ingest(p, setup, trace);
+    const std::array<BusMessage, 1> batch = {EngineFrame({0x01, 0xA9, 0xA0, 0x0F, 0x82, 0x01, 0, 0}, 1)};
+    TraceAppend(trace, batch);
+    InstrumentPanelIngest(p, setup, trace);
     for (const Instrument& inst : p.items)
     {
         REQUIRE(inst.has_value);
@@ -375,24 +375,24 @@ TEST_CASE("input widgets follow the value received on the bus")
 TEST_CASE("dragging a widget onto an occupied cell swaps them, the corner changes its span")
 {
     InstrumentPanel p;
-    p.items = {{.kind = InstrumentKind::Gauge, .col = 0, .row = 0}, {.kind = InstrumentKind::Led, .col = 2, .row = 1, .col_span = 2}};
-    instrument_panel_move(p, 0, 3, 1); // inside the LED's 2-wide span
+    p.items = {{.kind = InstrumentKind::kGauge, .col = 0, .row = 0}, {.kind = InstrumentKind::kLed, .col = 2, .row = 1, .col_span = 2}};
+    InstrumentPanelMove(p, 0, 3, 1); // inside the LED's 2-wide span
     CHECK(p.items[0].col == 3);
     CHECK(p.items[0].row == 1);
     CHECK(p.items[1].col == 0);
     CHECK(p.items[1].row == 0);
-    instrument_panel_move(p, 1, 1, 4); // free cell: nobody else moves
+    InstrumentPanelMove(p, 1, 1, 4); // free cell: nobody else moves
     CHECK(p.items[1].col == 1);
     CHECK(p.items[1].row == 4);
     CHECK(p.items[0].col == 3);
-    instrument_panel_move(p, 1, -2, -1);
+    InstrumentPanelMove(p, 1, -2, -1);
     CHECK(p.items[1].col == 0);
     CHECK(p.items[1].row == 0);
 
-    instrument_resize(p.items[0], 3, 2);
+    InstrumentResize(p.items[0], 3, 2);
     CHECK(p.items[0].col_span == 3);
     CHECK(p.items[0].row_span == 2);
-    instrument_resize(p.items[0], 0, 99);
+    InstrumentResize(p.items[0], 0, 99);
     CHECK(p.items[0].col_span == 1);
     CHECK(p.items[0].row_span == 16);
 }
@@ -406,10 +406,10 @@ TEST_CASE("settle: no widget overlaps another or sticks out past the columns")
     // T87b a3 F2: the demo layout, 1x1 T1_Angle (2,3) dropped onto the 2x3 PackVoltage (2,0)..(3,2)
     InstrumentPanel p;
     p.columns = 6;
-    p.items = {{.kind = InstrumentKind::Gauge, .col = 2, .row = 0, .col_span = 2, .row_span = 3},
-               {.kind = InstrumentKind::Numeric, .col = 2, .row = 3},
-               {.kind = InstrumentKind::Numeric, .col = 3, .row = 3, .col_span = 2, .row_span = 2}};
-    instrument_panel_move(p, 1, 3, 2);
+    p.items = {{.kind = InstrumentKind::kGauge, .col = 2, .row = 0, .col_span = 2, .row_span = 3},
+               {.kind = InstrumentKind::kNumeric, .col = 2, .row = 3},
+               {.kind = InstrumentKind::kNumeric, .col = 3, .row = 3, .col_span = 2, .row_span = 2}};
+    InstrumentPanelMove(p, 1, 3, 2);
     CHECK(p.items[1].col == 3);
     CHECK(p.items[1].row == 2);
     for (std::size_t i = 0; i < p.items.size(); ++i)
@@ -420,8 +420,8 @@ TEST_CASE("settle: no widget overlaps another or sticks out past the columns")
         }
     }
     // resize over a neighbour: the resized one stays, the neighbour moves down
-    instrument_resize(p.items[1], 3, 1);
-    instrument_panel_settle(p, 1);
+    InstrumentResize(p.items[1], 3, 1);
+    InstrumentPanelSettle(p, 1);
     CHECK(p.items[1].col == 3);
     CHECK(p.items[1].col_span == 3);
     CHECK_FALSE(overlap(p.items[1], p.items[0]));
@@ -429,7 +429,7 @@ TEST_CASE("settle: no widget overlaps another or sticks out past the columns")
     CHECK_FALSE(overlap(p.items[0], p.items[2]));
     // fewer columns pull widgets back inside
     p.columns = 2;
-    instrument_panel_settle(p);
+    InstrumentPanelSettle(p);
     for (const Instrument& inst : p.items)
     {
         CHECK(inst.col + inst.col_span <= 2);
@@ -451,14 +451,14 @@ TEST_CASE("gauge texts do not collide down to the smallest cell")
     const auto far_dist = [](const InstrumentRect& a, float cx, float cy)
     { return std::hypot(std::max(cx - a.x0, a.x1 - cx), std::max(cy - a.y0, a.y1 - cy)); };
 
-    constexpr float fs = 15.0f;
+    constexpr float kFs = 15.0f;
     // "3700 rpm", "0", "4000" at ~0.55 fs per character. Cell sizes: the panel's minimum (3 fs wide),
     // 1x1 of 4 columns in the default window, and bigger.
     for (const auto [w, h] : {std::pair{26.0f, 66.0f}, {60.0f, 66.0f}, {130.0f, 66.0f}, {280.0f, 170.0f}, {600.0f, 400.0f}})
     {
         CAPTURE(w);
         CAPTURE(h);
-        const GaugeLayout g = instrument_gauge_layout(w, h, fs, 8 * 8.25f, 8.25f, 4 * 8.25f);
+        const GaugeLayout g = InstrumentGaugeLayout(w, h, kFs, 8 * 8.25f, 8.25f, 4 * 8.25f);
         CHECK(g.cy - g.r >= 0.0f); // dial below the title line
         CHECK(g.cy + g.r <= h);
         CHECK(g.cx + g.r <= w);
@@ -480,10 +480,10 @@ TEST_CASE("gauge texts do not collide down to the smallest cell")
             CHECK_FALSE(overlap(g.hi, g.value));
         }
     }
-    CHECK(instrument_gauge_layout(600.0f, 400.0f, fs, 66.0f, 8.25f, 33.0f).scale_labels);
+    CHECK(InstrumentGaugeLayout(600.0f, 400.0f, kFs, 66.0f, 8.25f, 33.0f).scale_labels);
     // The value grows with the dial; on a small one it moves under the dial at the UI size.
-    CHECK(instrument_gauge_layout(600.0f, 400.0f, fs, 66.0f, 8.25f, 33.0f).value_scale > 2.5f);
-    const GaugeLayout small = instrument_gauge_layout(60.0f, 66.0f, fs, 50.0f, 8.25f, 33.0f);
+    CHECK(InstrumentGaugeLayout(600.0f, 400.0f, kFs, 66.0f, 8.25f, 33.0f).value_scale > 2.5f);
+    const GaugeLayout small = InstrumentGaugeLayout(60.0f, 66.0f, kFs, 50.0f, 8.25f, 33.0f);
     CHECK(small.value_scale == 1.0f);
     CHECK(small.value.y0 >= small.cy + small.r);
 }
@@ -497,45 +497,45 @@ TEST_CASE("the panel draws every widget kind headless")
     io.DeltaTime = 1.0f / 60.0f;
     io.IniFilename = nullptr;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-    theme_load_fonts(15.0f);
+    ThemeLoadFonts(15.0f);
     {
         App app;
-        add_db(app.setup);
-        const WorkspaceTab& tab = workspace_add_tab(app.workspace);
+        AddDb(app.setup);
+        const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
         InstrumentPanel& p = app.instrument_panels[tab.uid];
         p.open = true;
-        for (int k = 0; k < static_cast<int>(InstrumentKind::Count); ++k)
+        for (int k = 0; k < static_cast<int>(InstrumentKind::kCount); ++k)
         {
-            Instrument inst = bound(static_cast<InstrumentKind>(k), "Speed");
+            Instrument inst = Bound(static_cast<InstrumentKind>(k), "Speed");
             inst.col = k % 4;
             inst.row = k / 4;
             p.items.push_back(inst);
         }
-        Instrument icon = bound(InstrumentKind::Button, "Horn"); // icon drawn on the button
-        icon.icon = Icon::Anchor;
+        Instrument icon = Bound(InstrumentKind::kButton, "Horn"); // icon drawn on the button
+        icon.icon = Icon::kAnchor;
         icon.row = 4;
         p.items.push_back(icon);
-        Instrument lever = bound(InstrumentKind::Lever, "Temp"); // with value-table detents
+        Instrument lever = Bound(InstrumentKind::kLever, "Temp"); // with value-table detents
         lever.min = -40;
         lever.max = 215;
         lever.col = 1;
         lever.row = 4;
         p.items.push_back(lever);
-        p.items.push_back({.kind = InstrumentKind::Gauge, .row = 3}); // unbound
-        const std::array<BusMessage, 1> batch = {engine_frame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1)};
-        trace_append(app.trace, batch);
+        p.items.push_back({.kind = InstrumentKind::kGauge, .row = 3}); // unbound
+        const std::array<BusMessage, 1> batch = {EngineFrame({0x01, 0xA9, 0xB0, 0x36, 0x82, 0, 0, 0}, 1)};
+        TraceAppend(app.trace, batch);
         for (const bool edit : {true, false})
         {
             p.edit = edit;
             for (int i = 0; i < 3; ++i)
             {
                 ImGui::NewFrame();
-                instrument_panel_ingest(p, app.setup, app.trace);
-                draw_instrument_panel(app, tab, p);
+                InstrumentPanelIngest(p, app.setup, app.trace);
+                DrawInstrumentPanel(app, tab, p);
                 ImGui::EndFrame();
             }
         }
-        CHECK(ImGui::FindWindowByName(workspace_window_name(tab, "Instrument Panel").c_str()) != nullptr);
+        CHECK(ImGui::FindWindowByName(WorkspaceWindowName(tab, "Instrument Panel").c_str()) != nullptr);
         CHECK(p.items[0].value == doctest::Approx(3500.0));
     }
     ImPlot::DestroyContext();

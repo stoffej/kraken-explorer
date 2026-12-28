@@ -19,7 +19,7 @@
 
 // Embedded Python scripting (the old PythonEngine): one interpreter, one script at a time
 // on its own thread, exposed to scripts as the `kraken` module. Everything that touches
-// App runs on the main thread through tasks_run_on_main_blocking with the GIL released;
+// App runs on the main thread through TasksRunOnMainBlocking with the GIL released;
 // the main thread itself never holds the GIL after start-up. No Python headers here:
 // app.h includes this file and is compiled by targets without the Python include path.
 
@@ -69,7 +69,7 @@ struct PyState
 
     std::mutex mutex; // guards rx_queue, filter, input_queue, console
     std::condition_variable rx_cv;
-    std::deque<BusMessage> rx_queue;   // fed by python_rx_consumer (RX threads), drained by receive()
+    std::deque<BusMessage> rx_queue;   // fed by PythonRxConsumer (RX threads), drained by receive()
     PyRxFilter filter;
     std::atomic<uint64_t> rx_dropped{0}; // frames lost to a full rx_queue this run
     std::condition_variable input_cv;
@@ -95,25 +95,25 @@ struct PyState
 // thread). Clears the console. Returns false, with the reason on the console, when a
 // script is still running or Python failed to start.
 // `name` is the file name tracebacks show.
-bool python_run(App& app, PyState& s, std::string code, std::string name = "<script>");
+bool PythonRun(App& app, PyState& s, std::string code, std::string name = "<script>");
 
 // Asks the running script to stop (KeyboardInterrupt at its next Python line, receive()
 // and input() return at once) and returns without waiting.
-void python_stop(PyState& s);
+void PythonStop(PyState& s);
 
 // Main thread, every frame: joins the worker once the script has finished.
-void python_poll(PyState& s);
+void PythonPoll(PyState& s);
 
 // Main thread, at exit: stops the script, keeps draining main-thread tasks until it has
 // ended (time.sleep() is interrupted; another blocking C call delays this), finalises Python.
-void python_shutdown(App& app, PyState& s);
+void PythonShutdown(App& app, PyState& s);
 
 // A line typed into the console; becomes the next sys.stdin line of the script.
-void python_input(PyState& s, std::string line);
+void PythonInput(PyState& s, std::string line);
 
 // App::rx_consumers entry (user = &PyState): TX-echo and filter gate, then queue for receive().
-void python_rx_consumer(void* user, const BusMessage& msg);
+void PythonRxConsumer(void* user, const BusMessage& msg);
 
 // Appends script output; any thread.
-void python_console_append(PyState& s, std::string text, bool error);
-void python_console_clear(PyState& s);
+void PythonConsoleAppend(PyState& s, std::string text, bool error);
+void PythonConsoleClear(PyState& s);

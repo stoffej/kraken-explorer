@@ -4,7 +4,7 @@
 #include <future>
 #include <utility>
 
-void tasks_post(Tasks& tasks, Task fn)
+void TasksPost(Tasks& tasks, Task fn)
 {
     {
         std::scoped_lock lock(tasks.mutex);
@@ -16,7 +16,7 @@ void tasks_post(Tasks& tasks, Task fn)
     }
 }
 
-void tasks_run_on_main_blocking(Tasks& tasks, App& app, Task fn)
+void TasksRunOnMainBlocking(Tasks& tasks, App& app, Task fn)
 {
     if (std::this_thread::get_id() == tasks.main_thread)
     {
@@ -25,7 +25,7 @@ void tasks_run_on_main_blocking(Tasks& tasks, App& app, Task fn)
     }
     std::promise<void> done;
     auto result = done.get_future();
-    tasks_post(tasks, [&fn, done = std::move(done)](App& a) mutable
+    TasksPost(tasks, [&fn, done = std::move(done)](App& a) mutable
     {
         try
         {
@@ -40,7 +40,7 @@ void tasks_run_on_main_blocking(Tasks& tasks, App& app, Task fn)
     result.get();
 }
 
-void tasks_drain(Tasks& tasks, App& app)
+void TasksDrain(Tasks& tasks, App& app)
 {
     std::vector<Task> batch;
     {

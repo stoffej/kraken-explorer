@@ -16,18 +16,18 @@
 namespace
 {
 
-constexpr auto poll_interval = std::chrono::milliseconds(100); // the old QTimer
-constexpr auto load_interval = std::chrono::milliseconds(500); // load averaged for stability
-constexpr auto link_interval = std::chrono::seconds(1);        // sysfs link state refresh
+constexpr auto kPollInterval = std::chrono::milliseconds(100); // the old QTimer
+constexpr auto kLoadInterval = std::chrono::milliseconds(500); // load averaged for stability
+constexpr auto kLinkInterval = std::chrono::seconds(1);        // sysfs link state refresh
 
-bool is_socketcan(const Iface& iface)
+bool IsSocketcan(const Iface& iface)
 {
     return iface.ops && std::strcmp(iface.ops->name, "SocketCAN") == 0;
 }
 
-constexpr const char* no_bitrate = "\u2014";
+constexpr const char* kNoBitrate = "\u2014";
 
-void append_rate(std::string& out, unsigned bps, bool custom = false)
+void AppendRate(std::string& out, unsigned bps, bool custom = false)
 {
     if (custom)
     {
@@ -45,21 +45,21 @@ void append_rate(std::string& out, unsigned bps, bool custom = false)
 
 // The controller's actual bitrate when the driver reports one (SocketCAN bit timing), else the
 // configured one from the interface's Setup entry ("500k", "500k / 2M", LIN "19.2k");
-// no_bitrate for vcan, interfaces the OS configures and ones not in the setup.
-std::string bitrate_text(const Setup& setup, const Iface& iface, const IfaceStats& stats)
+// kNoBitrate for vcan, interfaces the OS configures and ones not in the setup.
+std::string BitrateText(const Setup& setup, const Iface& iface, const IfaceStats& stats)
 {
     if (!iface.ops || iface.info.details == "vcan")
     {
-        return no_bitrate;
+        return kNoBitrate;
     }
     if (stats.bitrate)
     {
         std::string out;
-        append_rate(out, stats.bitrate);
+        AppendRate(out, stats.bitrate);
         if (stats.data_bitrate)
         {
             out += " / ";
-            append_rate(out, stats.data_bitrate);
+            AppendRate(out, stats.data_bitrate);
         }
         return out;
     }
@@ -73,51 +73,51 @@ std::string bitrate_text(const Setup& setup, const Iface& iface, const IfaceStat
             }
             if (!si.configure)
             {
-                return no_bitrate;
+                return kNoBitrate;
             }
             std::string out;
-            if (si.bus_type == BusType::LIN)
+            if (si.bus_type == BusType::kLin)
             {
-                append_rate(out, si.lin_baudrate);
+                AppendRate(out, si.lin_baudrate);
                 return out;
             }
-            append_rate(out, si.bitrate, si.is_custom_bitrate);
+            AppendRate(out, si.bitrate, si.is_custom_bitrate);
             if (si.can_fd)
             {
                 out += " / ";
-                append_rate(out, si.fd_bitrate, si.is_custom_fd_bitrate);
+                AppendRate(out, si.fd_bitrate, si.is_custom_fd_bitrate);
             }
             return out;
         }
     }
-    return no_bitrate;
+    return kNoBitrate;
 }
 
 // Theme colour of a bus state: accent teal, brass, coral, red-coral, disabled text.
-ImVec4 state_color(IfaceState state)
+ImVec4 StateColor(IfaceState state)
 {
     switch (state)
     {
-    case IfaceState::Ok:
+    case IfaceState::kOk:
         return ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
-    case IfaceState::Warning:
-        return ImGui::ColorConvertU32ToFloat4(theme_u32(theme_kraken_button().border));
-    case IfaceState::Passive:
-        return ImGui::ColorConvertU32ToFloat4(theme_u32(theme_stop_button().text));
-    case IfaceState::BusOff:
-        return ImGui::ColorConvertU32ToFloat4(theme_u32(theme_stop_button().border));
-    case IfaceState::Stopped:
-    case IfaceState::Unknown:
+    case IfaceState::kWarning:
+        return ImGui::ColorConvertU32ToFloat4(ThemeU32(ThemeKrakenButton().border));
+    case IfaceState::kPassive:
+        return ImGui::ColorConvertU32ToFloat4(ThemeU32(ThemeStopButton().text));
+    case IfaceState::kBusOff:
+        return ImGui::ColorConvertU32ToFloat4(ThemeU32(ThemeStopButton().border));
+    case IfaceState::kStopped:
+    case IfaceState::kUnknown:
         break;
     }
     return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
 }
 
 // Picks up link changes made outside Kraken Explorer (`ip link` in a terminal) and after our commands.
-void refresh_links(App& app, CanStatusState& s)
+void RefreshLinks(App& app, CanStatusState& s)
 {
     const auto now = std::chrono::steady_clock::now();
-    if (now - s.link_polled < link_interval)
+    if (now - s.link_polled < kLinkInterval)
     {
         return;
     }
@@ -127,17 +127,17 @@ void refresh_links(App& app, CanStatusState& s)
     s.sort_dirty = true; // names change on a reload
     for (auto& iface : app.ifaces)
     {
-        s.bitrate[iface.index] = bitrate_text(app.setup, iface, iface.index < s.rows.size() ? s.rows[iface.index].stats : IfaceStats{});
-        if (is_socketcan(iface))
+        s.bitrate[iface.index] = BitrateText(app.setup, iface, iface.index < s.rows.size() ? s.rows[iface.index].stats : IfaceStats{});
+        if (IsSocketcan(iface))
         {
-            s.link_exists[iface.index] = socketcan_link_exists(iface.info.name);
-            iface.info.up = socketcan_link_up(iface.info.name);
+            s.link_exists[iface.index] = SocketcanLinkExists(iface.info.name);
+            iface.info.up = SocketcanLinkUp(iface.info.name);
         }
     }
 }
 
 // Bitrate the setup opens the interface with (LIN: baud rate), 0 = unknown.
-unsigned setup_bitrate(const Setup& setup, int index)
+unsigned SetupBitrate(const Setup& setup, int index)
 {
     for (const auto& net : setup.networks)
     {
@@ -145,14 +145,14 @@ unsigned setup_bitrate(const Setup& setup, int index)
         {
             if (si.iface == index)
             {
-                return si.bus_type == BusType::LIN ? si.lin_baudrate : si.bitrate;
+                return si.bus_type == BusType::kLin ? si.lin_baudrate : si.bitrate;
             }
         }
     }
     return 0;
 }
 
-SetupInterface* setup_socketcan(Setup& setup, const std::string& name)
+SetupInterface* SetupSocketcan(Setup& setup, const std::string& name)
 {
     for (auto& net : setup.networks)
     {
@@ -168,13 +168,13 @@ SetupInterface* setup_socketcan(Setup& setup, const std::string& name)
 }
 
 // Bit timing for `ip link set ... up`: the setup's, else the SetupInterface defaults (500k / 87.5%).
-IfaceConfig setup_timing(Setup& setup, const std::string& name)
+IfaceConfig SetupTiming(Setup& setup, const std::string& name)
 {
-    const SetupInterface* si = setup_socketcan(setup, name);
+    const SetupInterface* si = SetupSocketcan(setup, name);
     return si ? *si : IfaceConfig{};
 }
 
-void poll(App& app, CanStatusState& s)
+void Poll(App& app, CanStatusState& s)
 {
     const auto now = std::chrono::steady_clock::now();
     s.rows.resize(app.ifaces.size());
@@ -184,11 +184,11 @@ void poll(App& app, CanStatusState& s)
         CanStatusRow& row = s.rows[iface.index];
         if (iface.failed) // link down or device gone: the listener reopens it when it is back
         {
-            row = {.stats = {.state = IfaceState::Stopped}, .seen = true}; // counters from zero again then
+            row = {.stats = {.state = IfaceState::kStopped}, .seen = true}; // counters from zero again then
             continue;
         }
         IfaceStats stats;
-        if (!iface_stats(iface, stats))
+        if (!ReadIfaceStats(iface, stats))
         {
             continue; // closed: keep the last values
         }
@@ -208,11 +208,11 @@ void poll(App& app, CanStatusState& s)
             continue;
         }
         const auto dt = std::chrono::duration<double>(now - row.load_time).count();
-        if (now - row.load_time < load_interval)
+        if (now - row.load_time < kLoadInterval)
         {
             continue;
         }
-        const unsigned bitrate = row.stats.bitrate ? row.stats.bitrate : setup_bitrate(app.setup, iface.index);
+        const unsigned bitrate = row.stats.bitrate ? row.stats.bitrate : SetupBitrate(app.setup, iface.index);
         row.load = bitrate > 0 ? std::format("{:.1f}%", std::min(100.0, static_cast<double>(row.bits - row.load_bits) / bitrate / dt * 100.0))
                                : "---";
         row.load_bits = row.bits;
@@ -223,21 +223,21 @@ void poll(App& app, CanStatusState& s)
 } // namespace
 
 // Status text for a failed `ip` call; "short: detail" is drawn short with detail as tooltip.
-std::string ip_error_text(IpResult r, const std::string& name)
+std::string IpErrorText(IpResult r, const std::string& name)
 {
     switch (r)
     {
-    case IpResult::ok:
+    case IpResult::kOk:
         return "";
-    case IpResult::denied:
+    case IpResult::kDenied:
         return "Authorization cancelled";
-    case IpResult::no_agent:
+    case IpResult::kNoAgent:
         // Nobody to ask for the password. With the rule in place members of netdev need none:
         // one command, once (scripts/get.sh installs the same file; the new group counts after the next login).
         return "No polkit agent to ask for the password. Install the polkit rule once, in a terminal: "
                "sudo sh -c 'curl -fsSL https://raw.githubusercontent.com/stoffej/kraken-explorer/main/packaging/10-kraken-explorer-socketcan.rules"
                " -o /usr/share/polkit-1/rules.d/10-kraken-explorer-socketcan.rules && usermod -aG netdev $SUDO_USER'";
-    case IpResult::failed:
+    case IpResult::kFailed:
         break;
     }
     return std::format("ip failed on {}, see Log", name);
@@ -247,7 +247,7 @@ namespace
 {
 
 // Draws text up to its first ": " (the whole text as tooltip) or all of it.
-void draw_status_text(const std::string& text, const ImVec4* color = nullptr)
+void DrawStatusText(const std::string& text, const ImVec4* color = nullptr)
 {
     const std::size_t cut = text.find(": ");
     const std::string shown = text.substr(0, cut);
@@ -266,16 +266,16 @@ void draw_status_text(const std::string& text, const ImVec4* color = nullptr)
 }
 
 // Main thread, after a link worker: re-enable the buttons, refresh the link state now, reload.
-void link_done(App& app)
+void LinkDone(App& app)
 {
     app.can_status.link_busy = false;
     app.can_status.link_polled = {};
-    app.menu.pending.set(static_cast<std::size_t>(Command::ReloadInterfaces));
+    app.menu.pending.set(static_cast<std::size_t>(Command::kReloadInterfaces));
 }
 
 // Starts work on the link worker thread; false (nothing started) while another command runs.
-// The worker ends with link_done posted to the main thread.
-bool link_start(CanStatusState& s, auto&& work)
+// The worker ends with LinkDone posted to the main thread.
+bool LinkStart(CanStatusState& s, auto&& work)
 {
     if (s.link_busy)
     {
@@ -287,43 +287,43 @@ bool link_start(CanStatusState& s, auto&& work)
 }
 
 // Runs `[pkexec] ip` for op on a worker thread, then reloads the interfaces (on the main
-// thread, Command::ReloadInterfaces). Ignored while another command runs. timing: see ip_link_args.
-void link_command(App& app, LinkOp op, const std::string& name, const IfaceConfig* timing = nullptr)
+// thread, Command::ReloadInterfaces). Ignored while another command runs. timing: see IpLinkArgs.
+void LinkCommand(App& app, LinkOp op, const std::string& name, const IfaceConfig* timing = nullptr)
 {
-    link_start(app.can_status,
-        [&tasks = app.tasks, args = ip_link_args(op, name, timing), name]
+    LinkStart(app.can_status,
+        [&tasks = app.tasks, args = IpLinkArgs(op, name, timing), name]
         {
-            const IpResult r = socketcan_run_ip(args); // logs stderr on failure
-            tasks_post(tasks,
+            const IpResult r = SocketcanRunIp(args); // logs stderr on failure
+            TasksPost(tasks,
                        [r, name](App& app)
                        {
-                           app.can_status.link_error = ip_error_text(r, name);
-                           link_done(app);
+                           app.can_status.link_error = IpErrorText(r, name);
+                           LinkDone(app);
                        });
         });
 }
 
 // Scans the bitrate of a physical SocketCAN interface listen-only on a worker thread; a hit is
 // stored in the interface's Setup entry. Ignored while another link command runs.
-void autobaud_command(App& app, const std::string& name)
+void AutobaudCommand(App& app, const std::string& name)
 {
     CanStatusState& s = app.can_status;
-    const bool started = link_start(s,
-        [&tasks = app.tasks, name, timing = setup_timing(app.setup, name)]
+    const bool started = LinkStart(s,
+        [&tasks = app.tasks, name, timing = SetupTiming(app.setup, name)]
         {
-            const AutobaudResult res = socketcan_autobaud(name, timing);
-            tasks_post(tasks,
+            const AutobaudResult res = SocketcanAutobaud(name, timing);
+            TasksPost(tasks,
                        [bitrate = res.bitrate, ip = res.ip, name](App& app)
                        {
                            app.can_status.autobaud_result = bitrate ? std::format("{:g} kbit/s", *bitrate / 1000.0)
-                                                            : ip != IpResult::ok ? ip_error_text(ip, name)
+                                                            : ip != IpResult::kOk ? IpErrorText(ip, name)
                                                                                  : "no match";
-                           if (SetupInterface* si = bitrate ? setup_socketcan(app.setup, name) : nullptr)
+                           if (SetupInterface* si = bitrate ? SetupSocketcan(app.setup, name) : nullptr)
                            {
                                si->bitrate = *bitrate; // Start and Up use it from now on
                                si->listen_only = false; // the scan left the link up active
                            }
-                           link_done(app);
+                           LinkDone(app);
                        });
         });
     if (started)
@@ -333,8 +333,8 @@ void autobaud_command(App& app, const std::string& name)
     }
 }
 
-// The same for a driver that opens its own channel (PCAN, Kvaser, ...): iface_autobaud, listen-only.
-void autobaud_command(App& app, Iface& iface)
+// The same for a driver that opens its own channel (PCAN, Kvaser, ...): IfaceAutobaud, listen-only.
+void AutobaudCommand(App& app, Iface& iface)
 {
     CanStatusState& s = app.can_status;
     const std::string driver = iface.ops != nullptr ? iface.ops->name : "";
@@ -353,11 +353,11 @@ void autobaud_command(App& app, Iface& iface)
         return nullptr;
     };
     const SetupInterface* si = find(app.setup);
-    const bool started = link_start(s,
+    const bool started = LinkStart(s,
         [&tasks = app.tasks, &iface, find, config = si != nullptr ? *si : IfaceConfig{}] // ifaces is a deque: the reference stays
         {
-            const std::optional<unsigned> bitrate = iface_autobaud(iface, config);
-            tasks_post(tasks,
+            const std::optional<unsigned> bitrate = IfaceAutobaud(iface, config);
+            TasksPost(tasks,
                        [bitrate, find](App& app)
                        {
                            app.can_status.autobaud_result = bitrate ? std::format("{:g} kbit/s", *bitrate / 1000.0) : "no match";
@@ -366,7 +366,7 @@ void autobaud_command(App& app, Iface& iface)
                                found->bitrate = *bitrate; // Start uses it from now on,
                                found->listen_only = false; // active: readable traffic at that rate
                            }
-                           link_done(app);
+                           LinkDone(app);
                        });
         });
     if (started)
@@ -380,15 +380,15 @@ void autobaud_command(App& app, Iface& iface)
 
 // The Up/Down button (and Enter/Space on the selected row): physical CAN needs bit timing to
 // come up; vcan has none.
-void toggle_link(App& app, const Iface& iface)
+void ToggleLink(App& app, const Iface& iface)
 {
-    const IfaceConfig timing = setup_timing(app.setup, iface.info.name);
-    link_command(app, iface.info.up ? LinkOp::Down : LinkOp::Up, iface.info.name,
+    const IfaceConfig timing = SetupTiming(app.setup, iface.info.name);
+    LinkCommand(app, iface.info.up ? LinkOp::kDown : LinkOp::kUp, iface.info.name,
                  iface.info.details == "vcan" ? nullptr : &timing);
 }
 
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
-SetupInterface* setup_of(Setup& setup, const Iface& iface)
+SetupInterface* SetupOf(Setup& setup, const Iface& iface)
 {
     const std::string_view driver = iface.ops != nullptr ? iface.ops->name : "";
     for (auto& net : setup.networks)
@@ -410,67 +410,67 @@ namespace
 // The Active / Passive button: flips the setup's listen-only for the interface. The next
 // measurement opens it that way; a SocketCAN link that is up is taken down and up again in the
 // new mode right away (the kernel only changes the mode on a link that is down).
-void toggle_listen_only(App& app, const Iface& iface)
+void ToggleListenOnly(App& app, const Iface& iface)
 {
-    SetupInterface* si = setup_of(app.setup, iface);
+    SetupInterface* si = SetupOf(app.setup, iface);
     if (si == nullptr)
     {
         return;
     }
     si->listen_only = !si->listen_only;
-    if (is_socketcan(iface) && iface.info.up)
+    if (IsSocketcan(iface) && iface.info.up)
     {
-        link_start(app.can_status,
+        LinkStart(app.can_status,
             [&tasks = app.tasks, name = iface.info.name, timing = *si]
             {
-                IpResult r = socketcan_run_ip({"link", "set", name, "down"});
-                if (r == IpResult::ok)
+                IpResult r = SocketcanRunIp({"link", "set", name, "down"});
+                if (r == IpResult::kOk)
                 {
-                    r = socketcan_run_ip(ip_link_args(LinkOp::Up, name, &timing));
+                    r = SocketcanRunIp(IpLinkArgs(LinkOp::kUp, name, &timing));
                 }
-                tasks_post(tasks,
+                TasksPost(tasks,
                            [r, name](App& app)
                            {
-                               app.can_status.link_error = ip_error_text(r, name);
-                               link_done(app);
+                               app.can_status.link_error = IpErrorText(r, name);
+                               LinkDone(app);
                            });
             });
     }
 }
 
-// Drawn inside the disabled-while-busy block of draw_link_buttons, for a CAN interface of the
+// Drawn inside the disabled-while-busy block of DrawLinkButtons, for a CAN interface of the
 // setup whose driver has a listen-only mode.
-void draw_mode_button(App& app, const Iface& iface)
+void DrawModeButton(App& app, const Iface& iface)
 {
-    if (iface.info.bus_type != BusType::CAN || (iface.info.capabilities & iface_cap::listen_only) == 0 || iface.info.details == "vcan")
+    if (iface.info.bus_type != BusType::kCan || (iface.info.capabilities & iface_cap::kListenOnly) == 0 || iface.info.details == "vcan")
     {
         return;
     }
-    const SetupInterface* si = setup_of(app.setup, iface);
+    const SetupInterface* si = SetupOf(app.setup, iface);
     if (si == nullptr)
     {
         return;
     }
     if (ImGui::SmallButton(si->listen_only ? "Passive" : "Active"))
     {
-        toggle_listen_only(app, iface);
+        ToggleListenOnly(app, iface);
     }
     ImGui::SetItemTooltip("%s", si->listen_only ? "Passive (listen-only): receives, never acknowledges or sends. Click for active."
                                                 : "Active: acknowledges frames and can send. Click for passive (listen-only).");
     ImGui::SameLine();
 }
 
-// Whether toggle_link may run: a SocketCAN link that exists, no command running, not measuring.
-bool can_toggle(const App& app, const Iface& iface)
+// Whether ToggleLink may run: a SocketCAN link that exists, no command running, not measuring.
+bool CanToggle(const App& app, const Iface& iface)
 {
     const CanStatusState& s = app.can_status;
-    return is_socketcan(iface) && !(iface.index < s.link_exists.size() && !s.link_exists[iface.index]) && !s.link_busy
+    return IsSocketcan(iface) && !(iface.index < s.link_exists.size() && !s.link_exists[iface.index]) && !s.link_busy
         && !app.measuring;
 }
 
 } // namespace
 
-void can_status_sort(CanStatusState& s, const std::deque<Iface>& ifaces)
+void SortCanStatus(CanStatusState& s, const std::deque<Iface>& ifaces)
 {
     s.order.resize(ifaces.size());
     for (std::size_t i = 0; i < ifaces.size(); ++i)
@@ -484,17 +484,17 @@ void can_status_sort(CanStatusState& s, const std::deque<Iface>& ifaces)
         const IfaceStats st = stats(i);
         switch (s.sort_key)
         {
-        case CanStatusSort::State:
+        case CanStatusSort::kState:
             return static_cast<uint64_t>(st.state);
-        case CanStatusSort::RxFrames:
+        case CanStatusSort::kRxFrames:
             return st.rx_frames;
-        case CanStatusSort::RxErrors:
+        case CanStatusSort::kRxErrors:
             return st.rx_errors;
-        case CanStatusSort::TxFrames:
+        case CanStatusSort::kTxFrames:
             return st.tx_frames;
-        case CanStatusSort::TxErrors:
+        case CanStatusSort::kTxErrors:
             return st.tx_errors;
-        case CanStatusSort::Interface:
+        case CanStatusSort::kInterface:
             break;
         }
         return uint64_t{0};
@@ -506,7 +506,7 @@ void can_status_sort(CanStatusState& s, const std::deque<Iface>& ifaces)
                          {
                              std::swap(a, b);
                          }
-                         if (s.sort_key == CanStatusSort::Interface)
+                         if (s.sort_key == CanStatusSort::kInterface)
                          {
                              return ifaces[a].info.name < ifaces[b].info.name;
                          }
@@ -515,19 +515,19 @@ void can_status_sort(CanStatusState& s, const std::deque<Iface>& ifaces)
     s.sort_dirty = false;
 }
 
-void draw_link_buttons(App& app, const Iface& iface)
+void DrawLinkButtons(App& app, const Iface& iface)
 {
-    if (!is_socketcan(iface))
+    if (!IsSocketcan(iface))
     {
         // No link to bring up or down; auto-baud only where the driver can listen without acking.
-        if (iface.info.bus_type == BusType::CAN && (iface.info.capabilities & iface_cap::listen_only) != 0)
+        if (iface.info.bus_type == BusType::kCan && (iface.info.capabilities & iface_cap::kListenOnly) != 0)
         {
             ImGui::PushID(iface.index);
             ImGui::BeginDisabled(app.can_status.link_busy || app.measuring);
-            draw_mode_button(app, iface);
+            DrawModeButton(app, iface);
             if (ImGui::SmallButton("Auto-baud"))
             {
-                autobaud_command(app, app.ifaces[iface.index]);
+                AutobaudCommand(app, app.ifaces[iface.index]);
             }
             ImGui::SetItemTooltip("Finds the bitrate listen-only: nothing is sent or acknowledged on the bus.\n"
                                   "A match is stored in the setup and the interface set to active mode.");
@@ -535,7 +535,7 @@ void draw_link_buttons(App& app, const Iface& iface)
             if (app.can_status.autobaud_iface == iface.info.name)
             {
                 ImGui::SameLine();
-                draw_status_text(app.can_status.autobaud_result);
+                DrawStatusText(app.can_status.autobaud_result);
             }
             ImGui::PopID();
         }
@@ -552,7 +552,7 @@ void draw_link_buttons(App& app, const Iface& iface)
     ImGui::BeginDisabled(s.link_busy || app.measuring);
     if (ImGui::SmallButton(iface.info.up ? "Down" : "Up"))
     {
-        toggle_link(app, iface);
+        ToggleLink(app, iface);
     }
     if (app.measuring && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
@@ -569,10 +569,10 @@ void draw_link_buttons(App& app, const Iface& iface)
     else
     {
         ImGui::SameLine();
-        draw_mode_button(app, iface);
+        DrawModeButton(app, iface);
         if (ImGui::SmallButton("Auto-baud"))
         {
-            autobaud_command(app, iface.info.name);
+            AutobaudCommand(app, iface.info.name);
         }
     }
     ImGui::EndDisabled();
@@ -581,7 +581,7 @@ void draw_link_buttons(App& app, const Iface& iface)
         ImGui::Text("Delete %s?", iface.info.name.c_str());
         if (ImGui::Button("Delete"))
         {
-            link_command(app, LinkOp::Delete, iface.info.name);
+            LinkCommand(app, LinkOp::kDelete, iface.info.name);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -597,22 +597,22 @@ void draw_link_buttons(App& app, const Iface& iface)
     if (s.autobaud_iface == iface.info.name)
     {
         ImGui::SameLine();
-        draw_status_text(s.autobaud_result);
+        DrawStatusText(s.autobaud_result);
     }
     ImGui::PopID();
 }
 
-void draw_new_vcan_button(App& app)
+void DrawNewVcanButton(App& app)
 {
-    if (!socketcan_available)
+    if (!kSocketcanAvailable)
     {
         return;
     }
     ImGui::BeginDisabled(app.can_status.link_busy || app.measuring);
     if (ImGui::Button("New vcan"))
     {
-        link_command(app, LinkOp::AddVcan,
-                     next_vcan_name([](const std::string& name) { return socketcan_link_exists(name); }));
+        LinkCommand(app, LinkOp::kAddVcan,
+                     NextVcanName([](const std::string& name) { return SocketcanLinkExists(name); }));
     }
     ImGui::EndDisabled();
     if (app.can_status.link_busy)
@@ -623,14 +623,14 @@ void draw_new_vcan_button(App& app)
     else if (!app.can_status.link_error.empty())
     {
         ImGui::SameLine();
-        const ImVec4 red = ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::error));
+        const ImVec4 red = ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError));
         const std::string& error = app.can_status.link_error;
         const std::size_t command_at = error.find(": sudo ");
         if (command_at == std::string::npos)
         {
-            draw_status_text(error, &red);
+            DrawStatusText(error, &red);
         }
-        else // a command to run instead (ip_error_text): on its own line, selectable, with a Copy button
+        else // a command to run instead (IpErrorText): on its own line, selectable, with a Copy button
         {
             ImGui::TextColored(red, "%s", error.substr(0, command_at + 1).c_str());
             std::string command = error.substr(command_at + 2);
@@ -645,7 +645,7 @@ void draw_new_vcan_button(App& app)
     }
 }
 
-void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
+void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
 {
     // Rows are rebuilt when a measurement starts and updated while it runs, even when hidden.
     if (app.measuring && !s.was_measuring)
@@ -656,10 +656,10 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
     const auto now = std::chrono::steady_clock::now();
     if (app.measuring || s.was_measuring) // one last poll right after the stop
     {
-        if (now - s.polled >= poll_interval || !app.measuring)
+        if (now - s.polled >= kPollInterval || !app.measuring)
         {
             s.polled = now;
-            poll(app, s);
+            Poll(app, s);
         }
     }
     s.was_measuring = app.measuring;
@@ -667,21 +667,21 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
     // A file view (Replay load) is not live: its error frames are not this measurement's.
     for (uint64_t i = app.trace.file.empty() ? std::max(s.trace_done, app.trace.begin) : app.trace.end; i < app.trace.end; ++i)
     {
-        const BusMessage& m = trace_at(app.trace, i);
+        const BusMessage& m = TraceAt(app.trace, i);
         if (m.errors != 0 && m.iface < s.rows.size())
         {
             ++s.rows[m.iface].error_frames;
         }
     }
     s.trace_done = app.trace.end;
-    refresh_links(app, s);
+    RefreshLinks(app, s);
 
-    if (!ImGui::Begin(workspace_window_name(tab, "CAN Status").c_str()))
+    if (!ImGui::Begin(WorkspaceWindowName(tab, "CAN Status").c_str()))
     {
         ImGui::End();
         return;
     }
-    draw_new_vcan_button(app);
+    DrawNewVcanButton(app);
     struct Column
     {
         const char* name;
@@ -689,46 +689,46 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         int sort;    // CanStatusSort, -1 = not sortable
         bool hide = false; // hidden until enabled in the header's right-click menu
     };
-    constexpr Column columns[] = {
+    constexpr Column kColumns[] = {
         {"Driver", 6.0f, -1},
-        {"Interface", 6.0f, static_cast<int>(CanStatusSort::Interface)},
+        {"Interface", 6.0f, static_cast<int>(CanStatusSort::kInterface)},
         {"Link", 16.0f, -1},
         {"Bitrate", 6.0f, -1},
-        {"State", 6.0f, static_cast<int>(CanStatusSort::State)},
-        {"Rx Frames", 6.0f, static_cast<int>(CanStatusSort::RxFrames)},
-        {"Rx Errors", 6.0f, static_cast<int>(CanStatusSort::RxErrors)},
+        {"State", 6.0f, static_cast<int>(CanStatusSort::kState)},
+        {"Rx Frames", 6.0f, static_cast<int>(CanStatusSort::kRxFrames)},
+        {"Rx Errors", 6.0f, static_cast<int>(CanStatusSort::kRxErrors)},
         {"Rx Overrun", 6.0f, -1, true},
         {"Error Frames", 7.0f, -1},
-        {"Tx Frames", 6.0f, static_cast<int>(CanStatusSort::TxFrames)},
-        {"Tx Errors", 6.0f, static_cast<int>(CanStatusSort::TxErrors)},
+        {"Tx Frames", 6.0f, static_cast<int>(CanStatusSort::kTxFrames)},
+        {"Tx Errors", 6.0f, static_cast<int>(CanStatusSort::kTxErrors)},
         {"Tx Dropped", 6.0f, -1, true},
         {"Load (%)", 6.0f, -1},
         {"Bits", 6.0f, -1, true},
     };
     // Stretch columns (weights = the em widths), no horizontal scrolling: the table always fits the window.
-    constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg
                                       | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable
                                       | ImGuiTableFlags_Hideable;
     {
         // The width the default columns need, for the startup size-to-fit of the left dock column.
         const ImGuiStyle& st = ImGui::GetStyle();
         float w = st.WindowPadding.x * 2.0f + st.ScrollbarSize;
-        for (const Column& c : columns)
+        for (const Column& c : kColumns)
         {
             w += c.hide ? 0.0f : c.width * ImGui::GetFontSize() + st.CellPadding.x * 2.0f;
         }
         s.fit_width = w;
     }
-    if (ImGui::BeginTable("##can_status", IM_ARRAYSIZE(columns), flags))
+    if (ImGui::BeginTable("##can_status", IM_ARRAYSIZE(kColumns), kFlags))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
-        for (const Column& c : columns)
+        for (const Column& c : kColumns)
         {
             // The first column carries the row's Selectable, so it cannot be hidden.
             ImGui::TableSetupColumn(c.name,
                                     ImGuiTableColumnFlags_WidthStretch | (c.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0)
                                         | (c.hide ? ImGuiTableColumnFlags_DefaultHide : 0)
-                                        | (&c == columns ? ImGuiTableColumnFlags_NoHide : 0),
+                                        | (&c == kColumns ? ImGuiTableColumnFlags_NoHide : 0),
                                     c.width, static_cast<ImGuiID>(c.sort));
         }
         if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsDirty)
@@ -743,7 +743,7 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         }
         if (s.sort_dirty || s.order.size() != app.ifaces.size())
         {
-            can_status_sort(s, app.ifaces);
+            SortCanStatus(s, app.ifaces);
         }
 
         // j/k/gg/G on the display order; Enter/Space toggles the selected link like its Up/Down.
@@ -753,7 +753,7 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         bool focus_search = false;
         int h_delta = 0;
         const int page = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().y / ImGui::GetTextLineHeightWithSpacing()));
-        const bool moved = vim_nav(s.vim, cur, count, page, focus_search, h_delta);
+        const bool moved = HandleVimNav(s.vim, cur, count, page, focus_search, h_delta);
         if (moved)
         {
             s.selected = s.order[static_cast<std::size_t>(cur)];
@@ -763,9 +763,9 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
                 || ImGui::IsKeyPressed(ImGuiKey_Space, false)))
         {
             const Iface& iface = app.ifaces[s.order[static_cast<std::size_t>(cur)]];
-            if (can_toggle(app, iface))
+            if (CanToggle(app, iface))
             {
-                toggle_link(app, iface);
+                ToggleLink(app, iface);
             }
         }
         // The copy menu's items for the interface at `index`: the whole row, then one per column.
@@ -775,11 +775,11 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
             std::vector<VimYankItem> items = {{.label = "Row"},
                                               {.label = "Driver", .text = iface.ops ? iface.ops->name : ""},
                                               {.label = "Interface", .text = iface.info.name},
-                                              {.label = "Bitrate", .text = index < s.bitrate.size() ? s.bitrate[index] : no_bitrate}};
+                                              {.label = "Bitrate", .text = index < s.bitrate.size() ? s.bitrate[index] : kNoBitrate}};
             if (index < s.rows.size() && s.rows[index].seen)
             {
                 const CanStatusRow& row = s.rows[index];
-                items.push_back({.label = "State", .text = iface_state_name(row.stats.state)});
+                items.push_back({.label = "State", .text = IfaceStateName(row.stats.state)});
                 const std::pair<const char*, uint64_t> counters[] = {
                     {"Rx Frames", row.stats.rx_frames}, {"Rx Errors", row.stats.rx_errors},
                     {"Rx Overrun", row.stats.rx_overruns}, {"Error Frames", row.error_frames},
@@ -798,12 +798,12 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
             }
             return items;
         };
-        if (cur >= 0 && vim_yank())
+        if (cur >= 0 && VimYank())
         {
             s.yank_items = yank_items_of(s.order[static_cast<std::size_t>(cur)]);
             s.vim.yank_menu = 1;
         }
-        vim_yank_menu(s.vim, s.yank_items);
+        VimYankMenu(s.vim, s.yank_items);
 
         ImGui::TableHeadersRow();
         const auto right = [](const std::string& text)
@@ -823,7 +823,7 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
             {
                 s.selected = index;
             }
-            if (vim_yank_right_click(s.vim)) // right-click: the copy menu at the mouse, as 'y'
+            if (VimYankRightClick(s.vim)) // right-click: the copy menu at the mouse, as 'y'
             {
                 s.selected = index;
                 s.yank_items = yank_items_of(index);
@@ -843,16 +843,16 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
                                   iface.info.version.c_str());
             }
             ImGui::TableNextColumn();
-            draw_link_buttons(app, iface);
+            DrawLinkButtons(app, iface);
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(index < s.bitrate.size() ? s.bitrate[index].c_str() : no_bitrate);
+            ImGui::TextUnformatted(index < s.bitrate.size() ? s.bitrate[index].c_str() : kNoBitrate);
             if (index >= s.rows.size() || !s.rows[index].seen)
             {
                 continue;
             }
             const CanStatusRow& row = s.rows[index];
             ImGui::TableNextColumn();
-            ImGui::TextColored(state_color(row.stats.state), "%s", iface_state_name(row.stats.state));
+            ImGui::TextColored(StateColor(row.stats.state), "%s", IfaceStateName(row.stats.state));
             for (const uint64_t v : {row.stats.rx_frames, row.stats.rx_errors, row.stats.rx_overruns, row.error_frames,
                                      row.stats.tx_frames, row.stats.tx_errors, row.stats.tx_dropped})
             {

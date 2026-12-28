@@ -54,7 +54,7 @@ const Canlib* canlib_load()
         const HMODULE so = LoadLibraryA("canlib32.dll");
         if (so == nullptr)
         {
-            log_info("Kvaser: canlib32.dll not found, install the Kvaser drivers for Kvaser channels");
+            LogInfo("Kvaser: canlib32.dll not found, install the Kvaser drivers for Kvaser channels");
             return nullptr;
         }
         const auto dlsym = [](HMODULE dll, const char* name) { return reinterpret_cast<void*>(GetProcAddress(dll, name)); };
@@ -66,7 +66,7 @@ const Canlib* canlib_load()
         }
         if (so == nullptr)
         {
-            log_info("Kvaser: libcanlib not installed, native Kvaser channels unavailable (USB devices still work through SocketCAN's kvaser_usb)");
+            LogInfo("Kvaser: libcanlib not installed, native Kvaser channels unavailable (USB devices still work through SocketCAN's kvaser_usb)");
             return nullptr;
         }
 #endif
@@ -94,7 +94,7 @@ const Canlib* canlib_load()
         load(t.canIoCtl, "canIoCtl");
         if (!ok)
         {
-            log_error("Kvaser: libcanlib is missing a function this build needs (an old linuxcan?)");
+            LogError("Kvaser: libcanlib is missing a function this build needs (an old linuxcan?)");
             return nullptr;
         }
         t.canInitializeLibrary();
@@ -108,7 +108,7 @@ namespace
 
 // Device timestamps count from canBusOn, 1 us per tick on linuxcan (set at open on Windows,
 // where a tick is 1 ms unless asked).
-constexpr int64_t kvaser_tick_ns = 1000;
+constexpr int64_t kVaserTickNs = 1000;
 
 struct Kvaser
 {
@@ -127,14 +127,14 @@ struct Kvaser
     std::atomic<uint64_t> tx_errors{0};
 };
 
-std::string kvaser_channel_name(const Canlib& cl, int ch)
+std::string KvaserChannelName(const Canlib& cl, int ch)
 {
     char dev[256] = {};
     cl.canGetChannelData(ch, canCHANNELDATA_DEVDESCR_ASCII, dev, sizeof(dev));
     return std::format("{} (ch{})", dev, ch);
 }
 
-void kvaser_enumerate(std::vector<IfaceInfo>& out)
+void KvaserEnumerate(std::vector<IfaceInfo>& out)
 {
     const Canlib* cl = canlib_load();
     if (cl == nullptr)
@@ -144,7 +144,7 @@ void kvaser_enumerate(std::vector<IfaceInfo>& out)
     int channels = 0;
     if (const canStatus st = cl->canGetNumberOfChannels(&channels); st != canOK)
     {
-        log_error(std::format("Kvaser: canGetNumberOfChannels failed: {}", st));
+        LogError(std::format("Kvaser: canGetNumberOfChannels failed: {}", st));
         return;
     }
     std::vector<CanTiming> bitrates;
@@ -157,16 +157,16 @@ void kvaser_enumerate(std::vector<IfaceInfo>& out)
         unsigned caps = 0;
         cl->canGetChannelData(ch, canCHANNELDATA_CHANNEL_CAP, &caps, sizeof caps);
         out.push_back({
-            .name = kvaser_channel_name(*cl, ch),
+            .name = KvaserChannelName(*cl, ch),
             .details = std::format("Kvaser channel {}", ch),
             .version = "",
-            .capabilities = iface_cap::listen_only | ((caps & canCHANNEL_CAP_CAN_FD) != 0 ? iface_cap::canfd : 0u),
+            .capabilities = iface_cap::kListenOnly | ((caps & canCHANNEL_CAP_CAN_FD) != 0 ? iface_cap::kCanfd : 0u),
             .bitrates = bitrates,
         });
     }
 }
 
-long kvaser_bitrate(unsigned bitrate)
+long KvaserBitrate(unsigned bitrate)
 {
     switch (bitrate)
     {
@@ -182,14 +182,14 @@ long kvaser_bitrate(unsigned bitrate)
         // ponytail: 20k/800k have no canBITRATE_* constant, would need explicit tseg values
         if (bitrate != 500000)
         {
-            log_warning(std::format("Kvaser: bitrate {} not supported, using 500000", bitrate));
+            LogWarning(std::format("Kvaser: bitrate {} not supported, using 500000", bitrate));
         }
         return canBITRATE_500K;
     }
 }
 
 // The data phase bitrate as CANlib's predefined constants (80 % sample point).
-long kvaser_fd_bitrate(unsigned bitrate)
+long KvaserFdBitrate(unsigned bitrate)
 {
     switch (bitrate)
     {
@@ -200,13 +200,13 @@ long kvaser_fd_bitrate(unsigned bitrate)
     default:
         if (bitrate != 2000000)
         {
-            log_warning(std::format("Kvaser: FD bitrate {} not supported, using 2000000", bitrate));
+            LogWarning(std::format("Kvaser: FD bitrate {} not supported, using 2000000", bitrate));
         }
         return canFD_BITRATE_2M_80P;
     }
 }
 
-bool kvaser_open(Iface& iface, const IfaceConfig& config)
+bool KvaserOpen(Iface& iface, const IfaceConfig& config)
 {
     const Canlib* cl = canlib_load();
     if (cl == nullptr)
@@ -217,40 +217,40 @@ bool kvaser_open(Iface& iface, const IfaceConfig& config)
     int channels = 0;
     cl->canGetNumberOfChannels(&channels);
     int ch = 0;
-    while (ch < channels && kvaser_channel_name(*cl, ch) != name)
+    while (ch < channels && KvaserChannelName(*cl, ch) != name)
     {
         ++ch;
     }
     if (ch == channels)
     {
-        log_error(std::format("Kvaser: channel {} is gone", name));
+        LogError(std::format("Kvaser: channel {} is gone", name));
         return false;
     }
 
-    const bool fd = config.can_fd && (iface.info.capabilities & iface_cap::canfd) != 0;
+    const bool fd = config.can_fd && (iface.info.capabilities & iface_cap::kCanfd) != 0;
     const canHandle h = cl->canOpenChannel(ch, canOPEN_ACCEPT_VIRTUAL | (fd ? canOPEN_CAN_FD : 0));
     if (h < 0)
     {
-        log_error(std::format("Kvaser {}: canOpenChannel failed: {}", name, h));
+        LogError(std::format("Kvaser {}: canOpenChannel failed: {}", name, h));
         return false;
     }
 #ifdef _WIN32
-    uint32_t tick_us = kvaser_tick_ns / 1000;
+    uint32_t tick_us = kVaserTickNs / 1000;
     cl->canIoCtl(h, canIOCTL_SET_TIMER_SCALE, &tick_us, sizeof tick_us);
 #endif
     if (config.configure)
     {
-        if (const canStatus st = cl->canSetBusParams(h, kvaser_bitrate(config.bitrate), 0, 0, 0, 0, 0); st != canOK)
+        if (const canStatus st = cl->canSetBusParams(h, KvaserBitrate(config.bitrate), 0, 0, 0, 0, 0); st != canOK)
         {
-            log_error(std::format("Kvaser {}: canSetBusParams failed: {}", name, st));
+            LogError(std::format("Kvaser {}: canSetBusParams failed: {}", name, st));
             cl->canClose(h);
             return false;
         }
         if (fd)
         {
-            if (const canStatus st = cl->canSetBusParamsFd(h, kvaser_fd_bitrate(config.fd_bitrate), 0, 0, 0); st != canOK)
+            if (const canStatus st = cl->canSetBusParamsFd(h, KvaserFdBitrate(config.fd_bitrate), 0, 0, 0); st != canOK)
             {
-                log_error(std::format("Kvaser {}: canSetBusParamsFd failed: {}", name, st));
+                LogError(std::format("Kvaser {}: canSetBusParamsFd failed: {}", name, st));
                 cl->canClose(h);
                 return false;
             }
@@ -259,20 +259,20 @@ bool kvaser_open(Iface& iface, const IfaceConfig& config)
     }
     if (const canStatus st = cl->canBusOn(h); st != canOK)
     {
-        log_error(std::format("Kvaser {}: canBusOn failed: {}", name, st));
+        LogError(std::format("Kvaser {}: canBusOn failed: {}", name, st));
         cl->canClose(h);
         return false;
     }
 
     auto k = std::make_unique<Kvaser>();
     k->handle = h;
-    k->open_ns = now_ns();
+    k->open_ns = NowNs();
     k->fd = fd;
-    iface_set_impl(iface, std::move(k));
+    IfaceSetImpl(iface, std::move(k));
     return true;
 }
 
-void kvaser_close(Iface& iface)
+void KvaserClose(Iface& iface)
 {
     const Canlib* cl = canlib_load();
     if (auto* k = static_cast<Kvaser*>(iface.impl.get()); cl != nullptr && k != nullptr && k->handle >= 0)
@@ -283,46 +283,46 @@ void kvaser_close(Iface& iface)
     }
 }
 
-bool kvaser_send(Iface& iface, const BusMessage& msg)
+bool KvaserSend(Iface& iface, const BusMessage& msg)
 {
     const Canlib& cl = *canlib_load();
-    auto& k = iface_impl<Kvaser>(iface);
-    unsigned flags = has_flag(msg, bus_flag::extended) ? canMSG_EXT : canMSG_STD;
-    if (has_flag(msg, bus_flag::rtr))
+    auto& k = IfaceImpl<Kvaser>(iface);
+    unsigned flags = HasFlag(msg, bus_flag::kExtended) ? canMSG_EXT : canMSG_STD;
+    if (HasFlag(msg, bus_flag::kRtr))
     {
         flags |= canMSG_RTR;
     }
-    const bool fd = k.fd && has_flag(msg, bus_flag::fd);
+    const bool fd = k.fd && HasFlag(msg, bus_flag::kFd);
     if (fd)
     {
-        flags |= canFDMSG_FDF | (has_flag(msg, bus_flag::brs) ? canFDMSG_BRS : 0);
+        flags |= canFDMSG_FDF | (HasFlag(msg, bus_flag::kBrs) ? canFDMSG_BRS : 0);
     }
     const unsigned len = std::min<unsigned>(msg.len, fd ? 64 : 8);
     uint8_t data[64] = {};
-    if (!has_flag(msg, bus_flag::rtr))
+    if (!HasFlag(msg, bus_flag::kRtr))
     {
         std::copy_n(msg.data.begin(), len, data);
     }
-    if (const canStatus st = cl.canWrite(k.handle, static_cast<long>(can_id(msg)), data, len, flags); st != canOK)
+    if (const canStatus st = cl.canWrite(k.handle, static_cast<long>(CanId(msg)), data, len, flags); st != canOK)
     {
-        log_error(std::format("Kvaser {}: canWrite failed: {}", iface.info.name, st));
+        LogError(std::format("Kvaser {}: canWrite failed: {}", iface.info.name, st));
         ++k.tx_errors;
         return false;
     }
     ++k.tx_frames;
     BusMessage tx = msg;
     tx.iface = iface.index;
-    tx.flags |= bus_flag::tx;
-    tx.ts_ns = now_ns();
+    tx.flags |= bus_flag::kTx;
+    tx.ts_ns = NowNs();
     std::lock_guard lock(k.tx_mutex);
     k.tx_done.push_back(tx);
     return true;
 }
 
-int kvaser_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
+int KvaserRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
     const Canlib& cl = *canlib_load();
-    auto& k = iface_impl<Kvaser>(iface);
+    auto& k = IfaceImpl<Kvaser>(iface);
     int n = 0;
     {
         std::lock_guard lock(k.tx_mutex);
@@ -349,7 +349,7 @@ int kvaser_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
         }
         if (st != canOK)
         {
-            log_error(std::format("Kvaser {}: canReadWait failed: {}", iface.info.name, st));
+            LogError(std::format("Kvaser {}: canReadWait failed: {}", iface.info.name, st));
             return n > 0 ? n : -1;
         }
         if (flags & canMSG_ERROR_FRAME)
@@ -358,19 +358,19 @@ int kvaser_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
             continue;
         }
         BusMessage& m = out[n++];
-        m = BusMessage{.id = static_cast<uint32_t>(id) & can_id_mask_extended, .iface = iface.index};
+        m = BusMessage{.id = static_cast<uint32_t>(id) & kCanIdMaskExtended, .iface = iface.index};
         if (flags & canMSG_EXT)
         {
-            m.flags |= bus_flag::extended;
+            m.flags |= bus_flag::kExtended;
         }
         if (flags & canMSG_RTR)
         {
-            m.flags |= bus_flag::rtr;
+            m.flags |= bus_flag::kRtr;
         }
         const bool fd = (flags & canFDMSG_FDF) != 0;
         if (fd)
         {
-            m.flags |= bus_flag::fd | ((flags & canFDMSG_BRS) != 0 ? bus_flag::brs : 0);
+            m.flags |= bus_flag::kFd | ((flags & canFDMSG_BRS) != 0 ? bus_flag::kBrs : 0);
         }
         // Half the range back is a wrap, less is frames of two queues slightly out of order.
         if (sizeof ts == 4 && ts < k.last_ts && k.last_ts - ts > 0x80000000ul)
@@ -378,20 +378,20 @@ int kvaser_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
             ++k.ts_wraps;
         }
         k.last_ts = ts;
-        m.ts_ns = k.open_ns + static_cast<int64_t>((k.ts_wraps << 32) + ts) * kvaser_tick_ns;
-        set_length(m, static_cast<int>(std::min(dlc, fd ? 64u : 8u))); // CANlib reports FD lengths in bytes
+        m.ts_ns = k.open_ns + static_cast<int64_t>((k.ts_wraps << 32) + ts) * kVaserTickNs;
+        SetLength(m, static_cast<int>(std::min(dlc, fd ? 64u : 8u))); // CANlib reports FD lengths in bytes
         std::copy_n(data, m.len, m.data.begin());
         ++k.rx_frames;
     }
     return n;
 }
 
-void kvaser_stats(Iface& iface, IfaceStats& out)
+void KvaserStats(Iface& iface, IfaceStats& out)
 {
     const Canlib& cl = *canlib_load();
-    auto& k = iface_impl<Kvaser>(iface);
+    auto& k = IfaceImpl<Kvaser>(iface);
     out = {
-        .state = IfaceState::Ok,
+        .state = IfaceState::kOk,
         .rx_frames = k.rx_frames,
         .rx_errors = k.rx_errors,
         .tx_frames = k.tx_frames,
@@ -402,26 +402,26 @@ void kvaser_stats(Iface& iface, IfaceStats& out)
     cl.canReadStatus(k.handle, &flags);
     if (flags & canSTAT_BUS_OFF)
     {
-        out.state = IfaceState::BusOff;
+        out.state = IfaceState::kBusOff;
     }
     else if (flags & canSTAT_ERROR_PASSIVE)
     {
-        out.state = IfaceState::Passive;
+        out.state = IfaceState::kPassive;
     }
     else if (flags & canSTAT_ERROR_WARNING)
     {
-        out.state = IfaceState::Warning;
+        out.state = IfaceState::kWarning;
     }
 }
 
 } // namespace
 
-extern const DriverOps kvaser_driver = {
+extern const DriverOps kVaserDriver = {
     .name = "Kvaser",
-    .enumerate = kvaser_enumerate,
-    .open = kvaser_open,
-    .close = kvaser_close,
-    .send = kvaser_send,
-    .read = kvaser_read,
-    .stats = kvaser_stats,
+    .enumerate = KvaserEnumerate,
+    .open = KvaserOpen,
+    .close = KvaserClose,
+    .send = KvaserSend,
+    .read = KvaserRead,
+    .stats = KvaserStats,
 };

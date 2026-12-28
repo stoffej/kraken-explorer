@@ -11,14 +11,14 @@
 #include "app.h"
 #include "core/rest_api.h"
 #include "drivers/driver.h"
-#include "ui_test.h" // fake_driver
+#include "ui_test.h" // kFakeDriver
 
 namespace
 {
 
 namespace fs = std::filesystem;
 
-bool has(const std::string& body, std::string_view s)
+bool Has(const std::string& body, std::string_view s)
 {
     return body.find(s) != std::string::npos;
 }
@@ -34,26 +34,26 @@ struct Fixture
     Fixture()
     {
         fs::create_directories(dir);
-        workspace_add_tab(app.workspace);
+        WorkspaceAddTab(app.workspace);
         Iface& i = app.ifaces.emplace_back();
-        i.ops = &fake_driver;
+        i.ops = &kFakeDriver;
         i.info.name = "fake0";
         std::ofstream(dir / "t.dbc") << "VERSION \"\"\n\nBU_: N\n\nBO_ 256 Status: 8 N\n"
                                         " SG_ Depth : 0|16@1+ (0.1,0) [0|6553.5] \"m\" N\n"
                                         " SG_ Rate : 16|8@1+ (1,0) [0|255] \"bpm\" N\n";
-        rest_api_handle(app, "POST", "/interface", R"({"name":"fake0"})", status);
-        rest_api_handle(app, "POST", "/database", std::format(R"({{"path":"{}","iface":"fake0"}})", (dir / "t.dbc").generic_string()), status);
+        RestApiHandle(app, "POST", "/interface", R"({"name":"fake0"})", status);
+        RestApiHandle(app, "POST", "/database", std::format(R"({{"path":"{}","iface":"fake0"}})", (dir / "t.dbc").generic_string()), status);
         REQUIRE(status == 200);
     }
     ~Fixture()
     {
-        app_measurement_stop(app);
+        AppMeasurementStop(app);
         std::error_code ec;
         fs::remove_all(dir, ec);
     }
-    std::string req(std::string_view method, std::string_view path, std::string_view body = "")
+    std::string Req(std::string_view method, std::string_view path, std::string_view body = "")
     {
-        return rest_api_handle(app, method, path, body, status);
+        return RestApiHandle(app, method, path, body, status);
     }
 };
 
@@ -62,188 +62,188 @@ struct Fixture
 TEST_CASE("generator: add, list, signal value, enable, remove")
 {
     Fixture f;
-    std::string body = f.req("POST", "/generator/add", R"({"message":"Nope"})");
+    std::string body = f.Req("POST", "/generator/add", R"({"message":"Nope"})");
     CHECK(f.status == 400);
-    f.req("POST", "/generator/add", R"({"id":"zz"})");
+    f.Req("POST", "/generator/add", R"({"id":"zz"})");
     CHECK(f.status == 400);
-    f.req("POST", "/generator/add", R"({"message":"Status","iface":"nope"})");
+    f.Req("POST", "/generator/add", R"({"message":"Status","iface":"nope"})");
     CHECK(f.status == 400);
-    body = f.req("POST", "/generator/add", R"({"message":"Status","iface":"fake0","interval_ms":50})");
+    body = f.Req("POST", "/generator/add", R"({"message":"Status","iface":"fake0","interval_ms":50})");
     CHECK(f.status == 200);
-    CHECK(has(body, "\"index\":0"));
-    body = f.req("POST", "/generator/add", R"({"id":"0x123","dlc":2,"iface":"fake0"})");
-    CHECK(has(body, "\"index\":1"));
-    body = f.req("GET", "/generator");
-    CHECK(has(body, R"("name":"Status","id":256,"iface":"fake0","interval_ms":50,"enabled":false)"));
-    CHECK(has(body, R"("name":"Manual","id":291)"));
+    CHECK(Has(body, "\"index\":0"));
+    body = f.Req("POST", "/generator/add", R"({"id":"0x123","dlc":2,"iface":"fake0"})");
+    CHECK(Has(body, "\"index\":1"));
+    body = f.Req("GET", "/generator");
+    CHECK(Has(body, R"("name":"Status","id":256,"iface":"fake0","interval_ms":50,"enabled":false)"));
+    CHECK(Has(body, R"("name":"Manual","id":291)"));
 
-    f.req("POST", "/generator/signal", R"({"signal":"Status.Nope","value":1})");
+    f.Req("POST", "/generator/signal", R"({"signal":"Status.Nope","value":1})");
     CHECK(f.status == 400);
-    f.req("POST", "/generator/signal", R"({"signal":"Status.Depth"})");
+    f.Req("POST", "/generator/signal", R"({"signal":"Status.Depth"})");
     CHECK(f.status == 400); // value missing
-    f.req("POST", "/generator/signal", R"({"signal":"Depth","value":100,"index":1})");
+    f.Req("POST", "/generator/signal", R"({"signal":"Depth","value":100,"index":1})");
     CHECK(f.status == 400); // row 1 is not Status
-    f.req("POST", "/generator/signal", R"({"signal":"Depth","value":100})");
+    f.Req("POST", "/generator/signal", R"({"signal":"Depth","value":100})");
     CHECK(f.status == 200);
     const TxGenerator& gen = f.app.tx_generators[f.app.workspace.tabs[0].uid];
     CHECK(gen.rows[0].msg.data[0] == 0xE8); // 1000 raw
     CHECK(gen.rows[0].msg.data[1] == 0x03);
 
-    f.req("POST", "/generator/enable", R"({"index":0})");
+    f.Req("POST", "/generator/enable", R"({"index":0})");
     CHECK(f.status == 409); // no measurement
-    f.req("POST", "/measurement/start");
+    f.Req("POST", "/measurement/start");
     REQUIRE(f.app.measuring);
-    f.req("POST", "/generator/enable", R"({"index":0,"interval_ms":20})");
+    f.Req("POST", "/generator/enable", R"({"index":0,"interval_ms":20})");
     CHECK(f.status == 200);
     CHECK(gen.rows[0].enabled);
     CHECK(gen.rows[0].interval_ms == 20);
-    f.req("POST", "/generator/enable", R"({"index":0,"enabled":false})");
+    f.Req("POST", "/generator/enable", R"({"index":0,"enabled":false})");
     CHECK_FALSE(gen.rows[0].enabled);
 
-    f.req("POST", "/generator/remove", R"({"index":5})");
+    f.Req("POST", "/generator/remove", R"({"index":5})");
     CHECK(f.status == 400);
-    body = f.req("POST", "/generator/remove", R"({"index":0})");
+    body = f.Req("POST", "/generator/remove", R"({"index":0})");
     CHECK(f.status == 200);
     CHECK(gen.rows.size() == 1);
-    f.req("POST", "/generator/remove", R"({"index":0,"tab":"nope"})");
+    f.Req("POST", "/generator/remove", R"({"index":0,"tab":"nope"})");
     CHECK(f.status == 400);
 }
 
 TEST_CASE("macros, script, settings")
 {
     Fixture f;
-    CHECK(f.req("GET", "/macros") == "{\"macros\":[]}");
-    f.req("POST", "/macros/run", R"({"name":"m"})");
+    CHECK(f.Req("GET", "/macros") == "{\"macros\":[]}");
+    f.Req("POST", "/macros/run", R"({"name":"m"})");
     CHECK(f.status == 400);
     Macro& m = f.app.macros.items.emplace_back();
     m.name = "m";
-    m.steps.push_back({.kind = MacroStepKind::Wait, .wait_ms = 10000});
-    f.req("POST", "/macros/run", R"({"name":"m"})");
+    m.steps.push_back({.kind = MacroStepKind::kWait, .wait_ms = 10000});
+    f.Req("POST", "/macros/run", R"({"name":"m"})");
     CHECK(f.status == 200);
-    CHECK(has(f.req("GET", "/macros"), R"({"name":"m","steps":1,"running":true})"));
-    f.req("POST", "/macros/run", R"({"name":"m"})");
+    CHECK(Has(f.Req("GET", "/macros"), R"({"name":"m","steps":1,"running":true})"));
+    f.Req("POST", "/macros/run", R"({"name":"m"})");
     CHECK(f.status == 409);
-    f.req("POST", "/macros/stop", R"({"name":"m"})");
+    f.Req("POST", "/macros/stop", R"({"name":"m"})");
     CHECK_FALSE(m.running->load());
 
-    f.req("POST", "/script/file", R"({"path":"/nonexistent.py"})");
+    f.Req("POST", "/script/file", R"({"path":"/nonexistent.py"})");
     CHECK(f.status == 400);
     std::ofstream(f.dir / "s.py", std::ios::binary) << "print(1)\n";
-    f.req("POST", "/script/file", std::format(R"({{"path":"{}","run":false,"autorun":true}})", (f.dir / "s.py").generic_string()));
+    f.Req("POST", "/script/file", std::format(R"({{"path":"{}","run":false,"autorun":true}})", (f.dir / "s.py").generic_string()));
     CHECK(f.status == 200);
     CHECK(f.app.script.code == "print(1)\n");
     CHECK(f.app.script.autorun);
-    CHECK(has(f.req("GET", "/script/output"), "\"running\":false,\"autorun\":true"));
-    f.req("POST", "/script/stop");
+    CHECK(Has(f.Req("GET", "/script/output"), "\"running\":false,\"autorun\":true"));
+    f.Req("POST", "/script/stop");
     CHECK(f.status == 200);
 
-    f.req("POST", "/settings", R"({"theme":"blue"})");
+    f.Req("POST", "/settings", R"({"theme":"blue"})");
     CHECK(f.status == 400);
-    f.req("POST", "/settings", R"({"font_scale":500})");
+    f.Req("POST", "/settings", R"({"font_scale":500})");
     CHECK(f.status == 400);
-    CHECK(f.req("POST", "/settings", R"({"theme":"dark","font_scale":120})") == R"({"theme":"dark","font_scale":120})");
-    CHECK(f.app.settings.theme == ThemeMode::Dark);
-    CHECK(f.req("GET", "/settings") == R"({"theme":"dark","font_scale":120})");
+    CHECK(f.Req("POST", "/settings", R"({"theme":"dark","font_scale":120})") == R"({"theme":"dark","font_scale":120})");
+    CHECK(f.app.settings.theme == ThemeMode::kDark);
+    CHECK(f.Req("GET", "/settings") == R"({"theme":"dark","font_scale":120})");
 }
 
 TEST_CASE("workspace and tabs")
 {
     Fixture f;
-    f.req("POST", "/workspace/save");
+    f.Req("POST", "/workspace/save");
     CHECK(f.status == 400); // never saved
     const std::string ws = (f.dir / "w.kraken").generic_string();
-    f.req("POST", "/workspace/save", std::format(R"({{"path":"{}"}})", ws));
+    f.Req("POST", "/workspace/save", std::format(R"({{"path":"{}"}})", ws));
     CHECK(f.status == 200);
     CHECK(fs::exists(ws));
-    f.req("POST", "/workspace/open", R"({"path":"/nonexistent.kraken"})");
+    f.Req("POST", "/workspace/open", R"({"path":"/nonexistent.kraken"})");
     CHECK(f.status == 400);
-    f.req("POST", "/workspace/open", std::format(R"({{"path":"{}"}})", ws));
+    f.Req("POST", "/workspace/open", std::format(R"({{"path":"{}"}})", ws));
     CHECK(f.status == 200);
     CHECK(f.app.settings.pending_open == ws);
 
-    f.req("POST", "/tab/close", R"({"index":0})");
+    f.Req("POST", "/tab/close", R"({"index":0})");
     CHECK(f.status == 409); // the last one
-    std::string body = f.req("POST", "/tab/new", R"({"title":"Two"})");
-    CHECK(has(body, R"("tabs":["Trace","Two"],"current":1)"));
-    f.req("POST", "/tab/switch", R"({"title":"Nope"})");
+    std::string body = f.Req("POST", "/tab/new", R"({"title":"Two"})");
+    CHECK(Has(body, R"("tabs":["Trace","Two"],"current":1)"));
+    f.Req("POST", "/tab/switch", R"({"title":"Nope"})");
     CHECK(f.status == 400);
-    body = f.req("POST", "/tab/switch", R"({"title":"Trace"})");
-    CHECK(has(body, "\"current\":0"));
-    f.req("POST", "/tab/rename", R"({"title":"Two"})");
+    body = f.Req("POST", "/tab/switch", R"({"title":"Trace"})");
+    CHECK(Has(body, "\"current\":0"));
+    f.Req("POST", "/tab/rename", R"({"title":"Two"})");
     CHECK(f.status == 400); // name missing
-    body = f.req("POST", "/tab/rename", R"({"title":"Two","name":"Second"})");
-    CHECK(has(body, R"(["Trace","Second"])"));
-    body = f.req("POST", "/tab/close", R"({"title":"Second"})");
+    body = f.Req("POST", "/tab/rename", R"({"title":"Two","name":"Second"})");
+    CHECK(Has(body, R"(["Trace","Second"])"));
+    body = f.Req("POST", "/tab/close", R"({"title":"Second"})");
     CHECK(f.status == 200);
-    CHECK(has(f.req("GET", "/tab"), R"("tabs":["Trace"])"));
+    CHECK(Has(f.Req("GET", "/tab"), R"("tabs":["Trace"])"));
 }
 
 TEST_CASE("graph export, convert, watch")
 {
     Fixture f;
-    f.req("POST", "/graph", R"({"signals":"Status.Depth"})");
+    f.Req("POST", "/graph", R"({"signals":"Status.Depth"})");
     REQUIRE(f.status == 200);
-    f.req("POST", "/graph/export", R"({"graph":"Graph 9","path":"x.csv"})");
+    f.Req("POST", "/graph/export", R"({"graph":"Graph 9","path":"x.csv"})");
     CHECK(f.status == 400);
     const std::string csv = (f.dir / "g.csv").generic_string();
-    f.req("POST", "/graph/export", std::format(R"({{"graph":"Graph 1","path":"{}"}})", csv));
+    f.Req("POST", "/graph/export", std::format(R"({{"graph":"Graph 1","path":"{}"}})", csv));
     CHECK(f.status == 200);
     std::string head;
     std::getline(std::ifstream(csv) >> std::ws, head);
     CHECK(head == "signal,unit,time_s,value");
-    f.req("POST", "/graph/export", R"({"graph":"Graph 1","path":"/tmp/p.png"})");
+    f.Req("POST", "/graph/export", R"({"graph":"Graph 1","path":"/tmp/p.png"})");
     CHECK(f.app.workspace.tabs[0].graphs[0].png_path == "/tmp/p.png");
 
     // Add to, remove from and close an existing graph window.
     auto& graphs = f.app.workspace.tabs[0].graphs;
-    std::string added = f.req("POST", "/graph", R"({"signals":"Status.Rate","graph":"Graph 1"})");
+    std::string added = f.Req("POST", "/graph", R"({"signals":"Status.Rate","graph":"Graph 1"})");
     CHECK(f.status == 200);
-    CHECK(has(added, "\"graph\":\"Graph 1\""));
+    CHECK(Has(added, "\"graph\":\"Graph 1\""));
     REQUIRE(graphs.size() == 1); // no new window
     CHECK(graphs[0].signals.size() == 2);
-    f.req("POST", "/graph", R"({"signals":"Status.Rate","graph":"Graph 9"})");
+    f.Req("POST", "/graph", R"({"signals":"Status.Rate","graph":"Graph 9"})");
     CHECK(f.status == 400);
-    f.req("POST", "/graph/remove", R"({"graph":"Graph 1","signals":"Status.Nope"})");
+    f.Req("POST", "/graph/remove", R"({"graph":"Graph 1","signals":"Status.Nope"})");
     CHECK(f.status == 400);
-    added = f.req("POST", "/graph/remove", R"({"graph":"Graph 1","signals":"Depth"})");
+    added = f.Req("POST", "/graph/remove", R"({"graph":"Graph 1","signals":"Depth"})");
     CHECK(f.status == 200);
-    CHECK(has(added, R"("removed":["Status.Depth"])"));
+    CHECK(Has(added, R"("removed":["Status.Depth"])"));
     REQUIRE(graphs[0].signals.size() == 1);
     CHECK(graphs[0].signals[0].name == "Rate");
-    f.req("POST", "/graph/close", R"({"graph":"Graph"})");
+    f.Req("POST", "/graph/close", R"({"graph":"Graph"})");
     CHECK(f.status == 400); // no docked "Graph" in this fixture
-    f.req("POST", "/graph/close", R"({"graph":"Graph 1"})");
+    f.Req("POST", "/graph/close", R"({"graph":"Graph 1"})");
     CHECK(f.status == 200);
     CHECK_FALSE(graphs[0].open);
     graphs.emplace(graphs.begin()); // the docked "Graph" (id 0) has no close button
-    f.req("POST", "/graph/close", R"({"graph":"Graph"})");
+    f.Req("POST", "/graph/close", R"({"graph":"Graph"})");
     CHECK(f.status == 409);
 
-    f.req("POST", "/convert/database", R"({"in":"a.dbc"})");
+    f.Req("POST", "/convert/database", R"({"in":"a.dbc"})");
     CHECK(f.status == 400);
-    std::string body = f.req("POST", "/convert/database",
+    std::string body = f.Req("POST", "/convert/database",
                              std::format(R"({{"in":"{}","out":"{}"}})", (f.dir / "t.dbc").generic_string(), (f.dir / "t.dbf").generic_string()));
     CHECK(f.status == 200);
     CHECK(fs::exists(f.dir / "t.dbf"));
-    f.req("POST", "/convert/log", R"({"in":"a.asc","out":"b.xyz"})");
+    f.Req("POST", "/convert/log", R"({"in":"a.asc","out":"b.xyz"})");
     CHECK(f.status == 400);
-    CHECK(has(f.req("GET", "/convert/status"), "\"busy\":false"));
+    CHECK(Has(f.Req("GET", "/convert/status"), "\"busy\":false"));
 
-    f.req("POST", "/watch/add", R"({"signals":"Status.Nope"})");
+    f.Req("POST", "/watch/add", R"({"signals":"Status.Nope"})");
     CHECK(f.status == 400);
-    f.req("POST", "/watch/add", R"({"signals":"Status.Depth, Rate"})");
+    f.Req("POST", "/watch/add", R"({"signals":"Status.Depth, Rate"})");
     CHECK(f.status == 200);
     BusMessage m{.id = 256};
     m.data[0] = 0x10; // 1000 m
     m.data[1] = 0x27;
-    set_length(m, 8);
-    trace_append(f.app.trace, {&m, 1});
+    SetLength(m, 8);
+    TraceAppend(f.app.trace, {&m, 1});
     WatchWindow& w = f.app.watch_windows[f.app.workspace.tabs[0].uid];
     CHECK(w.open);
-    watch_ingest(w, f.app.setup, f.app.trace); // app_frame does this every frame
-    body = f.req("GET", "/watch");
-    CHECK(has(body, R"({"signal":"Status.Depth","has_value":true,"value":1000,"min":1000,"max":1000,"count":1})"));
-    CHECK(has(body, R"("signal":"Status.Rate")"));
-    f.req("POST", "/watch/reset");
-    CHECK(has(f.req("GET", "/watch"), "\"count\":0"));
+    WatchIngest(w, f.app.setup, f.app.trace); // AppFrame does this every frame
+    body = f.Req("GET", "/watch");
+    CHECK(Has(body, R"({"signal":"Status.Depth","has_value":true,"value":1000,"min":1000,"max":1000,"count":1})"));
+    CHECK(Has(body, R"("signal":"Status.Rate")"));
+    f.Req("POST", "/watch/reset");
+    CHECK(Has(f.Req("GET", "/watch"), "\"count\":0"));
 }

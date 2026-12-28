@@ -35,22 +35,22 @@ struct RestApi
     std::jthread thread;
     std::atomic<bool> done{false}; // the thread has left its loop
     int fd = -1;                   // listening socket
-    uint16_t port = 0;             // bound port (port 0 in rest_api_start picks a free one)
+    uint16_t port = 0;             // bound port (port 0 in RestApiStart picks a free one)
 };
 
 // Listens on 127.0.0.1:port; every request runs on the main thread through app.tasks.
-bool rest_api_start(RestApi& api, App& app, uint16_t port);
+bool RestApiStart(RestApi& api, App& app, uint16_t port);
 // Stops the thread. Drains app.tasks meanwhile, so a request in flight still gets its reply.
-void rest_api_stop(RestApi& api, App& app);
+void RestApiStop(RestApi& api, App& app);
 
 // One request -> JSON body, HTTP status in `status`. Main thread only (the server thread
-// hands over through tasks_run_on_main_blocking).
-[[nodiscard]] std::string rest_api_handle(App& app, std::string_view method, std::string_view path,
+// hands over through TasksRunOnMainBlocking).
+[[nodiscard]] std::string RestApiHandle(App& app, std::string_view method, std::string_view path,
                                           std::string_view body, int& status);
 
 // Value of "key" in a flat JSON object as text: strings unescaped, numbers / true / false as
 // written, "" when missing. ponytail: flat objects only, no \uXXXX; nest when a route needs it.
-[[nodiscard]] std::string json_get(std::string_view body, std::string_view key);
+[[nodiscard]] std::string JsonGet(std::string_view body, std::string_view key);
 
 // s as a JSON string literal, quotes and escapes included.
-[[nodiscard]] std::string json_string(std::string_view s);
+[[nodiscard]] std::string JsonString(std::string_view s);

@@ -39,107 +39,107 @@ namespace socket_can
 {
 
 // <linux/can.h>
-inline constexpr uint32_t eff_flag = 0x80000000U;
-inline constexpr uint32_t rtr_flag = 0x40000000U;
-inline constexpr uint32_t err_flag = 0x20000000U;
-inline constexpr uint32_t eff_mask = 0x1FFFFFFFU;
+inline constexpr uint32_t kEffFlag = 0x80000000U;
+inline constexpr uint32_t kRtrFlag = 0x40000000U;
+inline constexpr uint32_t kErrFlag = 0x20000000U;
+inline constexpr uint32_t kEffMask = 0x1FFFFFFFU;
 
 // <linux/can.h>: sizeof(struct can_frame) / sizeof(struct canfd_frame), canfd_frame::flags
-inline constexpr std::size_t can_mtu = 16;
-inline constexpr std::size_t canfd_mtu = 72;
-inline constexpr uint8_t canfd_brs = 0x01;
+inline constexpr std::size_t kCanMtu = 16;
+inline constexpr std::size_t kCanfdMtu = 72;
+inline constexpr uint8_t kCanfdBrs = 0x01;
 
 // <linux/can/error.h>: error classes in can_id
-inline constexpr uint32_t err_tx_timeout = 0x00000001U;
-inline constexpr uint32_t err_crtl       = 0x00000004U;
-inline constexpr uint32_t err_prot       = 0x00000008U;
-inline constexpr uint32_t err_ack        = 0x00000020U;
-inline constexpr uint32_t err_busoff     = 0x00000040U;
-inline constexpr uint32_t err_buserror   = 0x00000080U;
-inline constexpr uint32_t err_restarted  = 0x00000100U;
+inline constexpr uint32_t kErrTxTimeout = 0x00000001U;
+inline constexpr uint32_t kErrCrtl       = 0x00000004U;
+inline constexpr uint32_t kErrProt       = 0x00000008U;
+inline constexpr uint32_t kErrAck        = 0x00000020U;
+inline constexpr uint32_t kErrBusoff     = 0x00000040U;
+inline constexpr uint32_t kErrBuserror   = 0x00000080U;
+inline constexpr uint32_t kErrRestarted  = 0x00000100U;
 
 // <linux/can/error.h>: error payload
-inline constexpr int err_dlc = 8;
-inline constexpr uint8_t err_crtl_rx_overflow  = 0x01;  // data[1]
-inline constexpr uint8_t err_crtl_rx_warning   = 0x04;  // data[1]
-inline constexpr uint8_t err_crtl_tx_warning   = 0x08;  // data[1]
-inline constexpr uint8_t err_crtl_rx_passive   = 0x10;  // data[1]
-inline constexpr uint8_t err_crtl_tx_passive   = 0x20;  // data[1]
-inline constexpr uint8_t err_crtl_active       = 0x40;  // data[1]
-inline constexpr uint8_t err_prot_bit          = 0x01;  // data[2]
-inline constexpr uint8_t err_prot_form         = 0x02;  // data[2]
-inline constexpr uint8_t err_prot_stuff        = 0x04;  // data[2]
-inline constexpr uint8_t err_prot_loc_crc_seq  = 0x08;  // data[3]
+inline constexpr int kErrDlc = 8;
+inline constexpr uint8_t kErrCrtlRxOverflow  = 0x01;  // data[1]
+inline constexpr uint8_t kErrCrtlRxWarning   = 0x04;  // data[1]
+inline constexpr uint8_t kErrCrtlTxWarning   = 0x08;  // data[1]
+inline constexpr uint8_t kErrCrtlRxPassive   = 0x10;  // data[1]
+inline constexpr uint8_t kErrCrtlTxPassive   = 0x20;  // data[1]
+inline constexpr uint8_t kErrCrtlActive       = 0x40;  // data[1]
+inline constexpr uint8_t kErrProtBit          = 0x01;  // data[2]
+inline constexpr uint8_t kErrProtForm         = 0x02;  // data[2]
+inline constexpr uint8_t kErrProtStuff        = 0x04;  // data[2]
+inline constexpr uint8_t kErrProtLocCrcSeq  = 0x08;  // data[3]
 
 struct ErrorFrame
 {
     uint32_t classes = 0;
-    std::array<uint8_t, err_dlc> data{};
+    std::array<uint8_t, kErrDlc> data{};
 };
 
 // Error classes and payload for an error frame's bus_error bits.
-[[nodiscard]] constexpr ErrorFrame error_frame(const BusMessage& m) noexcept
+[[nodiscard]] constexpr ErrorFrame MakeErrorFrame(const BusMessage& m) noexcept
 {
     const uint16_t e = m.errors;
     ErrorFrame error;
 
-    if (e & bus_error::bit)
+    if (e & bus_error::kBit)
     {
-        error.classes |= err_prot | err_buserror;
-        error.data[2] |= err_prot_bit;
+        error.classes |= kErrProt | kErrBuserror;
+        error.data[2] |= kErrProtBit;
     }
-    if (e & bus_error::form)
+    if (e & bus_error::kForm)
     {
-        error.classes |= err_prot | err_buserror;
-        error.data[2] |= err_prot_form;
+        error.classes |= kErrProt | kErrBuserror;
+        error.data[2] |= kErrProtForm;
     }
-    if (e & bus_error::stuff)
+    if (e & bus_error::kStuff)
     {
-        error.classes |= err_prot | err_buserror;
-        error.data[2] |= err_prot_stuff;
+        error.classes |= kErrProt | kErrBuserror;
+        error.data[2] |= kErrProtStuff;
     }
-    if (e & bus_error::crc)
+    if (e & bus_error::kCrc)
     {
-        error.classes |= err_prot | err_buserror;
-        error.data[3] = err_prot_loc_crc_seq;
+        error.classes |= kErrProt | kErrBuserror;
+        error.data[3] = kErrProtLocCrcSeq;
     }
-    if (e & bus_error::ack)
+    if (e & bus_error::kAck)
     {
-        error.classes |= err_ack | err_buserror;
+        error.classes |= kErrAck | kErrBuserror;
     }
-    if (e & bus_error::bus_off)
+    if (e & bus_error::kBusOff)
     {
-        error.classes |= err_busoff;
+        error.classes |= kErrBusoff;
     }
-    if (e & bus_error::overrun)
+    if (e & bus_error::kOverrun)
     {
-        error.classes |= err_crtl;
-        error.data[1] |= err_crtl_rx_overflow;
+        error.classes |= kErrCrtl;
+        error.data[1] |= kErrCrtlRxOverflow;
     }
-    if (e & bus_error::tx_timeout)
+    if (e & bus_error::kTxTimeout)
     {
-        error.classes |= err_tx_timeout;
+        error.classes |= kErrTxTimeout;
     }
-    if (e & bus_error::restarted)
+    if (e & bus_error::kRestarted)
     {
-        error.classes |= err_restarted;
+        error.classes |= kErrRestarted;
     }
     // bus_error does not record whether TX or RX errors caused the state
     // change, so both directions are flagged.
-    if (e & bus_error::error_warning)
+    if (e & bus_error::kErrorWarning)
     {
-        error.classes |= err_crtl;
-        error.data[1] |= err_crtl_rx_warning | err_crtl_tx_warning;
+        error.classes |= kErrCrtl;
+        error.data[1] |= kErrCrtlRxWarning | kErrCrtlTxWarning;
     }
-    if (e & bus_error::error_passive)
+    if (e & bus_error::kErrorPassive)
     {
-        error.classes |= err_crtl;
-        error.data[1] |= err_crtl_rx_passive | err_crtl_tx_passive;
+        error.classes |= kErrCrtl;
+        error.data[1] |= kErrCrtlRxPassive | kErrCrtlTxPassive;
     }
-    if (e & bus_error::error_active)
+    if (e & bus_error::kErrorActive)
     {
-        error.classes |= err_crtl;
-        error.data[1] |= err_crtl_active;
+        error.classes |= kErrCrtl;
+        error.data[1] |= kErrCrtlActive;
     }
 
     // Generic or otherwise unclassified: an unspecified bus error, which is also
@@ -147,51 +147,51 @@ struct ErrorFrame
     // python-can do not recognise the frame as an error frame at all.
     if (error.classes == 0)
     {
-        error.classes = err_buserror;
+        error.classes = kErrBuserror;
     }
     return error;
 }
 
 // canid_t: identifier plus EFF / RTR flags, or ERR flag plus error classes.
-[[nodiscard]] constexpr uint32_t frame_id(const BusMessage& m) noexcept
+[[nodiscard]] constexpr uint32_t FrameId(const BusMessage& m) noexcept
 {
-    if (is_error_frame(m))
+    if (IsErrorFrame(m))
     {
-        return err_flag | error_frame(m).classes;
+        return kErrFlag | MakeErrorFrame(m).classes;
     }
-    uint32_t id = can_id(m);
-    if (has_flag(m, bus_flag::extended)) { id |= eff_flag; }
-    if (has_flag(m, bus_flag::rtr))      { id |= rtr_flag; }
+    uint32_t id = CanId(m);
+    if (HasFlag(m, bus_flag::kExtended)) { id |= kEffFlag; }
+    if (HasFlag(m, bus_flag::kRtr))      { id |= kRtrFlag; }
     return id;
 }
 
-// The reverse: a struct can_frame (can_mtu bytes) or canfd_frame (canfd_mtu bytes) in host
+// The reverse: a struct can_frame (kCanMtu bytes) or canfd_frame (kCanfdMtu bytes) in host
 // byte order into m: id with the EFF / RTR flags, FD / BRS, length clamped to the frame, data.
 // An error frame gets errors = generic and no id. Returns the raw can_id so a caller can
 // refine the error classes from it.
-inline uint32_t decode_frame(const uint8_t* bytes, std::size_t nbytes, BusMessage& m) noexcept
+inline uint32_t DecodeFrame(const uint8_t* bytes, std::size_t nbytes, BusMessage& m) noexcept
 {
     uint32_t id = 0;
     std::memcpy(&id, bytes, sizeof(id));
-    const bool fd = nbytes == canfd_mtu;
-    if (id & err_flag)
+    const bool fd = nbytes == kCanfdMtu;
+    if (id & kErrFlag)
     {
-        m.errors = bus_error::generic;
+        m.errors = bus_error::kGeneric;
     }
     else
     {
-        m.id = id & eff_mask;
-        if (id & eff_flag) { m.flags |= bus_flag::extended; }
-        if (id & rtr_flag) { m.flags |= bus_flag::rtr; }
+        m.id = id & kEffMask;
+        if (id & kEffFlag) { m.flags |= bus_flag::kExtended; }
+        if (id & kRtrFlag) { m.flags |= bus_flag::kRtr; }
     }
     if (fd)
     {
-        m.flags |= bus_flag::fd;
-        if (bytes[5] & canfd_brs) { m.flags |= bus_flag::brs; }
+        m.flags |= bus_flag::kFd;
+        if (bytes[5] & kCanfdBrs) { m.flags |= bus_flag::kBrs; }
     }
     const uint8_t len = std::min<uint8_t>(bytes[4], fd ? 64 : 8);
-    set_length(m, len);
-    if (!has_flag(m, bus_flag::rtr)) // RTR: len is the requested DLC, the payload bytes are undefined
+    SetLength(m, len);
+    if (!HasFlag(m, bus_flag::kRtr)) // RTR: len is the requested DLC, the payload bytes are undefined
     {
         std::copy_n(bytes + 8, len, m.data.begin());
     }

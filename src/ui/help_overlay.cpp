@@ -12,29 +12,29 @@
 namespace
 {
 
-// Fixed popup id, so help_overlay_open() works from any window's id stack (the Help menu).
-ImGuiID popup_id()
+// Fixed popup id, so HelpOverlayOpen() works from any window's id stack (the Help menu).
+ImGuiID PopupId()
 {
     return ImHashStr("help_overlay");
 }
 
-bool typed_question_mark()
+bool TypedQuestionMark()
 {
     const ImGuiIO& io = ImGui::GetIO();
     return !io.WantTextInput && std::find(io.InputQueueCharacters.begin(), io.InputQueueCharacters.end(), ImWchar('?')) != io.InputQueueCharacters.end();
 }
 
-void row(const char* keys, const char* action)
+void Row(const char* keys, const char* action)
 {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(keys);
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(action, ImGui::FindRenderedTextEnd(action)); // "Graph View##widget"
-    vim_yank_table_row({{.label = "Key", .text = keys}, {.label = "Action", .text = std::string(action, ImGui::FindRenderedTextEnd(action))}});
+    VimYankTableRow({{.label = "Key", .text = keys}, {.label = "Action", .text = std::string(action, ImGui::FindRenderedTextEnd(action))}});
 }
 
-bool begin_group(const char* title)
+bool BeginGroup(const char* title)
 {
     ImGui::SeparatorText(title);
     // NoHostExtendX: inside an auto-resizing popup a table would otherwise be clamped to the host
@@ -49,61 +49,61 @@ bool begin_group(const char* title)
 }
 
 // Commands [first, last] that have a shortcut; nothing when none has one.
-void command_group(const MainMenu& menu, const char* title, Command first, Command last)
+void CommandGroup(const MainMenu& menu, const char* title, Command first, Command last)
 {
     bool any = false;
     for (auto c = static_cast<int>(first); c <= static_cast<int>(last) && !any; ++c)
     {
-        any = *command_shortcut(menu, static_cast<Command>(c)) != '\0';
+        any = *CommandShortcut(menu, static_cast<Command>(c)) != '\0';
     }
-    if (!any || !begin_group(title))
+    if (!any || !BeginGroup(title))
     {
         return;
     }
     for (auto c = static_cast<int>(first); c <= static_cast<int>(last); ++c)
     {
         const auto cmd = static_cast<Command>(c);
-        const char* keys = command_shortcut(menu, cmd);
+        const char* keys = CommandShortcut(menu, cmd);
         if (*keys != '\0')
         {
-            row(keys, command_label(cmd)); // keys is used before the next command_shortcut call
+            Row(keys, CommandLabel(cmd)); // keys is used before the next CommandShortcut call
         }
     }
-    vim_yank_end_table();
+    VimYankEndTable();
 }
 
 } // namespace
 
-void help_overlay_open()
+void HelpOverlayOpen()
 {
-    ImGui::OpenPopup(popup_id());
+    ImGui::OpenPopup(PopupId());
 }
 
-bool help_overlay_is_open()
+bool HelpOverlayIsOpen()
 {
-    return ImGui::IsPopupOpen(popup_id(), ImGuiPopupFlags_None);
+    return ImGui::IsPopupOpen(PopupId(), ImGuiPopupFlags_None);
 }
 
-void draw_help_overlay(const MainMenu& menu)
+void DrawHelpOverlay(const MainMenu& menu)
 {
-    const bool open = help_overlay_is_open();
+    const bool open = HelpOverlayIsOpen();
     if (!open)
     {
-        if (!typed_question_mark() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+        if (!TypedQuestionMark() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
         {
             return;
         }
-        help_overlay_open();
+        HelpOverlayOpen();
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowBgAlpha(0.92f);
-    if (!ImGui::BeginPopupEx(popup_id(), ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar
+    if (!ImGui::BeginPopupEx(PopupId(), ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar
                                              | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove))
     {
         return;
     }
     // The global Esc (Trace Clear) is skipped while a popup is open, so Esc only closes this.
-    if (open && (typed_question_mark() || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+    if (open && (TypedQuestionMark() || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
     {
         ImGui::CloseCurrentPopup();
     }
@@ -111,26 +111,26 @@ void draw_help_overlay(const MainMenu& menu)
     if (ImGui::BeginTable("##help_columns", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoHostExtendX))
     {
         ImGui::TableNextColumn();
-        command_group(menu, "Measurement", Command::MeasurementStart, Command::ReloadInterfaces);
-        command_group(menu, "Trace", Command::TraceClear, Command::TraceImportFull);
-        command_group(menu, "Workspace", Command::WorkspaceNew, Command::Exit);
-        command_group(menu, "Windows", Command::NewTraceView, Command::ConditionalLogging);
-        command_group(menu, "Graph", Command::FindSignal, Command::FindSignal);
-        if (begin_group("Help"))
+        CommandGroup(menu, "Measurement", Command::kMeasurementStart, Command::kReloadInterfaces);
+        CommandGroup(menu, "Trace", Command::kTraceClear, Command::kTraceImportFull);
+        CommandGroup(menu, "Workspace", Command::kWorkspaceNew, Command::kExit);
+        CommandGroup(menu, "Windows", Command::kNewTraceView, Command::kConditionalLogging);
+        CommandGroup(menu, "Graph", Command::kFindSignal, Command::kFindSignal);
+        if (BeginGroup("Help"))
         {
-            row("?", "Show / hide this overlay");
-            vim_yank_end_table();
+            Row("?", "Show / hide this overlay");
+            VimYankEndTable();
         }
         ImGui::TableNextColumn();
-        if (begin_group("Navigation (vim)"))
+        if (BeginGroup("Navigation (vim)"))
         {
-            for (const VimKey& k : vim_keys)
+            for (const VimKey& k : kVimKeys)
             {
-                row(k.keys, k.action);
+                Row(k.keys, k.action);
             }
-            vim_yank_end_table();
+            VimYankEndTable();
         }
-        vim_yank_end_table();
+        VimYankEndTable();
     }
     ImGui::EndPopup();
 }

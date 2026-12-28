@@ -10,9 +10,9 @@ struct App;
 
 enum class ThemeMode
 {
-    System,
-    Light,
-    Dark
+    kSystem,
+    kLight,
+    kDark
 };
 
 // Application settings (the old QSettings keys) and the workspace file. Settings live in the
@@ -22,7 +22,7 @@ enum class ThemeMode
 // is read and written in place; only settings without another home are fields here.
 struct Settings
 {
-    ThemeMode theme = ThemeMode::System; // ui/theme; applied by settings_apply_theme()
+    ThemeMode theme = ThemeMode::kSystem; // ui/theme; applied by SettingsApplyTheme()
     int font_scale_pct = 110;            // ui/font_scale, 100..175; style.FontScaleMain
     bool os_dark = false;                // desktop preference, queried once at start
     bool update_check = true;            // ui/updater: look for a new release at start and daily
@@ -31,43 +31,43 @@ struct Settings
 
     std::string ini_path;       // empty = nothing is persisted
     std::string workspace_path; // current .kraken file, empty = never saved
-    std::string pending_open;   // workspace to load before the next frame (app_before_frame)
+    std::string pending_open;   // workspace to load before the next frame (AppBeforeFrame)
     FileDialog workspace_dialog; // Open / Save As; its mode tells which
-    std::string saved_snapshot; // workspace_snapshot() at the last save / load; empty = not taken yet
+    std::string saved_snapshot; // WorkspaceSnapshot() at the last save / load; empty = not taken yet
     int snapshot_in = 2;        // frames until saved_snapshot is taken (after start, load, New)
-    Command unsaved_command = Command::WorkspaceNew; // New / Open / Open Recent held by "Save changes?"
+    Command unsaved_command = Command::kWorkspaceNew; // New / Open / Open Recent held by "Save changes?"
     std::string unsaved_path;   // its recent path
 };
 
 // Registers the ini handler and loads the ini. After ImGui::CreateContext(), before
-// app_init_interfaces() and the first frame. Leaves io.IniFilename null: saving goes
-// through settings_save() so the file is replaced atomically.
-void settings_init(App& app);
+// AppInitInterfaces() and the first frame. Leaves io.IniFilename null: saving goes
+// through SettingsSave() so the file is replaced atomically.
+void SettingsInit(App& app);
 // Writes the ini when ImGui (or a settings change via ImGui::MarkIniSettingsDirty) asks for it.
-void settings_save_if_wanted(App& app);
-void settings_save(App& app);
+void SettingsSaveIfWanted(App& app);
+void SettingsSave(App& app);
 
 // Applies settings.theme (System follows the desktop) and settings.font_scale_pct. Also sets the platform-window tweaks.
-void settings_apply_theme(App& app);
+void SettingsApplyTheme(App& app);
 
 // The [Kraken][Settings] section body, one "key=value" per line (exposed for tests).
-void settings_ini_write(const App& app, std::string& out);
-void settings_ini_read_line(App& app, std::string_view line);
+void SettingsIniWrite(const App& app, std::string& out);
+void SettingsIniReadLine(App& app, std::string_view line);
 // `ini` without its [Kraken] sections: the layout part stored in a workspace.
-[[nodiscard]] std::string settings_strip_ini(std::string_view ini);
+[[nodiscard]] std::string SettingsStripIni(std::string_view ini);
 
 // Workspace .kraken v2: <kraken-workspace workspace-version="2"> with <tabs> (per-tab
 // window settings go into each <tab>), <setup> and the ImGui layout ini in <layout>.
 // Version 1 (Qt) files are rejected. Callers stop the measurement before loading.
-bool workspace_save(App& app, const std::string& path);
+bool WorkspaceSave(App& app, const std::string& path);
 // <tabs> + <setup> as saved, without the layout (dock sizes are not a change worth asking about).
-[[nodiscard]] std::string workspace_snapshot(const App& app);
+[[nodiscard]] std::string WorkspaceSnapshot(const App& app);
 // Tabs or setup differ from the last save / load. Only call it on a command: it serializes.
-[[nodiscard]] bool workspace_dirty(const App& app);
+[[nodiscard]] bool WorkspaceDirty(const App& app);
 // Replaces setup, tabs and layout. Loads the layout ini, so call it outside a frame.
-bool workspace_load(App& app, const std::string& path);
-// Open / Save As through the in-app file dialog. draw_workspace_dialog() (every frame) sets
-// pending_open or calls workspace_save() once the user confirms.
-void workspace_open_dialog(App& app);
-void workspace_save_dialog(App& app);
-void draw_workspace_dialog(App& app);
+bool WorkspaceLoad(App& app, const std::string& path);
+// Open / Save As through the in-app file dialog. DrawWorkspaceDialog() (every frame) sets
+// pending_open or calls WorkspaceSave() once the user confirms.
+void WorkspaceOpenDialog(App& app);
+void WorkspaceSaveDialog(App& app);
+void DrawWorkspaceDialog(App& app);

@@ -23,10 +23,10 @@
 // ECU's first frame with a flow control. Normal (11-bit), normal fixed (29-bit 0x18DA<TA><SA>) and
 // extended / mixed addressing (an address byte leading every frame). Blocking: call it from a
 // worker, the Python thread or the REST thread, never from the main loop. Frames reach it through
-// uds_client_rx, an RxConsumer on the RX threads.
+// UdsClientRx, an RxConsumer on the RX threads.
 //
-// Address discovery: uds_learn pairs request and response ids from the traffic (passive),
-// uds_functional sends one functional request and collects every ECU that answers, uds_sweep
+// Address discovery: UdsLearn pairs request and response ids from the traffic (passive),
+// UdsFunctional sends one functional request and collects every ECU that answers, RunUdsSweep
 // tries every physical id of a range. uds_service_scan and uds_did_scan probe one ECU.
 
 #pragma once
@@ -85,7 +85,7 @@ struct UdsWaiter
     uint32_t id = 0;
     bool any_id = false;           // functional request / sweep: every id of the iface and id width
     std::optional<uint8_t> ae;     // only frames leading with this address byte
-    std::vector<BusMessage> frames; // queued by uds_client_rx, guarded by UdsClient::mutex
+    std::vector<BusMessage> frames; // queued by UdsClientRx, guarded by UdsClient::mutex
 };
 
 // One per application; requests from several threads may run at once.
@@ -99,11 +99,11 @@ struct UdsClient
 };
 
 // RxConsumer: queues received frames for the requests waiting on them. Cheap when none waits.
-void uds_client_rx(void* client, const BusMessage& msg);
+void UdsClientRx(void* client, const BusMessage& msg);
 // Ends every running and future request with an error: before the threads that call them join.
-void uds_client_cancel(UdsClient& c);
+void UdsClientCancel(UdsClient& c);
 
-[[nodiscard]] UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] UdsResult UdsRequest(UdsClient& c, const UdsSend& send, const UdsTarget& t,
                                     std::span<const uint8_t> request, const UdsTiming& timing = {});
 
 // Sends request as a single frame to t.tx_id and returns every response to it within window,
@@ -113,13 +113,13 @@ struct UdsResponder
     uint32_t rx_id = 0;
     std::vector<uint8_t> response;
 };
-[[nodiscard]] std::vector<UdsResponder> uds_functional(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] std::vector<UdsResponder> UdsFunctional(UdsClient& c, const UdsSend& send, const UdsTarget& t,
                                                        std::span<const uint8_t> request,
                                                        std::chrono::milliseconds window);
 
 // Functional TesterPresent on 11-bit (0x7DF) and 29-bit (0x18DB33<tester>), every ECU that answers
-// within window, by uds_ecu_from_responder. transport lends padding, fd, brs, tx_len, tx_ae, rx_ae.
-[[nodiscard]] std::vector<struct UdsEcu> uds_scan(UdsClient& c, const UdsSend& send, uint16_t iface,
+// within window, by UdsEcuFromResponder. transport lends padding, fd, brs, tx_len, tx_ae, rx_ae.
+[[nodiscard]] std::vector<struct UdsEcu> UdsScan(UdsClient& c, const UdsSend& send, uint16_t iface,
                                                    std::chrono::milliseconds window, const UdsTarget& transport = {},
                                                    uint8_t tester = 0xF2);
 
@@ -138,7 +138,7 @@ struct UdsSweep
     std::vector<uint8_t> request = {0x3E, 0x00}; // one single frame
     std::chrono::milliseconds wait{50};   // answers are collected this long after each request
 };
-[[nodiscard]] std::vector<struct UdsEcu> uds_sweep(UdsClient& c, const UdsSend& send, const UdsSweep& sweep,
+[[nodiscard]] std::vector<struct UdsEcu> RunUdsSweep(UdsClient& c, const UdsSend& send, const UdsSweep& sweep,
                                                     const std::function<void(const struct UdsEcu&)>& on_found = {},
                                                     const std::atomic<bool>* stop = nullptr);
 
@@ -150,9 +150,9 @@ struct UdsServiceProbe
     uint8_t sid = 0;
     bool answered = false; // false: no response within P2
     uint8_t nrc = 0;       // 0: positive response
-    [[nodiscard]] bool supported() const { return answered && nrc != 0x11; }
+    [[nodiscard]] bool Supported() const { return answered && nrc != 0x11; }
 };
-[[nodiscard]] std::vector<UdsServiceProbe> uds_service_scan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] std::vector<UdsServiceProbe> UdsServiceScan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
                                                             const UdsTiming& timing = {},
                                                             const std::atomic<bool>* stop = nullptr);
 
@@ -162,7 +162,7 @@ struct UdsDidValue
     uint16_t did = 0;
     std::vector<uint8_t> data;
 };
-[[nodiscard]] std::vector<UdsDidValue> uds_did_scan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] std::vector<UdsDidValue> UdsDidScan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
                                                     uint16_t first, uint16_t last, const UdsTiming& timing = {},
                                                     const std::function<void(const UdsDidValue&)>& on_found = {},
                                                     const std::atomic<bool>* stop = nullptr);
@@ -171,15 +171,15 @@ struct UdsDidValue
 
 // Readable form of a response to request: DIDs as hex and text, DTCs, NRC names. request may be
 // empty (the trace decoder has only the payload).
-[[nodiscard]] std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8_t> response);
+[[nodiscard]] std::string UdsDescribe(std::span<const uint8_t> request, std::span<const uint8_t> response);
 // Readable form of a request: service, sub-function, DID / routine / DTC it names.
-[[nodiscard]] std::string uds_describe_request(std::span<const uint8_t> request);
+[[nodiscard]] std::string UdsDescribeRequest(std::span<const uint8_t> request);
 // ISO 14229-1 Annex C name of a standard DID (F180..F19F), empty otherwise.
-[[nodiscard]] std::string_view uds_did_name(uint16_t did);
+[[nodiscard]] std::string_view UdsDidName(uint16_t did);
 // "<hex code> <text>" lines (DTC text / DID name files, one per product): one entry per line,
 // "#" comments, an optional 0x prefix, the text after the first blank. Added to `out`; returns
 // how many lines were entries.
-int parse_code_lines(std::string_view text, std::map<uint32_t, std::string>& out);
+int ParseCodeLines(std::string_view text, std::map<uint32_t, std::string>& out);
 
 // One field of a DTC record, manufacturer specific, so it comes from the DTC text file:
 // "ext <record> <name>:<type>[*scale][+offset] ..." lays out an extended data record (0x19 0x06),
@@ -202,15 +202,15 @@ struct UdsDtcDefs
 {
     std::map<uint8_t, UdsExtRecord> ext; // extended data record number -> layout
     std::map<uint16_t, UdsExtField> snap; // snapshot DID -> its one field
-    [[nodiscard]] bool empty() const noexcept { return ext.empty() && snap.empty(); }
+    [[nodiscard]] bool Empty() const noexcept { return ext.empty() && snap.empty(); }
 };
 // Reads the "ext" and "snap" lines of a DTC text file into `out`; other lines are skipped.
 // Returns how many definitions were read.
-int parse_dtc_defs(std::string_view text, UdsDtcDefs& out);
+int ParseDtcDefs(std::string_view text, UdsDtcDefs& out);
 // A 59 04 (snapshot) or 59 06 (extended data) response with its records split and named by
 // `defs`; a record or DID without a definition ends the split and the rest is shown as hex (its
 // length is unknown).
-[[nodiscard]] std::string uds_dtc_record_text(std::span<const uint8_t> response, const UdsDtcDefs& defs);
+[[nodiscard]] std::string UdsDtcRecordText(std::span<const uint8_t> response, const UdsDtcDefs& defs);
 
 // --- Address discovery ---
 
@@ -241,11 +241,11 @@ struct UdsLearner
 };
 
 // Learns from one frame (RX or TX echo) of the traffic. True when ecus changed.
-bool uds_learn(UdsLearner& l, const BusMessage& frame);
+bool UdsLearn(UdsLearner& l, const BusMessage& frame);
 // Adds or refines an ECU (same iface, id width and rx_id: an exact tx_id replaces a guess, a
 // name or service list is taken over).
 // True when ecus changed.
-bool uds_learner_add(UdsLearner& l, const UdsEcu& ecu);
+bool UdsLearnerAdd(UdsLearner& l, const UdsEcu& ecu);
 // The ECU behind a responder of a functional request sent with t: 29-bit 0x18DA<TA><SA> is
 // exact, 11-bit is the OBD convention (request = response - 8), marked guessed.
-[[nodiscard]] UdsEcu uds_ecu_from_responder(const UdsTarget& t, uint32_t rx_id);
+[[nodiscard]] UdsEcu UdsEcuFromResponder(const UdsTarget& t, uint32_t rx_id);

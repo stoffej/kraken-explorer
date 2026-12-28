@@ -36,22 +36,22 @@
 TEST_CASE("format from path")
 {
     struct Row { const char* path; TraceFileFormat expected; };
-    constexpr Row rows[] = {
-        { "/tmp/run.candump", TraceFileFormat::CanDump },
-        { "/tmp/run.log",     TraceFileFormat::CanDump },
-        { "/tmp/run.asc",     TraceFileFormat::VectorAsc },
-        { "/tmp/run.mf4",     TraceFileFormat::VectorMdf },
-        { "/tmp/run.mdf",     TraceFileFormat::VectorMdf },
-        { "/tmp/run.mdf4",    TraceFileFormat::VectorMdf },
-        { "/tmp/run.pcap",    TraceFileFormat::Pcap },
-        { "/tmp/run.pcapng",  TraceFileFormat::PcapNg },
-        { "/tmp/run.trc",     TraceFileFormat::Trc },
-        { "run.asc",          TraceFileFormat::VectorAsc },   // bare name
+    constexpr Row kRows[] = {
+        { "/tmp/run.candump", TraceFileFormat::kCanDump },
+        { "/tmp/run.log",     TraceFileFormat::kCanDump },
+        { "/tmp/run.asc",     TraceFileFormat::kVectorAsc },
+        { "/tmp/run.mf4",     TraceFileFormat::kVectorMdf },
+        { "/tmp/run.mdf",     TraceFileFormat::kVectorMdf },
+        { "/tmp/run.mdf4",    TraceFileFormat::kVectorMdf },
+        { "/tmp/run.pcap",    TraceFileFormat::kPcap },
+        { "/tmp/run.pcapng",  TraceFileFormat::kPcapNg },
+        { "/tmp/run.trc",     TraceFileFormat::kTrc },
+        { "run.asc",          TraceFileFormat::kVectorAsc },   // bare name
     };
-    for (const Row& r : rows)
+    for (const Row& r : kRows)
     {
         CAPTURE(r.path);
-        CHECK(trace_format_from_path(r.path) == r.expected);
+        CHECK(TraceFormatFromPath(r.path) == r.expected);
     }
 }
 
@@ -60,20 +60,20 @@ TEST_CASE("format from path is case-insensitive")
     for (const char* path : { "/tmp/RUN.ASC", "/tmp/run.Asc", "/tmp/run.aSC" })
     {
         CAPTURE(path);
-        CHECK(trace_format_from_path(path) == TraceFileFormat::VectorAsc);
+        CHECK(TraceFormatFromPath(path) == TraceFileFormat::kVectorAsc);
     }
-    CHECK(trace_format_from_path("/tmp/run.PCAPNG") == TraceFileFormat::PcapNg);
+    CHECK(TraceFormatFromPath("/tmp/run.PCAPNG") == TraceFileFormat::kPcapNg);
 }
 
 // "pcap" is a suffix of "pcapng"; a naive ends_with chain gets this wrong.
 TEST_CASE("pcapng is not mistaken for pcap")
 {
-    CHECK(trace_format_from_path("/tmp/capture.pcapng") == TraceFileFormat::PcapNg);
-    CHECK(trace_format_from_path("/tmp/capture.pcap") == TraceFileFormat::Pcap);
+    CHECK(TraceFormatFromPath("/tmp/capture.pcapng") == TraceFileFormat::kPcapNg);
+    CHECK(TraceFormatFromPath("/tmp/capture.pcap") == TraceFileFormat::kPcap);
 
     // A name that merely contains "pcap" must key off the real extension.
-    CHECK(trace_format_from_path("/tmp/pcap-notes.asc") == TraceFileFormat::VectorAsc);
-    CHECK(trace_format_from_path("/tmp/my.pcapng.asc") == TraceFileFormat::VectorAsc);
+    CHECK(TraceFormatFromPath("/tmp/pcap-notes.asc") == TraceFileFormat::kVectorAsc);
+    CHECK(TraceFormatFromPath("/tmp/my.pcapng.asc") == TraceFileFormat::kVectorAsc);
 }
 
 // Callers report an error rather than guessing; the GUI applies its own ASC
@@ -84,7 +84,7 @@ TEST_CASE("format from path rejects unknown extensions")
                               "", "." })
     {
         CAPTURE(path);
-        CHECK_FALSE(trace_format_from_path(path).has_value());
+        CHECK_FALSE(TraceFormatFromPath(path).has_value());
     }
 }
 
@@ -92,35 +92,35 @@ TEST_CASE("format from path rejects unknown extensions")
 // the extension.
 TEST_CASE("format from path handles dots in directories")
 {
-    CHECK(trace_format_from_path("/home/u/my.traces/run.asc") == TraceFileFormat::VectorAsc);
-    CHECK_FALSE(trace_format_from_path("/home/u/my.traces/run").has_value());
+    CHECK(TraceFormatFromPath("/home/u/my.traces/run.asc") == TraceFileFormat::kVectorAsc);
+    CHECK_FALSE(TraceFormatFromPath("/home/u/my.traces/run").has_value());
 }
 
 TEST_CASE("format from name")
 {
     struct Row { const char* name; TraceFileFormat expected; };
-    constexpr Row rows[] = {
-        { "candump", TraceFileFormat::CanDump },
-        { "asc",     TraceFileFormat::VectorAsc },
-        { "mdf",     TraceFileFormat::VectorMdf },
-        { "pcap",    TraceFileFormat::Pcap },
-        { "pcapng",  TraceFileFormat::PcapNg },
-        { "trc",     TraceFileFormat::Trc },
+    constexpr Row kRows[] = {
+        { "candump", TraceFileFormat::kCanDump },
+        { "asc",     TraceFileFormat::kVectorAsc },
+        { "mdf",     TraceFileFormat::kVectorMdf },
+        { "pcap",    TraceFileFormat::kPcap },
+        { "pcapng",  TraceFileFormat::kPcapNg },
+        { "trc",     TraceFileFormat::kTrc },
         // aliases
-        { "log",        TraceFileFormat::CanDump },
-        { "vector_asc", TraceFileFormat::VectorAsc },
-        { "mf4",        TraceFileFormat::VectorMdf },
-        { "mdf4",       TraceFileFormat::VectorMdf },
+        { "log",        TraceFileFormat::kCanDump },
+        { "vector_asc", TraceFileFormat::kVectorAsc },
+        { "mf4",        TraceFileFormat::kVectorMdf },
+        { "mdf4",       TraceFileFormat::kVectorMdf },
         // case and surrounding whitespace
-        { "ASC",       TraceFileFormat::VectorAsc },
-        { "PcapNg",    TraceFileFormat::PcapNg },
-        { "  asc  ",   TraceFileFormat::VectorAsc },
-        { "\tpcap\n",  TraceFileFormat::Pcap },
+        { "ASC",       TraceFileFormat::kVectorAsc },
+        { "PcapNg",    TraceFileFormat::kPcapNg },
+        { "  asc  ",   TraceFileFormat::kVectorAsc },
+        { "\tpcap\n",  TraceFileFormat::kPcap },
     };
-    for (const Row& r : rows)
+    for (const Row& r : kRows)
     {
         CAPTURE(r.name);
-        CHECK(trace_format_from_name(r.name) == r.expected);
+        CHECK(TraceFormatFromName(r.name) == r.expected);
     }
 }
 
@@ -129,7 +129,7 @@ TEST_CASE("format from name rejects unknown names")
     for (const char* name : { "", "  ", "csv", "vector", "asc2", "pcap ng" })
     {
         CAPTURE(name);
-        CHECK_FALSE(trace_format_from_name(name).has_value());
+        CHECK_FALSE(TraceFormatFromName(name).has_value());
     }
 }
 
@@ -137,31 +137,31 @@ TEST_CASE("format from name rejects unknown names")
 // which the switch statements would otherwise return an empty string for.
 TEST_CASE("every format has a name and an extension")
 {
-    for (const TraceFileFormat format : trace_file_formats)
+    for (const TraceFileFormat format : kTraceFileFormats)
     {
-        CHECK_FALSE(trace_format_name(format).empty());
-        CHECK_FALSE(trace_format_extension(format).empty());
+        CHECK_FALSE(TraceFormatName(format).empty());
+        CHECK_FALSE(TraceFormatExtension(format).empty());
     }
 }
 
 // Every name the error messages advertise must actually resolve.
 TEST_CASE("canonical names are all supported")
 {
-    for (const TraceFileFormat format : trace_file_formats)
+    for (const TraceFileFormat format : kTraceFileFormats)
     {
-        const std::string_view name = trace_format_name(format);
+        const std::string_view name = TraceFormatName(format);
         CAPTURE(name);
-        CHECK(trace_format_from_name(name) == format);
+        CHECK(TraceFormatFromName(name) == format);
     }
 }
 
 // A file named with a format's own extension must resolve back to that format.
 TEST_CASE("extensions round-trip through format from path")
 {
-    for (const TraceFileFormat format : trace_file_formats)
+    for (const TraceFileFormat format : kTraceFileFormats)
     {
-        const std::string path = "/tmp/trace." + std::string(trace_format_extension(format));
+        const std::string path = "/tmp/trace." + std::string(TraceFormatExtension(format));
         CAPTURE(path);
-        CHECK(trace_format_from_path(path) == format);
+        CHECK(TraceFormatFromPath(path) == format);
     }
 }

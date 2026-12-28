@@ -1,5 +1,8 @@
 #pragma once
 
+// The wire protocol's names, identical to the firmware's lin_usb_protocol.h (docs/usb_interfaces.md).
+// NOLINTBEGIN(readability-identifier-naming)
+
 /*
  * Host-side mirror of the lin_usb wire protocol.
  * No STM32 HAL or TinyUSB headers — only stdint and stdbool.
@@ -203,3 +206,5 @@ typedef struct
 } lin_usb_bus_state_t;
 
 #pragma pack(pop)
+
+// NOLINTEND(readability-identifier-naming)

@@ -12,13 +12,13 @@ TEST_CASE("protected id is masked, subscriber frame is RX")
                            .flags = LIN_USB_FRAME_FLAG_SUBSCRIBER | LIN_USB_FRAME_FLAG_RESPONDED | LIN_USB_FRAME_FLAG_VALID,
                            .data = {0xAB, 0xCD}};
     BusMessage m;
-    linde_frame_to_message(f, m);
-    CHECK(m.type == BusType::LIN);
+    LindeFrameToMessage(f, m);
+    CHECK(m.type == BusType::kLin);
     CHECK(m.id == 0x21);
     CHECK(m.len == 2);
     CHECK(m.data[0] == 0xAB);
     CHECK(m.data[1] == 0xCD);
-    CHECK_FALSE(has_flag(m, bus_flag::tx));
+    CHECK_FALSE(HasFlag(m, bus_flag::kTx));
     CHECK(m.errors == 0);
 }
 
@@ -26,10 +26,10 @@ TEST_CASE("publisher frame is TX, sleep/wakeup flags")
 {
     lin_usb_host_frame_t f{.lin_id = 0x3C, .dlc = 8, .flags = LIN_USB_FRAME_FLAG_SLEEP | LIN_USB_FRAME_FLAG_WAKEUP};
     BusMessage m;
-    linde_frame_to_message(f, m);
-    CHECK(has_flag(m, bus_flag::tx));
-    CHECK(has_flag(m, bus_flag::lin_sleep));
-    CHECK(has_flag(m, bus_flag::lin_wakeup));
+    LindeFrameToMessage(f, m);
+    CHECK(HasFlag(m, bus_flag::kTx));
+    CHECK(HasFlag(m, bus_flag::kLinSleep));
+    CHECK(HasFlag(m, bus_flag::kLinWakeup));
     CHECK(m.len == 8);
 }
 
@@ -37,22 +37,22 @@ TEST_CASE("error classification")
 {
     BusMessage m;
     lin_usb_host_frame_t f{.flags = LIN_USB_FRAME_FLAG_ERROR};
-    linde_frame_to_message(f, m);
-    CHECK(m.errors == bus_error::lin_not_responded);
+    LindeFrameToMessage(f, m);
+    CHECK(m.errors == bus_error::kLinNotResponded);
 
     f.flags = LIN_USB_FRAME_FLAG_ERROR | LIN_USB_FRAME_FLAG_RESPONDED;
-    linde_frame_to_message(f, m);
-    CHECK(m.errors == bus_error::lin_checksum_error);
+    LindeFrameToMessage(f, m);
+    CHECK(m.errors == bus_error::kLinChecksumError);
 
     f.flags = LIN_USB_FRAME_FLAG_ERROR | LIN_USB_FRAME_FLAG_RESPONDED | LIN_USB_FRAME_FLAG_VALID;
-    linde_frame_to_message(f, m);
-    CHECK(m.errors == bus_error::generic);
+    LindeFrameToMessage(f, m);
+    CHECK(m.errors == bus_error::kGeneric);
 }
 
 TEST_CASE("dlc beyond 8 is clamped")
 {
     lin_usb_host_frame_t f{.dlc = 200};
     BusMessage m;
-    linde_frame_to_message(f, m);
+    LindeFrameToMessage(f, m);
     CHECK(m.len == 8);
 }

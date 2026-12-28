@@ -31,12 +31,12 @@ struct CanStatusRow
 // Sortable columns of the CAN Status table (ImGuiTableColumn user id).
 enum class CanStatusSort : uint8_t
 {
-    Interface,
-    State,
-    RxFrames,
-    RxErrors,
-    TxFrames,
-    TxErrors,
+    kInterface,
+    kState,
+    kRxFrames,
+    kRxErrors,
+    kTxFrames,
+    kTxErrors,
 };
 
 // The docked "CAN Status" window (old CanStatusWindow): per-interface counters and bus load.
@@ -55,34 +55,34 @@ struct CanStatusState
     std::string autobaud_iface;  // last auto-baud: interface and "Auto-baud...", "250 kbit/s", "no match" or an ip error
     std::string autobaud_result;
     std::vector<std::string> bitrate; // index = Iface::index: "500k", "500k / 2M", "\u2014" (vcan, unknown); with the link refresh
-    std::vector<uint16_t> order;      // Iface indices in display order, rebuilt by can_status_sort
-    CanStatusSort sort_key = CanStatusSort::Interface;
+    std::vector<uint16_t> order;      // Iface indices in display order, rebuilt by SortCanStatus
+    CanStatusSort sort_key = CanStatusSort::kInterface;
     bool sort_desc = false;
     bool sort_dirty = true; // sort specs, polled counters or links changed: re-sort before drawing
     int selected = -1;      // Iface::index of the selected row, -1 = none
     float fit_width = 0.0f; // width the table needs to show the default columns; the default layout sizes the left column by it
     VimNav vim;
-    std::vector<VimYankItem> yank_items; // vim_yank_menu: [0] whole row, then one per column
+    std::vector<VimYankItem> yank_items; // VimYankMenu: [0] whole row, then one per column
 };
 
 // Rebuilds s.order from ifaces by s.sort_key / s.sort_desc (ties: Iface::index); interfaces
 // without a polled row sort as zero counters / unknown state.
-void can_status_sort(CanStatusState& s, const std::deque<Iface>& ifaces);
+void SortCanStatus(CanStatusState& s, const std::deque<Iface>& ifaces);
 
 // Up/Down (and Delete for vcan) for a SocketCAN interface; nothing for other drivers.
-void draw_link_buttons(App& app, const Iface& iface);
+void DrawLinkButtons(App& app, const Iface& iface);
 
 // Takes a SocketCAN link down / up (with the setup's bit timing) on the link worker, then reloads
 // the interfaces; ignored while s.link_busy. The Up/Down button and REST /interface/<name>/link.
-void toggle_link(App& app, const Iface& iface);
+void ToggleLink(App& app, const Iface& iface);
 
 // "New vcan" button: creates the next free vcanN.
-void draw_new_vcan_button(App& app);
+void DrawNewVcanButton(App& app);
 
 // Status text for a failed `ip` call ("" for ok); the link buttons and REST /vcan show it.
 // With no polkit agent the text ends in ": sudo ...", the command that installs the polkit rule.
-[[nodiscard]] std::string ip_error_text(IpResult r, const std::string& name);
+[[nodiscard]] std::string IpErrorText(IpResult r, const std::string& name);
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
-[[nodiscard]] SetupInterface* setup_of(Setup& setup, const Iface& iface);
+[[nodiscard]] SetupInterface* SetupOf(Setup& setup, const Iface& iface);
 
-void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab);
+void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab);

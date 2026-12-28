@@ -35,15 +35,15 @@
 namespace
 {
 
-constexpr std::string_view lin_versions[] = {"1.3", "2.0", "2.1", "2.2", "2.2A"}; // index = LinProtocolVersion
-constexpr std::string_view lin_modes[] = {"monitor", "master", "slave"};         // index = LinNodeMode
+constexpr std::string_view kLinVersions[] = {"1.3", "2.0", "2.1", "2.2", "2.2A"}; // index = LinProtocolVersion
+constexpr std::string_view kLinModes[] = {"monitor", "master", "slave"};         // index = LinNodeMode
 
-std::string error_json(std::string_view text)
+std::string ErrorJson(std::string_view text)
 {
-    return std::format("{{\"error\":{}}}", json_string(text));
+    return std::format("{{\"error\":{}}}", JsonString(text));
 }
 
-std::string uint_list(const std::vector<unsigned>& v)
+std::string UintList(const std::vector<unsigned>& v)
 {
     std::string out;
     for (const unsigned x : v)
@@ -62,9 +62,9 @@ struct Fields
 
 // Decimal, or hex with 0x (custom bit timing registers). Missing: untouched, false.
 template <class T>
-bool num(Fields& f, std::string_view key, T& out, uint64_t max)
+bool Num(Fields& f, std::string_view key, T& out, uint64_t max)
 {
-    const std::string v = json_get(f.body, key);
+    const std::string v = JsonGet(f.body, key);
     if (v.empty())
     {
         return false;
@@ -82,9 +82,9 @@ bool num(Fields& f, std::string_view key, T& out, uint64_t max)
     return true;
 }
 
-bool flag(Fields& f, std::string_view key, bool& out)
+bool Flag(Fields& f, std::string_view key, bool& out)
 {
-    const std::string v = json_get(f.body, key);
+    const std::string v = JsonGet(f.body, key);
     if (v.empty())
     {
         return false;
@@ -99,9 +99,9 @@ bool flag(Fields& f, std::string_view key, bool& out)
 }
 
 template <class E, std::size_t N>
-void choice(Fields& f, std::string_view key, E& out, const std::string_view (&names)[N])
+void Choice(Fields& f, std::string_view key, E& out, const std::string_view (&names)[N])
 {
-    const std::string v = json_get(f.body, key);
+    const std::string v = JsonGet(f.body, key);
     if (v.empty())
     {
         return;
@@ -123,10 +123,10 @@ void choice(Fields& f, std::string_view key, E& out, const std::string_view (&na
     out = static_cast<E>(it - std::begin(names));
 }
 
-std::string interface_json(const Iface& iface, const SetupInterface& si, const std::string& network)
+std::string InterfaceJson(const Iface& iface, const SetupInterface& si, const std::string& network)
 {
     SetupInterface snapped = si;
-    const CanTimingLists lists = can_setup_snap(iface.info, snapped);
+    const CanTimingLists lists = CanSetupSnap(iface.info, snapped);
     return std::format(
         "{{\"name\":{},\"driver\":{},\"network\":{},\"bus_type\":{},\"up\":{},\"capabilities\":{},"
         "\"offered\":{{\"bitrates\":{},\"sample_points\":{},\"fd_bitrates\":{},\"fd_sample_points\":{}}},"
@@ -136,74 +136,74 @@ std::string interface_json(const Iface& iface, const SetupInterface& si, const s
         "\"custom_fd_bitrate\":{},\"lin_baudrate\":{},\"lin_protocol\":{},\"lin_node_mode\":{},\"lin_listen_only\":{},"
         "\"lin_checksum_classic\":{},\"lin_ldf_path\":{},\"lin_schedule_table\":{},\"lin_slave_node\":{},"
         "\"lin_timebase_ms\":{},\"lin_jitter_us\":{}}}",
-        json_string(si.name), json_string(si.driver), json_string(network),
-        json_string(si.bus_type == BusType::LIN ? "LIN" : "CAN"), iface.info.up, iface.info.capabilities,
-        uint_list(lists.bitrates), uint_list(lists.sample_points), uint_list(lists.fd_bitrates),
-        uint_list(lists.fd_sample_points), si.enabled, si.configure, si.bitrate, si.sample_point, si.can_fd,
+        JsonString(si.name), JsonString(si.driver), JsonString(network),
+        JsonString(si.bus_type == BusType::kLin ? "LIN" : "CAN"), iface.info.up, iface.info.capabilities,
+        UintList(lists.bitrates), UintList(lists.sample_points), UintList(lists.fd_bitrates),
+        UintList(lists.fd_sample_points), si.enabled, si.configure, si.bitrate, si.sample_point, si.can_fd,
         si.fd_bitrate, si.fd_sample_point, si.listen_only, si.one_shot, si.triple_sampling, si.auto_restart,
         si.auto_restart_ms, si.is_custom_bitrate, si.custom_bitrate, si.is_custom_fd_bitrate, si.custom_fd_bitrate,
-        si.lin_baudrate, json_string(lin_versions[static_cast<int>(si.lin_protocol)]),
-        json_string(lin_modes[static_cast<int>(si.lin_node_mode)]), si.lin_listen_only, si.lin_checksum_classic,
-        json_string(si.lin_ldf_path), json_string(si.lin_schedule_table), json_string(si.lin_slave_node),
+        si.lin_baudrate, JsonString(kLinVersions[static_cast<int>(si.lin_protocol)]),
+        JsonString(kLinModes[static_cast<int>(si.lin_node_mode)]), si.lin_listen_only, si.lin_checksum_classic,
+        JsonString(si.lin_ldf_path), JsonString(si.lin_schedule_table), JsonString(si.lin_slave_node),
         si.lin_timebase_ms, si.lin_jitter_us);
 }
 
 // Applies the fields of `body` to a copy of si, snaps CAN timing to what the interface offers and
 // refuses a requested value it does not offer. "" on success.
-std::string apply_fields(const Iface& iface, SetupInterface& si, std::string_view body)
+std::string ApplyFields(const Iface& iface, SetupInterface& si, std::string_view body)
 {
     SetupInterface t = si;
     Fields f{body};
-    const bool b = num(f, "bitrate", t.bitrate, 10'000'000);
-    const bool sp = num(f, "sample_point", t.sample_point, 1000);
-    const bool fb = num(f, "fd_bitrate", t.fd_bitrate, 20'000'000);
-    const bool fsp = num(f, "fd_sample_point", t.fd_sample_point, 1000);
+    const bool b = Num(f, "bitrate", t.bitrate, 10'000'000);
+    const bool sp = Num(f, "sample_point", t.sample_point, 1000);
+    const bool fb = Num(f, "fd_bitrate", t.fd_bitrate, 20'000'000);
+    const bool fsp = Num(f, "fd_sample_point", t.fd_sample_point, 1000);
     bool fd = true;
-    const bool fd_given = flag(f, "can_fd", fd);
-    flag(f, "enabled", t.enabled);
-    flag(f, "configure", t.configure);
-    flag(f, "listen_only", t.listen_only);
-    flag(f, "one_shot", t.one_shot);
-    flag(f, "triple_sampling", t.triple_sampling);
-    flag(f, "auto_restart", t.auto_restart);
-    num(f, "auto_restart_ms", t.auto_restart_ms, 60'000);
-    flag(f, "is_custom_bitrate", t.is_custom_bitrate);
-    num(f, "custom_bitrate", t.custom_bitrate, 0xFFFFFF);
-    flag(f, "is_custom_fd_bitrate", t.is_custom_fd_bitrate);
-    num(f, "custom_fd_bitrate", t.custom_fd_bitrate, 0xFFFFFF);
-    num(f, "lin_baudrate", t.lin_baudrate, 20'000);
-    choice(f, "lin_protocol", t.lin_protocol, lin_versions);
-    choice(f, "lin_node_mode", t.lin_node_mode, lin_modes);
-    flag(f, "lin_listen_only", t.lin_listen_only);
-    flag(f, "lin_checksum_classic", t.lin_checksum_classic);
-    num(f, "lin_timebase_ms", t.lin_timebase_ms, 255);
-    num(f, "lin_jitter_us", t.lin_jitter_us, 65535);
+    const bool fd_given = Flag(f, "can_fd", fd);
+    Flag(f, "enabled", t.enabled);
+    Flag(f, "configure", t.configure);
+    Flag(f, "listen_only", t.listen_only);
+    Flag(f, "one_shot", t.one_shot);
+    Flag(f, "triple_sampling", t.triple_sampling);
+    Flag(f, "auto_restart", t.auto_restart);
+    Num(f, "auto_restart_ms", t.auto_restart_ms, 60'000);
+    Flag(f, "is_custom_bitrate", t.is_custom_bitrate);
+    Num(f, "custom_bitrate", t.custom_bitrate, 0xFFFFFF);
+    Flag(f, "is_custom_fd_bitrate", t.is_custom_fd_bitrate);
+    Num(f, "custom_fd_bitrate", t.custom_fd_bitrate, 0xFFFFFF);
+    Num(f, "lin_baudrate", t.lin_baudrate, 20'000);
+    Choice(f, "lin_protocol", t.lin_protocol, kLinVersions);
+    Choice(f, "lin_node_mode", t.lin_node_mode, kLinModes);
+    Flag(f, "lin_listen_only", t.lin_listen_only);
+    Flag(f, "lin_checksum_classic", t.lin_checksum_classic);
+    Num(f, "lin_timebase_ms", t.lin_timebase_ms, 255);
+    Num(f, "lin_jitter_us", t.lin_jitter_us, 65535);
     // Strings: a key that is present sets them, also to "".
     if (body.find("\"lin_schedule_table\"") != std::string_view::npos)
     {
-        t.lin_schedule_table = json_get(body, "lin_schedule_table");
+        t.lin_schedule_table = JsonGet(body, "lin_schedule_table");
     }
     if (body.find("\"lin_slave_node\"") != std::string_view::npos)
     {
-        t.lin_slave_node = json_get(body, "lin_slave_node");
+        t.lin_slave_node = JsonGet(body, "lin_slave_node");
     }
     if (!f.error.empty())
     {
         return f.error;
     }
-    t.custom_bitrate = custom_bitrate_clamp(t.custom_bitrate);
-    t.custom_fd_bitrate = custom_fd_bitrate_clamp(t.custom_fd_bitrate);
-    if (t.bus_type == BusType::CAN)
+    t.custom_bitrate = CustomBitrateClamp(t.custom_bitrate);
+    t.custom_fd_bitrate = CustomFdBitrateClamp(t.custom_fd_bitrate);
+    if (t.bus_type == BusType::kCan)
     {
         if (fd_given && fd && t.fd_bitrate == 0 && !t.is_custom_fd_bitrate)
         {
             t.fd_bitrate = 2'000'000; // FD on without a rate: the default, snapped below
         }
         const SetupInterface asked = t;
-        const CanTimingLists lists = can_setup_snap(iface.info, t);
+        const CanTimingLists lists = CanSetupSnap(iface.info, t);
         const auto refused = [](bool given, unsigned want, unsigned got, std::string_view key, const std::vector<unsigned>& v)
         {
-            return given && want != got ? std::format("{} {} not offered by the interface: {}", key, want, uint_list(v)) : "";
+            return given && want != got ? std::format("{} {} not offered by the interface: {}", key, want, UintList(v)) : "";
         };
         for (std::string e : {refused(b, asked.bitrate, t.bitrate, "bitrate", lists.bitrates),
                               refused(sp, asked.sample_point, t.sample_point, "sample_point", lists.sample_points),
@@ -225,7 +225,7 @@ std::string apply_fields(const Iface& iface, SetupInterface& si, std::string_vie
         {
             t.can_fd = t.fd_bitrate > 0 || t.is_custom_fd_bitrate;
         }
-        if (t.can_fd && !si.can_fd && (iface.info.capabilities & iface_cap::canfd) == 0)
+        if (t.can_fd && !si.can_fd && (iface.info.capabilities & iface_cap::kCanfd) == 0)
         {
             return "can_fd: the interface has no CAN FD";
         }
@@ -236,63 +236,63 @@ std::string apply_fields(const Iface& iface, SetupInterface& si, std::string_vie
 
 // POST /interface/<name>/ldf {"path": "/abs/x.ldf"}: the LDF onto the interface's network, as
 // Setup's "Add Database..." on a LIN network does (a file already there is replaced).
-std::string ldf_json(App& app, const Iface& iface, SetupNetwork& net, SetupInterface& si, std::string_view body, int& status)
+std::string LdfJson(App& app, const Iface& iface, SetupNetwork& net, SetupInterface& si, std::string_view body, int& status)
 {
-    const std::string path = json_get(body, "path");
+    const std::string path = JsonGet(body, "path");
     if (path.empty())
     {
-        return error_json("path missing");
+        return ErrorJson("path missing");
     }
     auto db = std::make_shared<LinDb>();
-    if (!lin_db_load(*db, path))
+    if (!LinDbLoad(*db, path))
     {
-        return error_json(std::format("cannot load {}: {}", path, db->last_error));
+        return ErrorJson(std::format("cannot load {}: {}", path, db->last_error));
     }
     std::erase_if(net.lin_dbs, [&](const auto& d) { return d->path == path; });
     for (SetupInterface& other : net.interfaces)
     {
-        if (other.bus_type == BusType::LIN && (&other == &si || other.lin_ldf_path.empty()))
+        if (other.bus_type == BusType::kLin && (&other == &si || other.lin_ldf_path.empty()))
         {
-            lin_setup_apply_ldf(*db, other);
+            LinSetupApplyLdf(*db, other);
         }
     }
     net.lin_dbs.push_back(std::move(db));
-    setup_rebuild_cache(app.setup);
+    SetupRebuildCache(app.setup);
     status = 200;
-    return interface_json(iface, si, net.name);
+    return InterfaceJson(iface, si, net.name);
 }
 
 // POST /interface/<name>/link {"up": true}: SocketCAN link up / down on the link worker (pkexec
 // may prompt there, never here on the main thread). 202: started, poll GET /status for "up".
-std::string link_json(App& app, const Iface& iface, std::string_view body, int& status)
+std::string LinkJson(App& app, const Iface& iface, std::string_view body, int& status)
 {
     bool up = true;
     Fields f{body};
-    if (!flag(f, "up", up))
+    if (!Flag(f, "up", up))
     {
-        return error_json(f.error.empty() ? "up missing" : f.error);
+        return ErrorJson(f.error.empty() ? "up missing" : f.error);
     }
     if (iface.ops == nullptr || std::string_view(iface.ops->name) != "SocketCAN")
     {
-        return error_json("link up / down is for SocketCAN interfaces only");
+        return ErrorJson("link up / down is for SocketCAN interfaces only");
     }
     if (iface.info.up == up)
     {
         status = 200;
-        return std::format("{{\"name\":{},\"up\":{},\"changed\":false}}", json_string(iface.info.name), up);
+        return std::format("{{\"name\":{},\"up\":{},\"changed\":false}}", JsonString(iface.info.name), up);
     }
     if (app.can_status.link_busy)
     {
         status = 409;
-        return error_json("another link command is running");
+        return ErrorJson("another link command is running");
     }
-    toggle_link(app, iface);
+    ToggleLink(app, iface);
     status = 202;
-    return std::format("{{\"name\":{},\"up\":{},\"pending\":true}}", json_string(iface.info.name), up);
+    return std::format("{{\"name\":{},\"up\":{},\"pending\":true}}", JsonString(iface.info.name), up);
 }
 
 // GET /can_status: the CAN Status window's counters per interface (since its last open).
-std::string can_status_json(const App& app)
+std::string CanStatusJson(const App& app)
 {
     std::string out;
     for (const Iface& i : app.ifaces)
@@ -302,48 +302,48 @@ std::string can_status_json(const App& app)
         out += std::format("{}{{\"index\":{},\"name\":{},\"driver\":{},\"seen\":{},\"state\":{},\"rx_frames\":{},"
                            "\"rx_errors\":{},\"tx_frames\":{},\"tx_errors\":{},\"rx_overruns\":{},\"tx_dropped\":{},"
                            "\"bitrate\":{},\"data_bitrate\":{},\"load\":{},\"error_frames\":{}}}",
-                           out.empty() ? "" : ",", i.index, json_string(i.info.name),
-                           json_string(i.ops != nullptr ? i.ops->name : ""), row.seen, json_string(iface_state_name(s.state)),
+                           out.empty() ? "" : ",", i.index, JsonString(i.info.name),
+                           JsonString(i.ops != nullptr ? i.ops->name : ""), row.seen, JsonString(IfaceStateName(s.state)),
                            s.rx_frames, s.rx_errors, s.tx_frames, s.tx_errors, s.rx_overruns, s.tx_dropped, s.bitrate,
-                           s.data_bitrate, json_string(row.load), row.error_frames);
+                           s.data_bitrate, JsonString(row.load), row.error_frames);
     }
     return std::format("{{\"interfaces\":[{}]}}", out);
 }
 
 } // namespace
 
-std::optional<std::string> rest_setup_routes(App& app, std::string_view method, std::string_view path,
+std::optional<std::string> RestSetupRoutes(App& app, std::string_view method, std::string_view path,
                                              std::string_view body, int& status)
 {
     const bool post = method == "POST";
     if (method == "GET" && path == "/can_status")
     {
         status = 200;
-        return can_status_json(app);
+        return CanStatusJson(app);
     }
     if (post && path == "/setup/reload")
     {
         if (app.measuring)
         {
             status = 409; // LinFrame* held by a running measurement do not survive a reload
-            return error_json("stop the measurement first");
+            return ErrorJson("stop the measurement first");
         }
         std::vector<std::string> errors;
-        const bool ok = setup_reload_databases(app.setup, &errors);
+        const bool ok = SetupReloadDatabases(app.setup, &errors);
         std::string list;
         for (const std::string& e : errors)
         {
-            list += (list.empty() ? "" : ",") + json_string(e);
+            list += (list.empty() ? "" : ",") + JsonString(e);
         }
         status = ok ? 200 : 400;
         return std::format("{{\"reloaded\":{},\"errors\":[{}]}}", ok, list);
     }
-    constexpr std::string_view prefix = "/interface/";
-    if (!path.starts_with(prefix) || (method != "GET" && !post))
+    constexpr std::string_view kPrefix = "/interface/";
+    if (!path.starts_with(kPrefix) || (method != "GET" && !post))
     {
         return std::nullopt;
     }
-    std::string_view name = path.substr(prefix.size());
+    std::string_view name = path.substr(kPrefix.size());
     std::string_view sub;
     if (const std::size_t slash = name.find('/'); slash != std::string_view::npos)
     {
@@ -359,21 +359,21 @@ std::optional<std::string> rest_setup_routes(App& app, std::string_view method, 
     if (it == app.ifaces.end() || it->ops == nullptr)
     {
         status = 404;
-        return error_json(std::format("no such interface \"{}\" (see /status)", name));
+        return ErrorJson(std::format("no such interface \"{}\" (see /status)", name));
     }
     if (post && app.measuring)
     {
         status = 409;
-        return error_json("stop the measurement first");
+        return ErrorJson("stop the measurement first");
     }
     if (sub == "link")
     {
-        return link_json(app, *it, body, status);
+        return LinkJson(app, *it, body, status);
     }
-    SetupInterface* si = setup_of(app.setup, *it);
+    SetupInterface* si = SetupOf(app.setup, *it);
     if (si == nullptr)
     {
-        return error_json(std::format("\"{}\" is in no network: enable it first (/interface)", name));
+        return ErrorJson(std::format("\"{}\" is in no network: enable it first (/interface)", name));
     }
     SetupNetwork* owner = &*std::ranges::find_if(app.setup.networks, [&](const SetupNetwork& n)
     {
@@ -381,16 +381,16 @@ std::optional<std::string> rest_setup_routes(App& app, std::string_view method, 
     });
     if (sub == "ldf")
     {
-        return ldf_json(app, *it, *owner, *si, body, status);
+        return LdfJson(app, *it, *owner, *si, body, status);
     }
     if (post)
     {
-        if (std::string e = apply_fields(*it, *si, body); !e.empty())
+        if (std::string e = ApplyFields(*it, *si, body); !e.empty())
         {
-            return error_json(e);
+            return ErrorJson(e);
         }
-        setup_rebuild_cache(app.setup);
+        SetupRebuildCache(app.setup);
     }
     status = 200;
-    return interface_json(*it, *si, owner->name);
+    return InterfaceJson(*it, *si, owner->name);
 }

@@ -21,7 +21,7 @@
 
 #include "decoders/decoders.h"
 
-DecodeStatus protocol_decode(ProtocolDecoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus ProtocolDecode(ProtocolDecoder& d, const BusMessage& frame, ProtocolMessage& out)
 {
     // RX and TX traffic are decoded independently (both decoders key their
     // reassembly sessions by direction) so that a request Kraken Explorer transmits
@@ -30,23 +30,23 @@ DecodeStatus protocol_decode(ProtocolDecoder& d, const BusMessage& frame, Protoc
     // some real adapters) can't have a duplicate delivery of the same frame
     // corrupt the other direction's session.
 
-    auto status = DecodeStatus::Ignored;
+    auto status = DecodeStatus::kIgnored;
 
     // LIN diagnostic frames (ISO 17987): 0x3C = master request, 0x3D = slave response.
     // On-bus layout: [NAD, PCI, SID, data...]. Strip NAD and pass the rest
     // (PCI + payload) to the UDS decoder as an ISO 15765-2 single-frame transport PDU.
-    if (frame.type == BusType::LIN)
+    if (frame.type == BusType::kLin)
     {
         if ((frame.id == 0x3C || frame.id == 0x3D) && frame.len >= 3)
         {
-            BusMessage synthetic{.flags = static_cast<uint16_t>(frame.flags & bus_flag::tx),
-                                 .iface = frame.iface, .type = BusType::LIN, .ts_ns = frame.ts_ns};
-            const int n = std::min<int>(frame.len, bus_max_data_bytes) - 1;
+            BusMessage synthetic{.flags = static_cast<uint16_t>(frame.flags & bus_flag::kTx),
+                                 .iface = frame.iface, .type = BusType::kLin, .ts_ns = frame.ts_ns};
+            const int n = std::min<int>(frame.len, kBusMaxDataBytes) - 1;
             std::copy_n(frame.data.begin() + 1, n, synthetic.data.begin());
-            set_length(synthetic, n);
+            SetLength(synthetic, n);
 
-            status = uds_decode(d.uds, synthetic, out);
-            if (status == DecodeStatus::Completed)
+            status = UdsDecode(d.uds, synthetic, out);
+            if (status == DecodeStatus::kCompleted)
             {
                 out.raw_frames.assign(1, frame);
             }
@@ -54,23 +54,23 @@ DecodeStatus protocol_decode(ProtocolDecoder& d, const BusMessage& frame, Protoc
         return status;
     }
 
-    if (has_flag(frame, bus_flag::extended))
+    if (HasFlag(frame, bus_flag::kExtended))
     {
         // 29-bit ID: J1939 first, UDS only if J1939 ignored it
-        status = j1939_decode(d.j1939, frame, out);
-        if (status == DecodeStatus::Ignored)
+        status = J1939Decode(d.j1939, frame, out);
+        if (status == DecodeStatus::kIgnored)
         {
-            status = uds_decode(d.uds, frame, out);
+            status = UdsDecode(d.uds, frame, out);
         }
     }
     else
     {
-        status = uds_decode(d.uds, frame, out);
+        status = UdsDecode(d.uds, frame, out);
     }
     return status;
 }
 
-void protocol_reset(ProtocolDecoder& d) noexcept
+void ProtocolReset(ProtocolDecoder& d) noexcept
 {
     d = {};
 }

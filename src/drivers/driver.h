@@ -43,30 +43,30 @@
 // Interface capability bits (IfaceInfo::capabilities), same values as BusInterface.
 namespace iface_cap
 {
-inline constexpr uint32_t canfd                = 0x001;
-inline constexpr uint32_t listen_only          = 0x002;
-inline constexpr uint32_t auto_restart         = 0x010;
-inline constexpr uint32_t config_os            = 0x020;
-inline constexpr uint32_t custom_bitrate       = 0x040;
-inline constexpr uint32_t custom_canfd_bitrate = 0x080;
-inline constexpr uint32_t lin_master           = 0x100;
-inline constexpr uint32_t lin_slave            = 0x200;
+inline constexpr uint32_t kCanfd                = 0x001;
+inline constexpr uint32_t kListenOnly          = 0x002;
+inline constexpr uint32_t kAutoRestart         = 0x010;
+inline constexpr uint32_t kConfigOs            = 0x020;
+inline constexpr uint32_t kCustomBitrate       = 0x040;
+inline constexpr uint32_t kCustomCanfdBitrate = 0x080;
+inline constexpr uint32_t kLinMaster           = 0x100;
+inline constexpr uint32_t kLinSlave            = 0x200;
 }
 
 enum class IfaceState : uint8_t
 {
-    Ok,
-    Warning,
-    Passive,
-    BusOff,
-    Stopped,
-    Unknown,
+    kOk,
+    kWarning,
+    kPassive,
+    kBusOff,
+    kStopped,
+    kUnknown,
 };
 
-[[nodiscard]] const char* iface_state_name(IfaceState s) noexcept;
+[[nodiscard]] const char* IfaceStateName(IfaceState s) noexcept;
 
 // Wall-clock time as BusMessage::ts_ns: nanoseconds since the Unix epoch.
-[[nodiscard]] inline int64_t now_ns() noexcept
+[[nodiscard]] inline int64_t NowNs() noexcept
 {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
@@ -90,7 +90,7 @@ struct IfaceInfo
     std::string name;          // e.g. "can0"; matched against SetupInterface::name
     std::string details;       // longer text for the setup dialog
     std::string version;       // driver / firmware version, if known
-    BusType bus_type = BusType::CAN;
+    BusType bus_type = BusType::kCan;
     uint32_t capabilities = 0; // iface_cap::*
     std::vector<CanTiming> bitrates;
     bool up = true;            // false: link is down (SocketCAN), left out of the default setup
@@ -99,7 +99,7 @@ struct IfaceInfo
 // Counters since the interface was opened (UI keeps its own offsets for a reset).
 struct IfaceStats
 {
-    IfaceState state = IfaceState::Unknown;
+    IfaceState state = IfaceState::kUnknown;
     uint64_t rx_frames = 0;
     uint64_t rx_errors = 0;
     uint64_t tx_frames = 0;
@@ -134,7 +134,7 @@ struct DriverOps
 };
 
 // Every driver compiled into this build (SocketCAN, ...).
-[[nodiscard]] std::span<const DriverOps* const> all_drivers() noexcept;
+[[nodiscard]] std::span<const DriverOps* const> AllDrivers() noexcept;
 
 // CANblaster discovery listens 2 s on UDP during enumerate, so it is opt-in
 // (Settings, default off, like the Qt build's mainWindow/CANblaster).
@@ -156,39 +156,39 @@ struct Iface
     std::atomic<uint64_t> total_bits{0};   // for the bus load
 };
 
-// Driver-private state: iface_set_impl(i, std::make_unique<T>(...)); iface_impl<T>(i).
+// Driver-private state: IfaceSetImpl(i, std::make_unique<T>(...)); IfaceImpl<T>(i).
 template <class T>
-void iface_set_impl(Iface& iface, std::unique_ptr<T> impl)
+void IfaceSetImpl(Iface& iface, std::unique_ptr<T> impl)
 {
     iface.impl = {impl.release(), [](void* p) { delete static_cast<T*>(p); }};
 }
 
 template <class T>
-[[nodiscard]] T& iface_impl(Iface& iface) noexcept
+[[nodiscard]] T& IfaceImpl(Iface& iface) noexcept
 {
     return *static_cast<T*>(iface.impl.get());
 }
 
 // Approximate bits on the wire incl. stuffing, as BusInterface::addFrameBits.
-[[nodiscard]] uint32_t bus_frame_bits(const BusMessage& m) noexcept;
+[[nodiscard]] uint32_t BusFrameBits(const BusMessage& m) noexcept;
 
 // Runs enumerate() of every driver; adds channels not seen before and refreshes the info
 // of known ones. Existing indices stay valid. Only while no measurement runs.
-void ifaces_enumerate(std::deque<Iface>& ifaces);
+void IfacesEnumerate(std::deque<Iface>& ifaces);
 
 // Setup used when no workspace is loaded: one network per interface ("Network 1", ...).
-void ifaces_default_setup(const std::deque<Iface>& ifaces, Setup& setup);
+void IfacesDefaultSetup(const std::deque<Iface>& ifaces, Setup& setup);
 
 // Index into ifaces or -1.
-[[nodiscard]] int ifaces_find(const std::deque<Iface>& ifaces, std::string_view driver, std::string_view name);
+[[nodiscard]] int IfacesFind(const std::deque<Iface>& ifaces, std::string_view driver, std::string_view name);
 
 // Resolves every enabled SetupInterface to an Iface (sets its `iface`, warns when
 // missing), opens it and starts its listener thread. Consumers run on the RX threads,
 // wake is called after each batch. Returns the number of interfaces opened.
-int ifaces_start(std::deque<Iface>& ifaces, Setup& setup, std::span<const RxConsumer> consumers, void (*wake)());
+int IfacesStart(std::deque<Iface>& ifaces, Setup& setup, std::span<const RxConsumer> consumers, void (*wake)());
 
 // Stops all listener threads, then closes the channels.
-void ifaces_stop(std::deque<Iface>& ifaces);
+void IfacesStop(std::deque<Iface>& ifaces);
 
 // Enabled interfaces of the setup that are open and still running (`up`) out of all enabled
 // ones (`total`, including those that were not found). Main thread only (reads Iface::open).
@@ -197,50 +197,50 @@ struct LinkCount
     int up = 0;
     int total = 0;
 };
-[[nodiscard]] LinkCount ifaces_link_count(const std::deque<Iface>& ifaces, const Setup& setup);
+[[nodiscard]] LinkCount IfacesLinkCount(const std::deque<Iface>& ifaces, const Setup& setup);
 
 // Sends on an open interface; false if it is closed or the driver failed.
-bool iface_send(Iface& iface, const BusMessage& msg);
+bool IfaceSend(Iface& iface, const BusMessage& msg);
 
 // Driver statistics; false (and out untouched) while the interface is closed.
-bool iface_stats(Iface& iface, IfaceStats& out);
+bool ReadIfaceStats(Iface& iface, IfaceStats& out);
 
 // SocketCAN link control from the GUI (socketcan.cpp). `ip` goes through pkexec when not
-// root, so socketcan_run_ip() can block for a password prompt: never call it on the main thread.
+// root, so SocketcanRunIp() can block for a password prompt: never call it on the main thread.
 enum class LinkOp
 {
-    Up,
-    Down,
-    AddVcan,
-    Delete,
+    kUp,
+    kDown,
+    kAddVcan,
+    kDelete,
 };
 
 // `ip` arguments for op on the interface `name`, e.g. {"link", "set", "can0", "up"}.
 // Up with timing (physical CAN; the kernel refuses up without bit timing) adds
 // `type can bitrate ... sample-point ...` [dbitrate ... fd on] restart-ms ...; vcan passes nullptr.
-[[nodiscard]] std::vector<std::string> ip_link_args(LinkOp op, const std::string& name,
+[[nodiscard]] std::vector<std::string> IpLinkArgs(LinkOp op, const std::string& name,
                                                     const IfaceConfig* timing = nullptr);
 
 // Full argv: [pkexec] <absolute ip> args... (pkexec unless root).
-[[nodiscard]] std::vector<std::string> ip_command(const std::vector<std::string>& args, bool root);
+[[nodiscard]] std::vector<std::string> IpCommand(const std::vector<std::string>& args, bool root);
 
 // First vcanN (N = 0, 1, ...) for which taken(name) is false.
-[[nodiscard]] std::string next_vcan_name(bool (*taken)(const std::string& name));
+[[nodiscard]] std::string NextVcanName(bool (*taken)(const std::string& name));
 
 // Outcome of one `[pkexec] ip` call.
 enum class IpResult
 {
-    ok,
-    failed,   // ip itself failed (or could not start); stderr is in the Log
-    denied,   // pkexec 126: authorization dismissed or refused
-    no_agent, // pkexec 127 "No authentication agent found": no polkit agent in this session
+    kOk,
+    kFailed,   // ip itself failed (or could not start); stderr is in the Log
+    kDenied,   // pkexec 126: authorization dismissed or refused
+    kNoAgent, // pkexec 127 "No authentication agent found": no polkit agent in this session
 };
 
 // Classifies an exit code (-1: killed by a signal) and stderr of `[pkexec] ip`.
-[[nodiscard]] IpResult ip_result_classify(int exit_code, std::string_view err) noexcept;
+[[nodiscard]] IpResult IpResultClassify(int exit_code, std::string_view err) noexcept;
 
 // Runs `[pkexec] ip args...` and waits; logs stderr on failure. Blocking.
-IpResult socketcan_run_ip(const std::vector<std::string>& args);
+IpResult SocketcanRunIp(const std::vector<std::string>& args);
 
 // Auto-baud (CAN Status): what one listen-only probe saw.
 struct BaudProbe
@@ -250,7 +250,7 @@ struct BaudProbe
 };
 
 // A probe hits with >= 2 valid frames and no error frame (idle bus or wrong rate otherwise).
-[[nodiscard]] bool autobaud_hit(const BaudProbe& p) noexcept;
+[[nodiscard]] bool AutobaudHit(const BaudProbe& p) noexcept;
 
 // Probes the classic bitrates from 1M down, each listen-only for a short window. Hit: the
 // link is left up at that rate, active (not listen-only), with the rest of timing; none: left
@@ -260,28 +260,28 @@ struct BaudProbe
 struct AutobaudResult
 {
     std::optional<unsigned> bitrate;
-    IpResult ip = IpResult::ok;
+    IpResult ip = IpResult::kOk;
 };
-AutobaudResult socketcan_autobaud(const std::string& name, IfaceConfig timing);
+AutobaudResult SocketcanAutobaud(const std::string& name, IfaceConfig timing);
 
 // Auto-baud for a driver that opens its own channel (PCAN, Kvaser, ...): its classic bitrates from
 // the highest down, each opened listen-only for a short window and closed again. Listen-only on
 // every platform: the controller never ACKs and never sends an error flag, so a wrong rate cannot
 // disturb the bus. A channel without iface_cap::listen_only is therefore not probed at all.
-// Returns the first rate that hits (autobaud_hit), for the caller to store in the setup with
+// Returns the first rate that hits (AutobaudHit), for the caller to store in the setup with
 // listen-only off: the measurement then opens the channel active at that rate. nullopt: none, no
 // listen-only mode, or the interface is open (a measurement runs). Blocking, holds the interface: run it on a worker thread.
-[[nodiscard]] std::optional<unsigned> iface_autobaud(Iface& iface, IfaceConfig config);
+[[nodiscard]] std::optional<unsigned> IfaceAutobaud(Iface& iface, IfaceConfig config);
 
 // IFF_UP from /sys/class/net/<name>/flags; false when the link does not exist. Cheap (one read).
-[[nodiscard]] bool socketcan_link_up(const std::string& name);
+[[nodiscard]] bool SocketcanLinkUp(const std::string& name);
 
 // The link exists (/sys/class/net/<name>).
-[[nodiscard]] bool socketcan_link_exists(const std::string& name);
+[[nodiscard]] bool SocketcanLinkExists(const std::string& name);
 
 // Linux only: elsewhere the functions above fail and the UI leaves out the vcan / link controls.
 #ifdef __linux__
-inline constexpr bool socketcan_available = true;
+inline constexpr bool kSocketcanAvailable = true;
 #else
-inline constexpr bool socketcan_available = false;
+inline constexpr bool kSocketcanAvailable = false;
 #endif

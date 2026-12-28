@@ -40,36 +40,36 @@
 namespace
 {
 
-double parse_bound(const std::string& text, double open)
+double ParseBound(const std::string& text, double open)
 {
     double v = 0.0;
-    return parse_number(trim(text), v) ? v : open;
+    return ParseNumber(Trim(text), v) ? v : open;
 }
 
 // Shows trace index `index` in this tab's Trace window, in whatever Monitor mode it has.
-void log_goto(App& app, const WorkspaceTab& tab, uint64_t index)
+void LogGoto(App& app, const WorkspaceTab& tab, uint64_t index)
 {
-    trace_window_select_frame(app.trace_windows[tab.uid], app.trace, index, 3); // a few rows of context above
+    TraceWindowSelectFrame(app.trace_windows[tab.uid], app.trace, index, 3); // a few rows of context above
 }
 
 } // namespace
 
-void value_search_hit_clicked(App& app, ValueSearch& v, WorkspaceTab& tab, int hit)
+void ValueSearchHitClicked(App& app, ValueSearch& v, WorkspaceTab& tab, int hit)
 {
     v.selected = hit;
     const ValueHit& h = v.hits[static_cast<std::size_t>(hit)];
     // Log on the frame, and the graph that plots the signal centres on the sample (cursors on it, Y
     // fitted). A signal no graph plots goes into the tab's first graph (a new one when it has none)
     // with the trace's history, so the clicked value is always on screen.
-    log_goto(app, tab, h.index);
+    LogGoto(app, tab, h.index);
     if (v.raw || !v.signal)
     {
         return;
     }
     const auto has = std::ranges::find_if(tab.graphs, [&](const GraphState& g)
-                                          { return graph_has_signal(g, app.setup, *v.signal); });
-    GraphState& g = has != tab.graphs.end() ? *has : tab.graphs.empty() ? graph_new(tab) : tab.graphs.front();
-    graph_show_range(g, app.setup, *v.signal, h.ts_ns, h.ts_ns);
+                                          { return GraphHasSignal(g, app.setup, *v.signal); });
+    GraphState& g = has != tab.graphs.end() ? *has : tab.graphs.empty() ? GraphNew(tab) : tab.graphs.front();
+    GraphShowRange(g, app.setup, *v.signal, h.ts_ns, h.ts_ns);
 }
 
 namespace
@@ -84,7 +84,7 @@ struct Fold
     ValueResult& r;
 };
 
-void fold(Fold& f, uint64_t index, const BusMessage& m, double v)
+void FoldValue(Fold& f, uint64_t index, const BusMessage& m, double v)
 {
     ValueResult& r = f.r;
     if (r.samples++ == 0)
@@ -105,16 +105,16 @@ void fold(Fold& f, uint64_t index, const BusMessage& m, double v)
     r.hits.push_back({.index = index, .ts_ns = m.ts_ns, .value = v});
 }
 
-std::string status_of(const ValueResult& r)
+std::string StatusOf(const ValueResult& r)
 {
     std::string count;
-    append_grouped(count, r.hits.size());
-    return std::format("{} hits{}", count, r.truncated ? std::format(" (first {})", value_search_max_hits) : "");
+    AppendGrouped(count, r.hits.size());
+    return std::format("{} hits{}", count, r.truncated ? std::format(" (first {})", kValueSearchMaxHits) : "");
 }
 
 } // namespace
 
-ValueResult value_search_scan(const FrameCache& c, std::span<const uint32_t> list, const CanDbMessage& msg, const CanDbSignal& sig,
+ValueResult ValueSearchScan(const FrameCache& c, std::span<const uint32_t> list, const CanDbMessage& msg, const CanDbSignal& sig,
                               double lo, double hi, std::size_t max_hits, std::stop_token stop, std::atomic<uint64_t>* progress)
 {
     ValueResult r;
@@ -132,10 +132,10 @@ ValueResult value_search_scan(const FrameCache& c, std::span<const uint32_t> lis
                 progress->store(k);
             }
         }
-        const BusMessage m = frame_cache_frame(c, list[k]);
-        if (can_signal_present(msg, sig, m))
+        const BusMessage m = FrameCacheFrame(c, list[k]);
+        if (CanSignalPresent(msg, sig, m))
         {
-            fold(f, list[k], m, can_signal_extract_physical(sig, m));
+            FoldValue(f, list[k], m, CanSignalExtractPhysical(sig, m));
         }
     }
     if (progress != nullptr)
@@ -145,13 +145,13 @@ ValueResult value_search_scan(const FrameCache& c, std::span<const uint32_t> lis
     return r;
 }
 
-ValueResult value_search_run(const App& app, const CanDbMessage& msg, const CanDbSignal& sig, double lo, double hi,
+ValueResult ValueSearchRun(const App& app, const CanDbMessage& msg, const CanDbSignal& sig, double lo, double hi,
                              std::size_t max_hits)
 {
     const Trace& t = app.trace;
     if (!t.file.empty() && app.trace_file != nullptr)
     {
-        ValueResult r = value_search_scan(*app.trace_file, frame_cache_message_frames(*app.trace_file, app.setup, &msg), msg, sig,
+        ValueResult r = ValueSearchScan(*app.trace_file, FrameCacheMessageFrames(*app.trace_file, app.setup, &msg), msg, sig,
                                           lo, hi, max_hits);
         for (ValueHit& h : r.hits)
         {
@@ -163,22 +163,22 @@ ValueResult value_search_run(const App& app, const CanDbMessage& msg, const CanD
     Fold f{.lo = lo, .hi = hi, .max_hits = max_hits, .r = r};
     for (uint64_t i = t.begin; i < t.end; ++i)
     {
-        const BusMessage m = trace_at(t, i);
-        if (m.type == BusType::CAN && setup_find_can_message(app.setup, m) == &msg && can_signal_present(msg, sig, m))
+        const BusMessage m = TraceAt(t, i);
+        if (m.type == BusType::kCan && SetupFindCanMessage(app.setup, m) == &msg && CanSignalPresent(msg, sig, m))
         {
-            fold(f, i, m, can_signal_extract_physical(sig, m));
+            FoldValue(f, i, m, CanSignalExtractPhysical(sig, m));
         }
     }
     return r;
 }
 
-std::optional<RawPattern> raw_pattern_parse(std::string_view id_text, std::string_view data_text)
+std::optional<RawPattern> RawPatternParse(std::string_view id_text, std::string_view data_text)
 {
     RawPattern p;
-    if (const std::string_view id = trim(id_text); !id.empty())
+    if (const std::string_view id = Trim(id_text); !id.empty())
     {
         uint32_t v = 0;
-        if (!parse_number(id.starts_with("0x") || id.starts_with("0X") ? id.substr(2) : id, v, 16))
+        if (!ParseNumber(id.starts_with("0x") || id.starts_with("0X") ? id.substr(2) : id, v, 16))
         {
             return std::nullopt;
         }
@@ -193,7 +193,7 @@ std::optional<RawPattern> raw_pattern_parse(std::string_view id_text, std::strin
             compact += c;
         }
     }
-    if (compact.size() % 2 != 0 || compact.size() / 2 > bus_max_data_bytes)
+    if (compact.size() % 2 != 0 || compact.size() / 2 > kBusMaxDataBytes)
     {
         return std::nullopt;
     }
@@ -206,7 +206,7 @@ std::optional<RawPattern> raw_pattern_parse(std::string_view id_text, std::strin
             continue;
         }
         uint8_t b = 0;
-        if (!parse_number(pair, b, 16))
+        if (!ParseNumber(pair, b, 16))
         {
             return std::nullopt;
         }
@@ -215,9 +215,9 @@ std::optional<RawPattern> raw_pattern_parse(std::string_view id_text, std::strin
     return p;
 }
 
-bool raw_pattern_matches(const RawPattern& p, const BusMessage& m) noexcept
+bool RawPatternMatches(const RawPattern& p, const BusMessage& m) noexcept
 {
-    if (p.id && can_id(m) != *p.id)
+    if (p.id && CanId(m) != *p.id)
     {
         return false;
     }
@@ -231,7 +231,7 @@ bool raw_pattern_matches(const RawPattern& p, const BusMessage& m) noexcept
     return true;
 }
 
-ValueResult raw_search_scan(const FrameCache& c, std::span<const uint32_t> list, bool all, const RawPattern& pattern,
+ValueResult RawSearchScan(const FrameCache& c, std::span<const uint32_t> list, bool all, const RawPattern& pattern,
                             std::size_t max_hits, std::stop_token stop, std::atomic<uint64_t>* progress)
 {
     ValueResult r;
@@ -250,9 +250,9 @@ ValueResult raw_search_scan(const FrameCache& c, std::span<const uint32_t> list,
             }
         }
         const uint32_t i = all ? static_cast<uint32_t>(k) : list[k];
-        const BusMessage m = frame_cache_frame(c, i);
+        const BusMessage m = FrameCacheFrame(c, i);
         ++r.samples;
-        if (!raw_pattern_matches(pattern, m))
+        if (!RawPatternMatches(pattern, m))
         {
             continue;
         }
@@ -274,7 +274,7 @@ namespace
 {
 
 // File view: the frames to look at for a raw pattern: the id's rows (every channel), or everything.
-std::vector<uint32_t> raw_candidates(const FrameCache& c, const RawPattern& p)
+std::vector<uint32_t> RawCandidates(const FrameCache& c, const RawPattern& p)
 {
     std::vector<uint32_t> out;
     if (!p.id)
@@ -284,7 +284,7 @@ std::vector<uint32_t> raw_candidates(const FrameCache& c, const RawPattern& p)
     std::size_t rows = 0;
     for (const FrameCacheRow& r : c.rows)
     {
-        if (r.id == *p.id || (r.id & can_id_mask_extended) == *p.id)
+        if (r.id == *p.id || (r.id & kCanIdMaskExtended) == *p.id)
         {
             const auto list = c.row_frames.subspan(r.first, r.count);
             out.insert(out.end(), list.begin(), list.end());
@@ -304,17 +304,17 @@ std::vector<uint32_t> raw_candidates(const FrameCache& c, const RawPattern& p)
 
 } // namespace
 
-ValueResult raw_search_run(const App& app, const RawPattern& pattern, std::size_t max_hits)
+ValueResult RawSearchRun(const App& app, const RawPattern& pattern, std::size_t max_hits)
 {
     const Trace& t = app.trace;
     if (!t.file.empty() && app.trace_file != nullptr)
     {
-        std::vector<uint32_t> list = raw_candidates(*app.trace_file, pattern);
+        std::vector<uint32_t> list = RawCandidates(*app.trace_file, pattern);
         if (list.size() == 1 && list[0] == UINT32_MAX)
         {
             return {};
         }
-        ValueResult r = raw_search_scan(*app.trace_file, list, list.empty(), pattern, max_hits);
+        ValueResult r = RawSearchScan(*app.trace_file, list, list.empty(), pattern, max_hits);
         for (ValueHit& h : r.hits)
         {
             h.index += t.begin;
@@ -324,9 +324,9 @@ ValueResult raw_search_run(const App& app, const RawPattern& pattern, std::size_
     ValueResult r;
     for (uint64_t i = t.begin; i < t.end; ++i)
     {
-        const BusMessage m = trace_at(t, i);
+        const BusMessage m = TraceAt(t, i);
         ++r.samples;
-        if (!raw_pattern_matches(pattern, m))
+        if (!RawPatternMatches(pattern, m))
         {
             continue;
         }
@@ -344,7 +344,7 @@ namespace
 {
 
 // A finished scan into v: the bounds after a pick, else the table.
-void take_result(ValueSearch& v, ValueResult r)
+void TakeResult(ValueSearch& v, ValueResult r)
 {
     if (v.range_only)
     {
@@ -359,14 +359,14 @@ void take_result(ValueSearch& v, ValueResult r)
         return;
     }
     v.truncated = r.truncated;
-    v.status = status_of(r);
+    v.status = StatusOf(r);
     v.hits = std::move(r.hits);
     v.selected = -1;
 }
 
 } // namespace
 
-void value_search_start(App& app, ValueSearch& v, double lo, double hi, bool range_only)
+void ValueSearchStart(App& app, ValueSearch& v, double lo, double hi, bool range_only)
 {
     v.worker = {}; // a running scan is stopped and joined
     v.job = {};
@@ -379,10 +379,10 @@ void value_search_start(App& app, ValueSearch& v, double lo, double hi, bool ran
     const CanDbSignal& sig = *v.signal->can_sig;
     if (app.trace.file.empty() || app.trace_file == nullptr)
     {
-        take_result(v, value_search_run(app, msg, sig, lo, hi)); // live trace: main thread only
+        TakeResult(v, ValueSearchRun(app, msg, sig, lo, hi)); // live trace: main thread only
         return;
     }
-    std::vector<uint32_t> list = frame_cache_message_frames(*app.trace_file, app.setup, &msg);
+    std::vector<uint32_t> list = FrameCacheMessageFrames(*app.trace_file, app.setup, &msg);
     v.to_scan = list.size();
     v.scanned = 0;
     v.status = "Scanning...";
@@ -391,7 +391,7 @@ void value_search_start(App& app, ValueSearch& v, double lo, double hi, bool ran
         [cache = app.trace_file, list = std::move(list), msg = msg, sig = sig, lo, hi, progress = &v.scanned, begin = app.trace.begin,
          wake = app.tasks.wake](std::stop_token stop)
         {
-            ValueResult r = value_search_scan(*cache, list, msg, sig, lo, hi, value_search_max_hits, stop, progress);
+            ValueResult r = ValueSearchScan(*cache, list, msg, sig, lo, hi, kValueSearchMaxHits, stop, progress);
             for (ValueHit& h : r.hits)
             {
                 h.index += begin;
@@ -406,12 +406,12 @@ void value_search_start(App& app, ValueSearch& v, double lo, double hi, bool ran
     v.worker = std::jthread(std::move(task));
 }
 
-void raw_search_start(App& app, ValueSearch& v)
+void RawSearchStart(App& app, ValueSearch& v)
 {
     v.worker = {};
     v.job = {};
     v.range_only = false;
-    const auto pattern = raw_pattern_parse(v.raw_id, v.raw_data);
+    const auto pattern = RawPatternParse(v.raw_id, v.raw_data);
     if (!pattern)
     {
         v.status = "ID: hex; Data: hex pairs, ?? for any byte";
@@ -419,13 +419,13 @@ void raw_search_start(App& app, ValueSearch& v)
     }
     if (app.trace.file.empty() || app.trace_file == nullptr)
     {
-        take_result(v, raw_search_run(app, *pattern));
+        TakeResult(v, RawSearchRun(app, *pattern));
         return;
     }
-    std::vector<uint32_t> list = raw_candidates(*app.trace_file, *pattern);
+    std::vector<uint32_t> list = RawCandidates(*app.trace_file, *pattern);
     if (list.size() == 1 && list[0] == UINT32_MAX)
     {
-        take_result(v, {});
+        TakeResult(v, {});
         return;
     }
     const bool all = list.empty();
@@ -436,7 +436,7 @@ void raw_search_start(App& app, ValueSearch& v)
         [cache = app.trace_file, list = std::move(list), all, pattern = *pattern, progress = &v.scanned, begin = app.trace.begin,
          wake = app.tasks.wake](std::stop_token stop)
         {
-            ValueResult r = raw_search_scan(*cache, list, all, pattern, value_search_max_hits, stop, progress);
+            ValueResult r = RawSearchScan(*cache, list, all, pattern, kValueSearchMaxHits, stop, progress);
             for (ValueHit& h : r.hits)
             {
                 h.index += begin;
@@ -451,13 +451,13 @@ void raw_search_start(App& app, ValueSearch& v)
     v.worker = std::jthread(std::move(task));
 }
 
-bool value_search_poll(ValueSearch& v)
+bool ValueSearchPoll(ValueSearch& v)
 {
     if (!v.job.valid() || v.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
     {
         return false;
     }
-    take_result(v, v.job.get());
+    TakeResult(v, v.job.get());
     v.worker = {};
     return true;
 }
@@ -468,7 +468,7 @@ namespace
 // The hits table: Time, then the value (signal) or the frame's id and data (raw), and the Index as
 // the Log shows it. A click shows the frame in the Trace window and the Graph around it (plotting
 // the signal there first when no graph has it).
-void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
+void DrawHits(App& app, ValueSearch& v, WorkspaceTab& tab)
 {
     // Hits name frames that are gone: all of them when the trace was cleared or left its file
     // view (begin jumps past every old index), the oldest when a live trace pruned a chunk.
@@ -485,9 +485,9 @@ void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
             v.status = "the trace changed: search again";
         }
     }
-    constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersV | ImGuiTableFlags_BordersOuter
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersV | ImGuiTableFlags_BordersOuter
                                       | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable;
-    if (!ImGui::BeginTable("##hits", v.raw ? 4 : 3, flags))
+    if (!ImGui::BeginTable("##hits", v.raw ? 4 : 3, kFlags))
     {
         return;
     }
@@ -504,7 +504,7 @@ void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
     }
     ImGui::TableSetupColumn("Index");
     ImGui::TableHeadersRow();
-    const int64_t first_ts = trace_size(app.trace) > 0 ? trace_at(app.trace, app.trace.begin).ts_ns : 0;
+    const int64_t first_ts = TraceSize(app.trace) > 0 ? TraceAt(app.trace, app.trace.begin).ts_ns : 0;
     std::string b;
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(v.hits.size()));
@@ -515,23 +515,23 @@ void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
             const ValueHit& h = v.hits[static_cast<std::size_t>(r)];
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            b = format_duration(static_cast<double>(h.ts_ns - first_ts) / 1e9);
+            b = FormatDuration(static_cast<double>(h.ts_ns - first_ts) / 1e9);
             ImGui::PushID(r);
             if (ImGui::Selectable(b.c_str(), r == v.selected, ImGuiSelectableFlags_SpanAllColumns))
             {
-                value_search_hit_clicked(app, v, tab, r);
+                ValueSearchHitClicked(app, v, tab, r);
             }
-            if (vim_yank_right_click(v.vim)) // the row's cells to the copy menu
+            if (VimYankRightClick(v.vim)) // the row's cells to the copy menu
             {
                 std::vector<VimYankItem>& items = v.yank_items;
                 items.assign({{.label = "Row"}, {.label = "Time", .text = b}});
                 if (v.raw)
                 {
-                    const BusMessage m = trace_at(app.trace, h.index);
+                    const BusMessage m = TraceAt(app.trace, h.index);
                     std::string id;
-                    append_id(id, m);
+                    AppendId(id, m);
                     std::string data;
-                    append_data(data, m, false);
+                    AppendData(data, m, false);
                     items.push_back({.label = "ID", .text = id});
                     items.push_back({.label = "Data", .text = data});
                 }
@@ -540,7 +540,7 @@ void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
                     items.push_back({.label = "Value", .text = std::format("{:g}", h.value)});
                 }
                 std::string index;
-                append_grouped(index, h.index - app.trace.begin + 1);
+                AppendGrouped(index, h.index - app.trace.begin + 1);
                 items.push_back({.label = "Index", .text = index});
                 for (std::size_t i = 1; i < items.size(); ++i)
                 {
@@ -551,13 +551,13 @@ void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
             ImGui::TableNextColumn();
             if (v.raw)
             {
-                const BusMessage m = trace_at(app.trace, h.index);
+                const BusMessage m = TraceAt(app.trace, h.index);
                 b.clear();
-                append_id(b, m);
+                AppendId(b, m);
                 ImGui::TextUnformatted(b.c_str());
                 ImGui::TableNextColumn();
                 b.clear();
-                append_data(b, m, false);
+                AppendData(b, m, false);
                 ImGui::TextUnformatted(b.c_str());
             }
             else
@@ -566,19 +566,19 @@ void draw_hits(App& app, ValueSearch& v, WorkspaceTab& tab)
             }
             ImGui::TableNextColumn();
             b.clear();
-            append_grouped(b, h.index - app.trace.begin + 1); // as the Log's Index column
+            AppendGrouped(b, h.index - app.trace.begin + 1); // as the Log's Index column
             ImGui::TextUnformatted(b.c_str());
         }
     }
     ImGui::EndTable();
-    vim_yank_menu(v.vim, v.yank_items);
+    VimYankMenu(v.vim, v.yank_items);
 }
 
 // Raw mode: an id and / or a data byte pattern.
-void draw_raw_search(App& app, ValueSearch& v)
+void DrawRawSearch(App& app, ValueSearch& v)
 {
     const float px = ImGui::GetFontSize() / 15.0f;
-    value_search_poll(v);
+    ValueSearchPoll(v);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("ID");
     ImGui::SameLine();
@@ -590,40 +590,40 @@ void draw_raw_search(App& app, ValueSearch& v)
     ImGui::SetNextItemWidth(200.0f * px);
     run |= ImGui::InputTextWithHint("##raw_data", "01 ?? FF (?? = any byte)", &v.raw_data, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SetItemTooltip("Hex byte pairs from byte 0, ?? matches any value; shorter patterns leave the rest free");
-    same_line_or_wrap(ImGui::CalcTextSize("Find").x + ImGui::GetStyle().FramePadding.x * 2.0f);
+    SameLineOrWrap(ImGui::CalcTextSize("Find").x + ImGui::GetStyle().FramePadding.x * 2.0f);
     const bool scanning = v.job.valid();
     ImGui::BeginDisabled(scanning);
     run |= ImGui::Button("Find");
     ImGui::EndDisabled();
     if (run && !scanning)
     {
-        raw_search_start(app, v);
+        RawSearchStart(app, v);
     }
     if (scanning)
     {
         const uint64_t done = v.scanned;
         const std::string text = std::format("Scanning... {} %", v.to_scan == 0 ? 100 : static_cast<int>(done * 100 / v.to_scan));
-        same_line_or_wrap(ImGui::CalcTextSize(text.c_str()).x);
+        SameLineOrWrap(ImGui::CalcTextSize(text.c_str()).x);
         ImGui::TextDisabled("%s", text.c_str());
     }
     else if (!v.status.empty())
     {
-        same_line_or_wrap(ImGui::CalcTextSize(v.status.c_str()).x);
+        SameLineOrWrap(ImGui::CalcTextSize(v.status.c_str()).x);
         ImGui::TextDisabled("%s", v.status.c_str());
     }
 }
 
 } // namespace
 
-void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab)
+void DrawValueSearch(App& app, ValueSearch& v, WorkspaceTab& tab)
 {
-    const std::string name = workspace_window_name(tab, "Value Search");
+    const std::string name = WorkspaceWindowName(tab, "Value Search");
     // Value Search is a tab with Log and Python Script. A layout saved before it existed has no
     // place for it, and one saved before it moved has it split off to the right of Python Script:
     // put it in Python Script's node once, as the default layout does. A spot the user picked stays.
     if (!v.dock_checked)
     {
-        const ImGuiWindow* py = ImGui::FindWindowByName(workspace_window_name(tab, "Python Script").c_str());
+        const ImGuiWindow* py = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Python Script").c_str());
         if (py != nullptr && py->DockId != 0)
         {
             v.dock_checked = true;
@@ -665,18 +665,18 @@ void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab)
     }
     if (v.raw)
     {
-        draw_raw_search(app, v);
-        draw_hits(app, v, tab);
+        DrawRawSearch(app, v);
+        DrawHits(app, v, tab);
         ImGui::End();
         return;
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
-    const SignalEntry* picked = signal_search_input(v.finder, app.setup, "Find signal (fuzzy)...", v.query, false, &app.signal_seen);
+    const SignalEntry* picked = SignalSearchInput(v.finder, app.setup, "Find signal (fuzzy)...", v.query, false, &app.signal_seen);
     if (!v.query.empty())
     {
         if (ImGui::BeginChild("##signals", ImVec2(0.0f, 6.5f * ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders))
         {
-            if (const SignalEntry* e = signal_search_list(v.finder))
+            if (const SignalEntry* e = SignalSearchList(v.finder))
             {
                 picked = e;
             }
@@ -693,9 +693,9 @@ void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab)
         v.from.clear();
         v.to.clear();
         // The range the signal really takes in this trace, as the start.
-        value_search_start(app, v, -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), true);
+        ValueSearchStart(app, v, -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), true);
     }
-    value_search_poll(v);
+    ValueSearchPoll(v);
 
     const bool can = v.signal && v.signal->can_sig != nullptr;
     ImGui::AlignTextToFramePadding();
@@ -734,7 +734,7 @@ void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab)
         ImGui::TextUnformatted(v.signal->can_sig->unit.c_str());
     }
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
-    same_line_or_wrap(ImGui::CalcTextSize("Find").x + ImGui::GetStyle().FramePadding.x * 2.0f);
+    SameLineOrWrap(ImGui::CalcTextSize("Find").x + ImGui::GetStyle().FramePadding.x * 2.0f);
     const bool scanning = v.job.valid();
     ImGui::BeginDisabled(scanning);
     run |= ImGui::Button("Find");
@@ -742,23 +742,23 @@ void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab)
     ImGui::EndDisabled();
     if (run && can && !scanning)
     {
-        value_search_start(app, v, parse_bound(v.from, -std::numeric_limits<double>::infinity()),
-                           parse_bound(v.to, std::numeric_limits<double>::infinity()), false);
+        ValueSearchStart(app, v, ParseBound(v.from, -std::numeric_limits<double>::infinity()),
+                           ParseBound(v.to, std::numeric_limits<double>::infinity()), false);
     }
     if (scanning)
     {
         const uint64_t done = v.scanned;
         const std::string text = std::format("Scanning... {} %", v.to_scan == 0 ? 100 : static_cast<int>(done * 100 / v.to_scan));
-        same_line_or_wrap(ImGui::CalcTextSize(text.c_str()).x);
+        SameLineOrWrap(ImGui::CalcTextSize(text.c_str()).x);
         ImGui::TextDisabled("%s", text.c_str());
     }
     else if (!v.status.empty())
     {
-        same_line_or_wrap(ImGui::CalcTextSize(v.status.c_str()).x);
+        SameLineOrWrap(ImGui::CalcTextSize(v.status.c_str()).x);
         ImGui::TextDisabled("%s", v.status.c_str());
     }
 
-    draw_hits(app, v, tab);
+    DrawHits(app, v, tab);
     ImGui::End();
 }
 

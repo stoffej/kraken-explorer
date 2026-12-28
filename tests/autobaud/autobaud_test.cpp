@@ -17,7 +17,7 @@
   along with Kraken Explorer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// drivers: iface_autobaud. Every probe opens listen-only, the first rate with readable traffic
+// drivers: IfaceAutobaud. Every probe opens listen-only, the first rate with readable traffic
 // wins, the channel is closed again, and a channel without a listen-only mode is never opened.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -33,29 +33,29 @@
 namespace
 {
 
-constexpr unsigned bus_rate = 250000;
+constexpr unsigned kBusRate = 250000;
 std::vector<IfaceConfig> opens;
 int closes = 0;
 unsigned current = 0;
 
 // Traffic only at the bus's rate; error frames one step above it, silence elsewhere.
-int fake_read(Iface&, BusMessage* out, int, int timeout_ms)
+int FakeRead(Iface&, BusMessage* out, int, int timeout_ms)
 {
     std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 20)));
-    if (current == bus_rate)
+    if (current == kBusRate)
     {
         out[0] = BusMessage{.id = 0x123};
         return 1;
     }
     if (current == 500000)
     {
-        out[0] = BusMessage{.errors = bus_error::stuff};
+        out[0] = BusMessage{.errors = bus_error::kStuff};
         return 1;
     }
     return 0;
 }
 
-const DriverOps fake_can = {
+const DriverOps kFakeCan = {
     .name = "FakeCan",
     .enumerate = nullptr,
     .open = [](Iface&, const IfaceConfig& c)
@@ -66,16 +66,16 @@ const DriverOps fake_can = {
     },
     .close = [](Iface&) { ++closes; },
     .send = [](Iface&, const BusMessage&) { return true; },
-    .read = fake_read,
+    .read = FakeRead,
     .stats = nullptr,
     .lin_sleep_wakeup = nullptr,
     .lin_set_schedule = nullptr,
     .lin_diag_request = nullptr,
 };
 
-void setup(Iface& iface, uint32_t caps)
+void PrepareIface(Iface& iface, uint32_t caps)
 {
-    iface.ops = &fake_can;
+    iface.ops = &kFakeCan;
     iface.info.name = "can0";
     iface.info.capabilities = caps;
     for (const unsigned br : {125000u, 250000u, 500000u, 800000u, 1000000u})
@@ -92,13 +92,13 @@ void setup(Iface& iface, uint32_t caps)
 TEST_CASE("auto-baud probes listen-only from the highest rate down and stops at readable traffic")
 {
     Iface iface;
-    setup(iface, iface_cap::listen_only | iface_cap::canfd);
+    PrepareIface(iface, iface_cap::kListenOnly | iface_cap::kCanfd);
     IfaceConfig config;
     config.listen_only = false; // the setup's own mode must not leak into the probe
     config.can_fd = true;
-    const std::optional<unsigned> rate = iface_autobaud(iface, config);
+    const std::optional<unsigned> rate = IfaceAutobaud(iface, config);
     REQUIRE(rate.has_value());
-    CHECK(*rate == bus_rate);
+    CHECK(*rate == kBusRate);
     REQUIRE(opens.size() == 4); // 1M idle, 800k refused, 500k errors, 250k traffic; 125k not tried
     CHECK(opens[0].bitrate == 1000000);
     CHECK(opens[3].bitrate == 250000);
@@ -110,14 +110,14 @@ TEST_CASE("auto-baud probes listen-only from the highest rate down and stops at 
 TEST_CASE("auto-baud never opens a channel that cannot listen passively, nor one that is in use")
 {
     Iface active_only;
-    setup(active_only, 0);
-    CHECK_FALSE(iface_autobaud(active_only, {}).has_value());
+    PrepareIface(active_only, 0);
+    CHECK_FALSE(IfaceAutobaud(active_only, {}).has_value());
     CHECK(opens.empty());
 
     Iface busy;
-    setup(busy, iface_cap::listen_only);
+    PrepareIface(busy, iface_cap::kListenOnly);
     busy.open = true; // a measurement owns it
-    CHECK_FALSE(iface_autobaud(busy, {}).has_value());
+    CHECK_FALSE(IfaceAutobaud(busy, {}).has_value());
     CHECK(opens.empty());
     busy.open = false;
 }

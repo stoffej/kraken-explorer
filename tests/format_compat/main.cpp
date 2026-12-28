@@ -43,55 +43,55 @@ namespace
 
 namespace fs = std::filesystem;
 
-constexpr int64_t base_us = 1757000000000000LL;
-constexpr int bulk_count = 30000;
+constexpr int64_t kBaseUs = 1757000000000000LL;
+constexpr int kBulkCount = 30000;
 
-std::string iface_name(uint16_t iface)
+std::string IfaceName(uint16_t iface)
 {
     return iface == 1 ? "vcan0" : "vcan1";
 }
 
-BusMessage make(int64_t timestamp_us, uint16_t iface, uint32_t id, uint16_t flags, std::vector<uint8_t> data)
+BusMessage Make(int64_t timestamp_us, uint16_t iface, uint32_t id, uint16_t flags, std::vector<uint8_t> data)
 {
     BusMessage m{.id = id, .flags = flags, .iface = iface, .ts_ns = timestamp_us * 1000};
-    set_length(m, static_cast<uint8_t>(data.size()));
+    SetLength(m, static_cast<uint8_t>(data.size()));
     std::copy(data.begin(), data.end(), m.data.begin());
     return m;
 }
 
 // Keep in sync with SAMPLE_FRAMES in validate.py.
-std::vector<BusMessage> sample_frames()
+std::vector<BusMessage> SampleFrames()
 {
     using namespace bus_flag;
     std::vector<BusMessage> frames{
-        make(base_us + 0, 1, 0x123, 0, {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88}),
-        make(base_us + 10000, 1, 0x18DAF110, extended | tx, {0xAA, 0xBB, 0xCC}),
-        make(base_us + 20000, 2, 0x7DF, rtr, std::vector<uint8_t>(4, 0)),
-        make(base_us + 30000, 2, 0x456, fd | brs, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),
-        make(base_us + 40000, 1, 0x1ABC0001, extended | fd | tx, std::vector<uint8_t>(64, 0xA5)),
-        make(base_us + 50000, 1, 0x100, 0, {}),
-        make(base_us + 60000, 2, 0, 0, {}),
+        Make(kBaseUs + 0, 1, 0x123, 0, {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88}),
+        Make(kBaseUs + 10000, 1, 0x18DAF110, kExtended | kTx, {0xAA, 0xBB, 0xCC}),
+        Make(kBaseUs + 20000, 2, 0x7DF, kRtr, std::vector<uint8_t>(4, 0)),
+        Make(kBaseUs + 30000, 2, 0x456, kFd | kBrs, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),
+        Make(kBaseUs + 40000, 1, 0x1ABC0001, kExtended | kFd | kTx, std::vector<uint8_t>(64, 0xA5)),
+        Make(kBaseUs + 50000, 1, 0x100, 0, {}),
+        Make(kBaseUs + 60000, 2, 0, 0, {}),
     };
-    frames.back().errors = bus_error::generic;
+    frames.back().errors = bus_error::kGeneric;
     return frames;
 }
 
-// Keep in sync with bulk_frame() in validate.py.
-BusMessage bulk_frame(int i)
+// Keep in sync with BulkFrame() in validate.py.
+BusMessage BulkFrame(int i)
 {
     std::vector<uint8_t> data;
     for (int k = 0; k < 8; ++k)
     {
         data.push_back(static_cast<uint8_t>((i * 31 + k * 7) & 0xFF));
     }
-    return make(base_us + i * 1000LL, static_cast<uint16_t>(1 + i % 2), static_cast<uint32_t>(0x100 + i % 0x700),
-                i % 3 != 0 ? 0 : bus_flag::tx, data);
+    return Make(kBaseUs + i * 1000LL, static_cast<uint16_t>(1 + i % 2), static_cast<uint32_t>(0x100 + i % 0x700),
+                i % 3 != 0 ? 0 : bus_flag::kTx, data);
 }
 
-bool record(const fs::path& folder, TraceFileFormat format)
+bool Record(const fs::path& folder, TraceFileFormat format)
 {
     Recorder r;
-    r.iface_name = iface_name;
+    r.iface_name = IfaceName;
     r.config = RecordingConfig{
         .folder = folder.string(),
         .file_name_pattern = "part_{index}",
@@ -99,18 +99,18 @@ bool record(const fs::path& folder, TraceFileFormat format)
         .split_size_mb = 1,
         .stay_armed = false,
     };
-    recorder_set_armed(r, true, false);
-    recorder_measurement_starting(r);
+    RecorderSetArmed(r, true, false);
+    RecorderMeasurementStarting(r);
     if (!r.recording)
     {
         return false;
     }
-    for (int i = 0; i < bulk_count; ++i)
+    for (int i = 0; i < kBulkCount; ++i)
     {
-        recorder_enqueue(r, bulk_frame(i));
+        RecorderEnqueue(r, BulkFrame(i));
     }
-    recorder_measurement_stopped(r);
-    return r.frames_written == static_cast<uint64_t>(bulk_count);
+    RecorderMeasurementStopped(r);
+    return r.frames_written == static_cast<uint64_t>(kBulkCount);
 }
 
 }
@@ -132,13 +132,13 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    const std::vector<BusMessage> frames = sample_frames();
+    const std::vector<BusMessage> frames = SampleFrames();
 
-    for (const TraceFileFormat format : { TraceFileFormat::CanDump, TraceFileFormat::VectorAsc,
-                                          TraceFileFormat::VectorMdf, TraceFileFormat::Pcap,
-                                          TraceFileFormat::PcapNg, TraceFileFormat::Trc, TraceFileFormat::Blf })
+    for (const TraceFileFormat format : { TraceFileFormat::kCanDump, TraceFileFormat::kVectorAsc,
+                                          TraceFileFormat::kVectorMdf, TraceFileFormat::kPcap,
+                                          TraceFileFormat::kPcapNg, TraceFileFormat::kTrc, TraceFileFormat::kBlf })
     {
-        const std::string extension(trace_format_extension(format));
+        const std::string extension(TraceFormatExtension(format));
         std::ofstream file(out / ("export." + extension), std::ios::binary);
         std::ofstream empty_file(out / ("empty." + extension), std::ios::binary);
         if (!file || !empty_file)
@@ -146,8 +146,8 @@ int main(int argc, char* argv[])
             std::fprintf(stderr, "cannot write %s samples\n", extension.c_str());
             return 1;
         }
-        write_trace_file(file, format, frames, iface_name);
-        write_trace_file(empty_file, format, {}, iface_name);
+        WriteTraceFile(file, format, frames, IfaceName);
+        WriteTraceFile(empty_file, format, {}, IfaceName);
         if (!file.flush() || !empty_file.flush())
         {
             std::fprintf(stderr, "cannot write %s samples\n", extension.c_str());
@@ -155,13 +155,13 @@ int main(int argc, char* argv[])
         }
     }
 
-    for (const TraceFileFormat format : { TraceFileFormat::VectorAsc, TraceFileFormat::CanDump,
-                                          TraceFileFormat::PcapNg, TraceFileFormat::Trc })
+    for (const TraceFileFormat format : { TraceFileFormat::kVectorAsc, TraceFileFormat::kCanDump,
+                                          TraceFileFormat::kPcapNg, TraceFileFormat::kTrc })
     {
-        const std::string name(trace_format_name(format));
+        const std::string name(TraceFormatName(format));
         const fs::path folder = out / ("recorder_" + name);
         fs::remove_all(folder, ec);
-        if (!record(folder, format))
+        if (!Record(folder, format))
         {
             std::fprintf(stderr, "recording %s failed\n", name.c_str());
             return 1;

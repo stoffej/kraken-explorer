@@ -43,16 +43,16 @@ struct FrameCacheRec
     uint16_t iface = 0;
     uint8_t dlc = 0;
     uint8_t len = 0;                // > 8: data[0..4) is the uint32 index of the payload in the overflow area
-    BusType type = BusType::CAN;
+    BusType type = BusType::kCan;
     uint8_t reserved[3] = {};
     uint8_t data[8] = {};
 };
 static_assert(sizeof(FrameCacheRec) == 32 && std::is_trivially_copyable_v<FrameCacheRec>);
 
-using FrameCachePayload = std::array<uint8_t, bus_max_data_bytes>;
+using FrameCachePayload = std::array<uint8_t, kBusMaxDataBytes>;
 
 // The caller stores m.data at overflow[overflow_index] when m.len > 8 (ignored otherwise).
-[[nodiscard]] inline FrameCacheRec frame_cache_encode(const BusMessage& m, uint32_t overflow_index) noexcept
+[[nodiscard]] inline FrameCacheRec FrameCacheEncode(const BusMessage& m, uint32_t overflow_index) noexcept
 {
     FrameCacheRec r{.ts_ns = m.ts_ns, .id = m.id, .flags = m.flags, .errors = m.errors, .iface = m.iface,
                     .dlc = m.dlc, .len = m.len, .type = m.type};
@@ -67,7 +67,7 @@ using FrameCachePayload = std::array<uint8_t, bus_max_data_bytes>;
     return r;
 }
 
-[[nodiscard]] inline BusMessage frame_cache_decode(const FrameCacheRec& r, std::span<const FrameCachePayload> overflow) noexcept
+[[nodiscard]] inline BusMessage FrameCacheDecode(const FrameCacheRec& r, std::span<const FrameCachePayload> overflow) noexcept
 {
     BusMessage m{.id = r.id, .flags = r.flags, .errors = r.errors, .iface = r.iface, .dlc = r.dlc, .len = r.len,
                  .type = r.type, .ts_ns = r.ts_ns};

@@ -32,4 +32,4 @@
 #include "db/dbc/dbc_parser.h"
 #include "db/model/can_db.h"
 
-[[nodiscard]] std::vector<DbcError> dbc_check(const CanDb& db);
+[[nodiscard]] std::vector<DbcError> DbcCheck(const CanDb& db);

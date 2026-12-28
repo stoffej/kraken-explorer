@@ -31,19 +31,19 @@ struct Calls
 
 Calls calls;
 
-int fake_read(Iface&, BusMessage*, int, int timeout_ms)
+int FakeRead(Iface&, BusMessage*, int, int timeout_ms)
 {
     std::this_thread::sleep_for(std::chrono::milliseconds(std::min(timeout_ms, 5)));
     return 0;
 }
 
-const DriverOps fake_lin = {
+const DriverOps kFakeLin = {
     .name = "FakeLin",
     .enumerate = nullptr,
     .open = [](Iface&, const IfaceConfig&) { return true; },
     .close = [](Iface&) {},
     .send = [](Iface&, const BusMessage&) { return true; },
-    .read = fake_read,
+    .read = FakeRead,
     .stats = nullptr,
     .lin_sleep_wakeup = [](Iface&, bool wakeup) { ++(wakeup ? calls.wakeup : calls.sleep); },
     .lin_set_schedule = [](Iface&, uint8_t table) { calls.schedule = table; },
@@ -55,13 +55,13 @@ const DriverOps fake_lin = {
     },
 };
 
-const DriverOps fake_can = {
+const DriverOps kFakeCan = {
     .name = "FakeCan",
     .enumerate = nullptr,
     .open = [](Iface&, const IfaceConfig&) { return true; },
     .close = [](Iface&) {},
     .send = [](Iface&, const BusMessage&) { return true; },
-    .read = fake_read,
+    .read = FakeRead,
     .stats = nullptr,
     .lin_sleep_wakeup = nullptr,
     .lin_set_schedule = nullptr,
@@ -74,61 +74,61 @@ TEST_CASE("LIN calls reach the driver only while the interface is open and suppo
 {
     std::deque<Iface> ifaces;
     Iface& lin = ifaces.emplace_back();
-    lin.ops = &fake_lin;
+    lin.ops = &kFakeLin;
     lin.info.name = "lin0";
-    lin.info.bus_type = BusType::LIN;
+    lin.info.bus_type = BusType::kLin;
     Iface& can = ifaces.emplace_back();
-    can.ops = &fake_can;
+    can.ops = &kFakeCan;
     can.info.name = "can0";
     const uint8_t req[] = {0x22, 0xF1, 0x90};
 
     // Closed: nothing goes out.
-    CHECK_FALSE(lin_send_sleep_wakeup(lin, true));
-    CHECK_FALSE(lin_send_set_schedule(lin, 1));
-    CHECK_FALSE(lin_send_diag_request(lin, 0x7F, req));
+    CHECK_FALSE(LinSendSleepWakeup(lin, true));
+    CHECK_FALSE(LinSendSetSchedule(lin, 1));
+    CHECK_FALSE(LinSendDiagRequest(lin, 0x7F, req));
     CHECK(calls.wakeup == 0);
     CHECK(calls.schedule == -1);
 
     Setup setup;
-    setup.networks.push_back({.interfaces = {{.driver = "FakeLin", .name = "lin0", .bus_type = BusType::LIN},
+    setup.networks.push_back({.interfaces = {{.driver = "FakeLin", .name = "lin0", .bus_type = BusType::kLin},
                                              {.driver = "FakeCan", .name = "can0"}}});
-    REQUIRE(ifaces_start(ifaces, setup, {}, nullptr) == 2);
-    CHECK(lin_send_sleep_wakeup(lin, true));
-    CHECK(lin_send_sleep_wakeup(lin, false));
-    CHECK(lin_send_set_schedule(lin, 2));
-    CHECK(lin_send_diag_request(lin, 0x7F, req));
-    CHECK_FALSE(lin_send_diag_request(lin, 0x7F, {})); // nothing to send
+    REQUIRE(IfacesStart(ifaces, setup, {}, nullptr) == 2);
+    CHECK(LinSendSleepWakeup(lin, true));
+    CHECK(LinSendSleepWakeup(lin, false));
+    CHECK(LinSendSetSchedule(lin, 2));
+    CHECK(LinSendDiagRequest(lin, 0x7F, req));
+    CHECK_FALSE(LinSendDiagRequest(lin, 0x7F, {})); // nothing to send
     CHECK(calls.wakeup == 1);
     CHECK(calls.sleep == 1);
     CHECK(calls.schedule == 2);
     CHECK(calls.nad == 0x7F);
     CHECK(calls.diag == std::vector<uint8_t>{0x22, 0xF1, 0x90});
     // A driver without LIN support: false, no crash.
-    CHECK_FALSE(lin_send_sleep_wakeup(can, true));
-    CHECK_FALSE(lin_send_set_schedule(can, 0));
-    CHECK_FALSE(lin_send_diag_request(can, 1, req));
-    ifaces_stop(ifaces);
-    CHECK_FALSE(lin_send_sleep_wakeup(lin, true));
+    CHECK_FALSE(LinSendSleepWakeup(can, true));
+    CHECK_FALSE(LinSendSetSchedule(can, 0));
+    CHECK_FALSE(LinSendDiagRequest(can, 1, req));
+    IfacesStop(ifaces);
+    CHECK_FALSE(LinSendSleepWakeup(lin, true));
     CHECK(calls.wakeup == 1);
 }
 
 TEST_CASE("diag request hex codec")
 {
-    CHECK(parse_hex_bytes("22 F1 90") == std::vector<uint8_t>{0x22, 0xF1, 0x90});
-    CHECK(parse_hex_bytes("22f190") == std::vector<uint8_t>{0x22, 0xF1, 0x90});
-    CHECK(parse_hex_bytes("").value().empty());
-    CHECK_FALSE(parse_hex_bytes("22 F").has_value());  // odd digit count
-    CHECK_FALSE(parse_hex_bytes("22 G1").has_value()); // not hex
+    CHECK(ParseHexBytes("22 F1 90") == std::vector<uint8_t>{0x22, 0xF1, 0x90});
+    CHECK(ParseHexBytes("22f190") == std::vector<uint8_t>{0x22, 0xF1, 0x90});
+    CHECK(ParseHexBytes("").value().empty());
+    CHECK_FALSE(ParseHexBytes("22 F").has_value());  // odd digit count
+    CHECK_FALSE(ParseHexBytes("22 G1").has_value()); // not hex
     const uint8_t bytes[] = {0x0A, 0xFF};
-    CHECK(format_hex_bytes(bytes) == "0A FF");
-    CHECK(format_hex_bytes({}).empty());
+    CHECK(FormatHexBytes(bytes) == "0A FF");
+    CHECK(FormatHexBytes({}).empty());
 }
 
 TEST_CASE("workspace XML round trip resolves the interface by driver + name")
 {
     std::deque<Iface> ifaces;
     Iface& lin = ifaces.emplace_back();
-    lin.ops = &fake_lin;
+    lin.ops = &kFakeLin;
     lin.info.name = "lin0";
     LinControl lc;
     lc.requests.push_back({.name = "Read Product ID", .iface = 0, .nad = 0x7F, .data = {0x22, 0xF1, 0x90}});
@@ -136,12 +136,12 @@ TEST_CASE("workspace XML round trip resolves the interface by driver + name")
 
     pugi::xml_document doc;
     pugi::xml_node root = doc.append_child("lincontrolwindow");
-    lin_control_save_xml(lc, ifaces, root);
+    LinControlSaveXml(lc, ifaces, root);
     CHECK(std::string(root.child("DiagRequest").attribute("data").as_string()) == "22 F1 90");
     CHECK(std::string(root.child("DiagRequest").attribute("interface").as_string()) == "lin0");
 
     LinControl loaded;
-    lin_control_load_xml(loaded, ifaces, root);
+    LinControlLoadXml(loaded, ifaces, root);
     REQUIRE(loaded.requests.size() == 2);
     CHECK(loaded.requests[0].name == "Read Product ID");
     CHECK(loaded.requests[0].iface == 0);
@@ -159,24 +159,24 @@ TEST_CASE("the T31 windows render: LIN Control + diag modal, GPIO Control, Condi
     io.DeltaTime = 1.0f / 60.0f;
     io.IniFilename = nullptr;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-    theme_load_fonts(15.0f);
+    ThemeLoadFonts(15.0f);
     {
         App app;
-        const WorkspaceTab& tab = workspace_add_tab(app.workspace);
+        const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
         LinControl& lc = app.lin_controls[tab.uid];
         lc.open = true;
         lc.requests.push_back({.name = "Read Product ID", .nad = 0x7F, .data = {0x22, 0xF1, 0x90}});
-        diag_dialog_open(lc.dialog, &lc.requests[0]);
-        conditional_logging_open(app.conditional_logging);
+        DiagDialogOpen(lc.dialog, &lc.requests[0]);
+        ConditionalLoggingOpen(app.conditional_logging);
         for (int i = 0; i < 3; ++i)
         {
             ImGui::NewFrame();
-            draw_lin_control(app, tab, lc);
-            conditional_logging_frame(app, app.conditional_logging);
-            draw_conditional_logging(app, app.conditional_logging);
+            DrawLinControl(app, tab, lc);
+            ConditionalLoggingFrame(app, app.conditional_logging);
+            DrawConditionalLogging(app, app.conditional_logging);
             ImGui::EndFrame();
         }
-        CHECK(ImGui::FindWindowByName(workspace_window_name(tab, "LIN Control").c_str()) != nullptr);
+        CHECK(ImGui::FindWindowByName(WorkspaceWindowName(tab, "LIN Control").c_str()) != nullptr);
         CHECK(ImGui::FindWindowByName("Conditional Logging Configuration") != nullptr);
         CHECK(lc.dialog.open);
     }

@@ -16,7 +16,7 @@ struct Field
     std::string text = "hello world";
     std::string ro = "read only";
     bool edited = false;
-    void draw()
+    void Draw()
     {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos({0, 0});
@@ -30,7 +30,7 @@ struct Field
 };
 
 // Right-click the item whose id is `id` (found by its rect) and run `item` of the menu that opens.
-void menu_pick(Field& f, const char* window_item, const char* item)
+void MenuPick(Field& f, const char* window_item, const char* item)
 {
     ImGuiIO& io = ImGui::GetIO();
     const ImGuiWindow* w = ImGui::FindWindowByName("Form");
@@ -41,21 +41,21 @@ void menu_pick(Field& f, const char* window_item, const char* item)
     for (float y = w->Pos.y + 2.0f; !hovered && y < w->Pos.y + w->Size.y; y += 4.0f)
     {
         io.AddMousePosEvent(w->Pos.x + 50.0f, y);
-        f.draw();
+        f.Draw();
         hovered = ImGui::GetCurrentContext()->HoveredId == id; // of the frame just drawn, not the one before
     }
     REQUIRE(hovered);
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
-    f.draw();
+    f.Draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
-    f.draw();
-    f.draw();
+    f.Draw();
+    f.Draw();
     ImGuiContext& g = *ImGui::GetCurrentContext();
     REQUIRE(g.OpenPopupStack.Size == 1);
     REQUIRE(g.OpenPopupStack[0].Window != nullptr);
     ImGui::ActivateItemByID(ImHashStr(item, 0, g.OpenPopupStack[0].Window->ID));
-    f.draw();
-    f.draw();
+    f.Draw();
+    f.Draw();
 }
 
 } // namespace
@@ -64,18 +64,18 @@ TEST_CASE("right-click menu: copy / paste / cut the whole text of a field that i
 {
     const UiTest ui;
     Field f;
-    f.draw();
+    f.Draw();
     ImGui::SetClipboardText("");
-    menu_pick(f, "##field", "Copy");
+    MenuPick(f, "##field", "Copy");
     CHECK(std::string_view(ImGui::GetClipboardText()) == "hello world");
     CHECK(ImGui::GetCurrentContext()->OpenPopupStack.Size == 0);
 
     ImGui::SetClipboardText("pasted");
-    menu_pick(f, "##field", "Paste");
+    MenuPick(f, "##field", "Paste");
     CHECK(f.text == "pasted"); // no selection, not editing: the whole text is replaced
-    f.draw();
+    f.Draw();
 
-    menu_pick(f, "##field", "Cut");
+    MenuPick(f, "##field", "Cut");
     CHECK(f.text.empty());
     CHECK(std::string_view(ImGui::GetClipboardText()) == "pasted");
 }
@@ -84,12 +84,12 @@ TEST_CASE("right-click menu: a read-only field copies, Paste and Cut are disable
 {
     const UiTest ui;
     Field f;
-    f.draw();
+    f.Draw();
     ImGui::SetClipboardText("");
-    menu_pick(f, "##log", "Copy");
+    MenuPick(f, "##log", "Copy");
     CHECK(std::string_view(ImGui::GetClipboardText()) == "read only");
     ImGui::SetClipboardText("x");
-    menu_pick(f, "##log", "Paste"); // disabled item: nothing happens, the menu stays
+    MenuPick(f, "##log", "Paste"); // disabled item: nothing happens, the menu stays
     CHECK(f.ro == "read only");
 }
 
@@ -97,11 +97,11 @@ TEST_CASE("right-click menu: Select All activates the field with everything sele
 {
     const UiTest ui;
     Field f;
-    f.draw();
-    menu_pick(f, "##field", "Select All");
+    f.Draw();
+    MenuPick(f, "##field", "Select All");
     for (int i = 0; i < 3; ++i)
     {
-        f.draw();
+        f.Draw();
     }
     const ImGuiWindow* w = ImGui::FindWindowByName("Form");
     const ImGuiID id = ImHashStr("##field", 0, w->ID);

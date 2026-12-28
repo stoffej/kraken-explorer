@@ -25,12 +25,12 @@
 namespace
 {
 
-constexpr uint32_t angle_id = 0x111;
-constexpr uint32_t flip_id = 0x222;
+constexpr uint32_t kAngleId = 0x111;
+constexpr uint32_t kFlipId = 0x222;
 
 // 0x111 every 20 ms: a 16-bit signed signal x0.01 rising 0..499 then falling 500..1 (1000 frames,
 // 0..5 deg). 0x222 in between: byte 0 flips 0/1 every frame (1000 one-sample stretches of value 1).
-std::string candump_log()
+std::string CandumpLog()
 {
     std::string s;
     for (int i = 0; i < 2000; ++i)
@@ -40,17 +40,17 @@ std::string candump_log()
         {
             const int k = i / 2;
             const int raw = k < 500 ? k : 1000 - k;
-            s += std::format("({:.6f}) vcan0 {:03X}#{:02X}{:02X}000000000000\n", t, angle_id, raw & 0xFF, raw >> 8);
+            s += std::format("({:.6f}) vcan0 {:03X}#{:02X}{:02X}000000000000\n", t, kAngleId, raw & 0xFF, raw >> 8);
         }
         else
         {
-            s += std::format("({:.6f}) vcan0 {:03X}#{:02X}\n", t, flip_id, (i / 2) & 1);
+            s += std::format("({:.6f}) vcan0 {:03X}#{:02X}\n", t, kFlipId, (i / 2) & 1);
         }
     }
     return s;
 }
 
-constexpr std::string_view dbc = R"(VERSION ""
+constexpr std::string_view kDbc = R"(VERSION ""
 
 NS_:
 
@@ -78,37 +78,37 @@ struct Fixture
 
     explicit Fixture(bool file_view)
     {
-        REQUIRE(dbc_parse(dbc, *db));
+        REQUIRE(DbcParse(kDbc, *db));
         SetupNetwork net{.name = "Kraken"};
         net.can_dbs.push_back(db);
         app.setup.networks.push_back(std::move(net));
-        setup_rebuild_cache(app.setup);
-        angle_msg = &db->messages.at(angle_id);
-        angle = can_db_find_signal(*angle_msg, "Angle");
-        flip_msg = &db->messages.at(flip_id);
-        bit = can_db_find_signal(*flip_msg, "Bit");
-        const ReplayFile parsed = replay_parse(candump_log(), TraceFileFormat::CanDump);
+        SetupRebuildCache(app.setup);
+        angle_msg = &db->messages.at(kAngleId);
+        angle = CanDbFindSignal(*angle_msg, "Angle");
+        flip_msg = &db->messages.at(kFlipId);
+        bit = CanDbFindSignal(*flip_msg, "Bit");
+        const ReplayFile parsed = ReplayParse(CandumpLog(), TraceFileFormat::kCanDump);
         REQUIRE(parsed.frames.size() == 2000);
         if (!file_view)
         {
-            trace_append(app.trace, parsed.frames);
+            TraceAppend(app.trace, parsed.frames);
             return;
         }
         std::filesystem::create_directories(dir);
-        test_setenv("XDG_CACHE_HOME", dir);
+        TestSetenv("XDG_CACHE_HOME", dir);
         const std::filesystem::path src = dir / "value.log";
-        std::ofstream(src, std::ios::binary) << candump_log();
-        const std::filesystem::path kfc = frame_cache_path(src);
+        std::ofstream(src, std::ios::binary) << CandumpLog();
+        const std::filesystem::path kfc = FrameCachePath(src);
         {
-            auto built = frame_cache_build(src, kfc, TraceFileFormat::CanDump);
+            auto built = FrameCacheBuild(src, kfc, TraceFileFormat::kCanDump);
             REQUIRE(built.has_value());
-            frame_cache_close(*built);
-            frame_cache_wait_saved(); // tests reopen it from disk
+            FrameCacheClose(*built);
+            FrameCacheWaitSaved(); // tests reopen it from disk
         }
-        auto c = frame_cache_open(src, kfc);
+        auto c = FrameCacheOpen(src, kfc);
         REQUIRE(c.has_value());
         app.trace_file = std::make_shared<FrameCache>(*c);
-        trace_open_file(app.trace, app.trace_file->recs, app.trace_file->overflow);
+        TraceOpenFile(app.trace, app.trace_file->recs, app.trace_file->overflow);
     }
 
     ~Fixture()
@@ -118,9 +118,9 @@ struct Fixture
         std::filesystem::remove_all(dir, ec);
     }
 
-    SignalEntry entry() const
+    SignalEntry Entry() const
     {
-        return {.label = "Tentacle1.Angle", .network = 0, .raw_id = angle_id, .can_msg = angle_msg, .can_sig = angle};
+        return {.label = "Tentacle1.Angle", .network = 0, .raw_id = kAngleId, .can_msg = angle_msg, .can_sig = angle};
     }
 };
 
@@ -132,10 +132,10 @@ TEST_CASE("every sample of a value range, in the file view and in the live trace
     {
         CAPTURE(file_view);
         Fixture f(file_view);
-        const int64_t first_ts = trace_at(f.app.trace, f.app.trace.begin).ts_ns;
+        const int64_t first_ts = TraceAt(f.app.trace, f.app.trace.begin).ts_ns;
 
         // 2..3 deg: raw 200..300 going up (frames 400..600) and 300..200 going down (1400..1600).
-        const ValueResult r = value_search_run(f.app, *f.angle_msg, *f.angle, 2.0, 3.0);
+        const ValueResult r = ValueSearchRun(f.app, *f.angle_msg, *f.angle, 2.0, 3.0);
         REQUIRE(r.hits.size() == 202);
         CHECK_FALSE(r.truncated);
         CHECK(r.samples == 1000);
@@ -151,12 +151,12 @@ TEST_CASE("every sample of a value range, in the file view and in the live trace
         CHECK(std::ranges::is_sorted(r.hits, {}, &ValueHit::ts_ns));
 
         // Open bounds: every sample. Nothing in range: no hit, the range still seen. One value: one hit.
-        CHECK(value_search_run(f.app, *f.angle_msg, *f.angle, -1e9, 1e9).hits.size() == 1000);
-        const ValueResult none = value_search_run(f.app, *f.angle_msg, *f.angle, 100.0, 200.0);
+        CHECK(ValueSearchRun(f.app, *f.angle_msg, *f.angle, -1e9, 1e9).hits.size() == 1000);
+        const ValueResult none = ValueSearchRun(f.app, *f.angle_msg, *f.angle, 100.0, 200.0);
         CHECK(none.hits.empty());
         CHECK(none.samples == 1000);
         CHECK(none.seen_max == doctest::Approx(5.0));
-        CHECK(value_search_run(f.app, *f.angle_msg, *f.angle, 5.0, 5.0).hits.size() == 1);
+        CHECK(ValueSearchRun(f.app, *f.angle_msg, *f.angle, 5.0, 5.0).hits.size() == 1);
     }
 }
 
@@ -164,10 +164,10 @@ TEST_CASE("the hit cap")
 {
     Fixture f(true);
     // Bit == 1 on every other 0x222 frame: 500 hits; capped at 5.
-    const ValueResult capped = value_search_run(f.app, *f.flip_msg, *f.bit, 1.0, 1.0, 5);
+    const ValueResult capped = ValueSearchRun(f.app, *f.flip_msg, *f.bit, 1.0, 1.0, 5);
     CHECK(capped.hits.size() == 5);
     CHECK(capped.truncated);
-    const ValueResult all = value_search_run(f.app, *f.flip_msg, *f.bit, 1.0, 1.0);
+    const ValueResult all = ValueSearchRun(f.app, *f.flip_msg, *f.bit, 1.0, 1.0);
     CHECK(all.hits.size() == 500);
     CHECK_FALSE(all.truncated);
     CHECK(all.hits[1].index - all.hits[0].index == 4); // every other 0x222 frame, 0x111 in between
@@ -177,11 +177,11 @@ TEST_CASE("the worker scan lands through poll; a newer scan replaces a running o
 {
     Fixture f(true);
     ValueSearch v;
-    v.signal = f.entry();
+    v.signal = f.Entry();
     // After a pick: the range only.
-    value_search_start(f.app, v, -1e9, 1e9, true);
+    ValueSearchStart(f.app, v, -1e9, 1e9, true);
     CHECK(v.job.valid());
-    for (int i = 0; i < 500 && !value_search_poll(v); ++i)
+    for (int i = 0; i < 500 && !ValueSearchPoll(v); ++i)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
@@ -192,9 +192,9 @@ TEST_CASE("the worker scan lands through poll; a newer scan replaces a running o
     CHECK(v.status.starts_with("in the trace: 0 .. 5"));
 
     // A search: hits and status; starting another at once discards the first.
-    value_search_start(f.app, v, 2.0, 3.0, false);
-    value_search_start(f.app, v, 4.0, 5.0, false); // raw 400..500 up (101) and 499..400 down (100)
-    for (int i = 0; i < 500 && !value_search_poll(v); ++i)
+    ValueSearchStart(f.app, v, 2.0, 3.0, false);
+    ValueSearchStart(f.app, v, 4.0, 5.0, false); // raw 400..500 up (101) and 499..400 down (100)
+    for (int i = 0; i < 500 && !ValueSearchPoll(v); ++i)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
@@ -205,8 +205,8 @@ TEST_CASE("the worker scan lands through poll; a newer scan replaces a running o
     // Live trace: no worker, the result is there at once.
     Fixture live(false);
     ValueSearch lv;
-    lv.signal = live.entry();
-    value_search_start(live.app, lv, 2.0, 3.0, false);
+    lv.signal = live.Entry();
+    ValueSearchStart(live.app, lv, 2.0, 3.0, false);
     CHECK_FALSE(lv.job.valid());
     CHECK(lv.hits.size() == 202);
 }
@@ -214,13 +214,13 @@ TEST_CASE("the worker scan lands through poll; a newer scan replaces a running o
 TEST_CASE("a stop ends a scan early with what it had")
 {
     Fixture f(true);
-    const std::vector<uint32_t> list = frame_cache_message_frames(*f.app.trace_file, f.app.setup, f.angle_msg);
+    const std::vector<uint32_t> list = FrameCacheMessageFrames(*f.app.trace_file, f.app.setup, f.angle_msg);
     REQUIRE(list.size() == 1000);
     std::stop_source stop;
     stop.request_stop();
     std::atomic<uint64_t> progress{0};
     // The stop is checked every 65536 frames, so a 1000-frame list completes; progress ends at the size.
-    const ValueResult r = value_search_scan(*f.app.trace_file, list, *f.angle_msg, *f.angle, 2.0, 3.0, value_search_max_hits,
+    const ValueResult r = ValueSearchScan(*f.app.trace_file, list, *f.angle_msg, *f.angle, 2.0, 3.0, kValueSearchMaxHits,
                                             stop.get_token(), &progress);
     CHECK(r.hits.size() == 202);
     CHECK(progress == 1000);
@@ -228,28 +228,28 @@ TEST_CASE("a stop ends a scan early with what it had")
 
 TEST_CASE("raw patterns: id and data bytes with wildcards")
 {
-    const auto p = raw_pattern_parse("0x111", "01 ?? FF");
+    const auto p = RawPatternParse("0x111", "01 ?? FF");
     REQUIRE(p.has_value());
     CHECK(p->id == 0x111);
     REQUIRE(p->bytes.size() == 3);
     CHECK(p->bytes[0] == 0x01);
     CHECK_FALSE(p->bytes[1].has_value());
     CHECK(p->bytes[2] == 0xFF);
-    CHECK(raw_pattern_parse("", "01??FF")->bytes.size() == 3);
-    CHECK_FALSE(raw_pattern_parse("", "")->id.has_value());
-    CHECK(raw_pattern_parse("", "")->bytes.empty());
-    CHECK_FALSE(raw_pattern_parse("zz", "").has_value());
-    CHECK_FALSE(raw_pattern_parse("", "0").has_value());   // half a byte
-    CHECK_FALSE(raw_pattern_parse("", "0G").has_value());
+    CHECK(RawPatternParse("", "01??FF")->bytes.size() == 3);
+    CHECK_FALSE(RawPatternParse("", "")->id.has_value());
+    CHECK(RawPatternParse("", "")->bytes.empty());
+    CHECK_FALSE(RawPatternParse("zz", "").has_value());
+    CHECK_FALSE(RawPatternParse("", "0").has_value());   // half a byte
+    CHECK_FALSE(RawPatternParse("", "0G").has_value());
     BusMessage m{.id = 0x111};
     m.data = {0x01, 0x22, 0xFF, 0x00};
-    set_length(m, 4);
-    CHECK(raw_pattern_matches(*p, m));
-    CHECK_FALSE(raw_pattern_matches(*raw_pattern_parse("222", "01 ?? FF"), m));
-    CHECK_FALSE(raw_pattern_matches(*raw_pattern_parse("", "01 ?? FE"), m));
-    CHECK_FALSE(raw_pattern_matches(*raw_pattern_parse("", "01 ?? FF 00 05"), m)); // a set byte past the length
-    CHECK(raw_pattern_matches(*raw_pattern_parse("", "01 ?? FF 00 ??"), m));       // a wildcard past it is fine
-    CHECK(raw_pattern_matches(*raw_pattern_parse("", "?? ?? ?? 00"), m));
+    SetLength(m, 4);
+    CHECK(RawPatternMatches(*p, m));
+    CHECK_FALSE(RawPatternMatches(*RawPatternParse("222", "01 ?? FF"), m));
+    CHECK_FALSE(RawPatternMatches(*RawPatternParse("", "01 ?? FE"), m));
+    CHECK_FALSE(RawPatternMatches(*RawPatternParse("", "01 ?? FF 00 05"), m)); // a set byte past the length
+    CHECK(RawPatternMatches(*RawPatternParse("", "01 ?? FF 00 ??"), m));       // a wildcard past it is fine
+    CHECK(RawPatternMatches(*RawPatternParse("", "?? ?? ?? 00"), m));
 }
 
 TEST_CASE("raw search by id, by data and by both, file view and live")
@@ -261,12 +261,12 @@ TEST_CASE("raw search by id, by data and by both, file view and live")
         // Every 0x222 frame (1000), every 0x222 with byte 0 == 1 (500), that byte over every id (500:
         // the 0x111 frames never have byte 0 == 1 except raw 1 and 257... raw 1 at k=1 and k=999, raw 257
         // at k=257 and k=743 -> 4 more).
-        CHECK(raw_search_run(f.app, *raw_pattern_parse("222", "")).hits.size() == 1000);
-        CHECK(raw_search_run(f.app, *raw_pattern_parse("222", "01")).hits.size() == 500);
-        CHECK(raw_search_run(f.app, *raw_pattern_parse("", "01")).hits.size() == 504);
-        CHECK(raw_search_run(f.app, *raw_pattern_parse("111", "?? 01")).hits.size() == 489); // byte 1 == 1: raw 256..511, up and down
-        CHECK(raw_search_run(f.app, *raw_pattern_parse("333", "")).hits.empty());
-        const ValueResult hits = raw_search_run(f.app, *raw_pattern_parse("222", "01"), 7);
+        CHECK(RawSearchRun(f.app, *RawPatternParse("222", "")).hits.size() == 1000);
+        CHECK(RawSearchRun(f.app, *RawPatternParse("222", "01")).hits.size() == 500);
+        CHECK(RawSearchRun(f.app, *RawPatternParse("", "01")).hits.size() == 504);
+        CHECK(RawSearchRun(f.app, *RawPatternParse("111", "?? 01")).hits.size() == 489); // byte 1 == 1: raw 256..511, up and down
+        CHECK(RawSearchRun(f.app, *RawPatternParse("333", "")).hits.empty());
+        const ValueResult hits = RawSearchRun(f.app, *RawPatternParse("222", "01"), 7);
         CHECK(hits.hits.size() == 7);
         CHECK(hits.truncated);
         CHECK(hits.hits[0].index == f.app.trace.begin + 3); // frame 3: i = 3 -> (3/2)&1 == 1
@@ -282,7 +282,7 @@ TEST_CASE("hits from before a trace clear are dropped: their indices name frames
     Fixture f(false);
     ValueSearch v;
     v.setup_generation = f.app.setup.generation; // as after a pick: a changed setup also clears
-    v.hits = value_search_run(f.app, *f.angle_msg, *f.angle, 2.0, 3.0).hits;
+    v.hits = ValueSearchRun(f.app, *f.angle_msg, *f.angle, 2.0, 3.0).hits;
     REQUIRE(v.hits.size() == 202);
     v.selected = 3;
     WorkspaceTab tab;
@@ -290,13 +290,13 @@ TEST_CASE("hits from before a trace clear are dropped: their indices name frames
     {
         ImGui::NewFrame();
         ImGui::Begin("vs");
-        draw_value_search(f.app, v, tab);
+        DrawValueSearch(f.app, v, tab);
         ImGui::End();
         ImGui::EndFrame();
     };
     frame();
     CHECK(v.hits.size() == 202); // the trace is unchanged: kept
-    trace_clear(f.app.trace); // begin jumps past every old index
+    TraceClear(f.app.trace); // begin jumps past every old index
     frame();
     CHECK(v.hits.empty());
     CHECK(v.selected == -1);
@@ -312,8 +312,8 @@ TEST_CASE("a right-click on a hit opens the copy menu: y copies time, value and 
     Fixture f(false);
     ValueSearch v;
     v.setup_generation = f.app.setup.generation;
-    v.signal = f.entry();
-    v.hits = value_search_run(f.app, *f.angle_msg, *f.angle, 2.0, 3.0).hits;
+    v.signal = f.Entry();
+    v.hits = ValueSearchRun(f.app, *f.angle_msg, *f.angle, 2.0, 3.0).hits;
     REQUIRE(v.hits.size() >= 2);
     WorkspaceTab tab;
     tab.graphs.emplace_back();
@@ -322,7 +322,7 @@ TEST_CASE("a right-click on a hit opens the copy menu: y copies time, value and 
         ImGui::NewFrame();
         ImGui::SetNextWindowPos({0, 0});
         ImGui::SetNextWindowSize({800, 600});
-        draw_value_search(f.app, v, tab);
+        DrawValueSearch(f.app, v, tab);
         ImGui::EndFrame();
     };
     frame();
@@ -339,8 +339,8 @@ TEST_CASE("a right-click on a hit opens the copy menu: y copies time, value and 
     REQUIRE(w != nullptr);
     const int row = 1;
     const ImGuiID table = ImHashStr("##hits", 0, w->ID);
-    const int64_t first_ts = trace_at(f.app.trace, f.app.trace.begin).ts_ns;
-    const std::string time = format_duration(static_cast<double>(v.hits[1].ts_ns - first_ts) / 1e9);
+    const int64_t first_ts = TraceAt(f.app.trace, f.app.trace.begin).ts_ns;
+    const std::string time = FormatDuration(static_cast<double>(v.hits[1].ts_ns - first_ts) / 1e9);
     const ImGuiID id = ImHashStr(time.c_str(), 0, ImHashData(&row, sizeof row, table));
     ImGuiIO& io = ImGui::GetIO();
     bool hovered = false;
@@ -370,25 +370,25 @@ TEST_CASE("a right-click on a hit opens the copy menu: y copies time, value and 
 
 TEST_CASE("clicking a hit plots its signal when no graph has it, with the trace's history, centred and Y fitted")
 {
-    const UiTest ui({800.0f, 600.0f}, true, true); // implot: graph_next_color picks from the colormap
+    const UiTest ui({800.0f, 600.0f}, true, true); // implot: GraphNextColor picks from the colormap
     Fixture f(false);
     ValueSearch v;
     v.setup_generation = f.app.setup.generation;
-    v.signal = f.entry();
-    v.hits = value_search_run(f.app, *f.angle_msg, *f.angle, 2.0, 3.0).hits;
+    v.signal = f.Entry();
+    v.hits = ValueSearchRun(f.app, *f.angle_msg, *f.angle, 2.0, 3.0).hits;
     REQUIRE(!v.hits.empty());
     WorkspaceTab tab;
     tab.graphs.emplace_back(); // the docked Graph, no signals yet
     const auto frame = [&]
     {
         ImGui::NewFrame();
-        draw_value_search(f.app, v, tab);
+        DrawValueSearch(f.app, v, tab);
         ImGui::EndFrame();
     };
     frame();
 
     // No graph has Angle: the click puts it into the tab's graph, no popup, no question.
-    value_search_hit_clicked(f.app, v, tab, 0);
+    ValueSearchHitClicked(f.app, v, tab, 0);
     CHECK(v.selected == 0);
     REQUIRE(tab.graphs.size() == 1);
     GraphState& g = tab.graphs.front();
@@ -400,10 +400,10 @@ TEST_CASE("clicking a hit plots its signal when no graph has it, with the trace'
 
     // The next ingest reads the live trace from its start, so the hit (in the past) is on the
     // curve, the window is centred on it with the cursors there and Y is being fitted.
-    graph_ingest(g, f.app);
+    GraphIngest(g, f.app);
     CHECK_FALSE(g.signals[0].backfill);
     CHECK(g.signals[0].t.size() == 1000); // every Angle frame of the log
-    CHECK(g.start_ns == trace_at(f.app.trace, f.app.trace.begin).ts_ns);
+    CHECK(g.start_ns == TraceAt(f.app.trace, f.app.trace.begin).ts_ns);
     const double hit_t = static_cast<double>(v.hits[0].ts_ns - g.start_ns) * 1e-9;
     CHECK(g.cursor_on);
     CHECK(g.cursor_a == doctest::Approx(hit_t));
@@ -412,18 +412,18 @@ TEST_CASE("clicking a hit plots its signal when no graph has it, with the trace'
     CHECK_FALSE(g.follow);
     CHECK(g.fit_y > 0);
     const std::size_t had = g.signals[0].t.size();
-    graph_ingest(g, f.app); // nothing new, nothing re-read
+    GraphIngest(g, f.app); // nothing new, nothing re-read
     CHECK(g.signals[0].t.size() == had);
 
     // A hit of a signal some graph already plots follows that graph: no new graph, no duplicate.
-    value_search_hit_clicked(f.app, v, tab, 1);
+    ValueSearchHitClicked(f.app, v, tab, 1);
     CHECK(tab.graphs.size() == 1);
     CHECK(g.signals.size() == 1);
     CHECK(g.cursor_a == doctest::Approx(static_cast<double>(v.hits[1].ts_ns - g.start_ns) * 1e-9));
 
     // A tab with no graph at all gets one.
     WorkspaceTab bare;
-    value_search_hit_clicked(f.app, v, bare, 0);
+    ValueSearchHitClicked(f.app, v, bare, 0);
     REQUIRE(bare.graphs.size() == 1);
     REQUIRE(bare.graphs[0].signals.size() == 1);
     CHECK(bare.graphs[0].signals[0].name == "Angle");

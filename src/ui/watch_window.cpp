@@ -38,7 +38,7 @@
 namespace
 {
 
-void resolve(WatchWindow& w, const Setup& setup)
+void Resolve(WatchWindow& w, const Setup& setup)
 {
     for (WatchItem& item : w.items)
     {
@@ -52,9 +52,9 @@ void resolve(WatchWindow& w, const Setup& setup)
             }
             for (const auto& db : net.can_dbs)
             {
-                if (const CanDbMessage* msg = can_db_find_message(*db, item.raw_id))
+                if (const CanDbMessage* msg = CanDbFindMessage(*db, item.raw_id))
                 {
-                    if (const CanDbSignal* sig = can_db_find_signal(*msg, item.signal); sig && !item.sig)
+                    if (const CanDbSignal* sig = CanDbFindSignal(*msg, item.signal); sig && !item.sig)
                     {
                         item.msg = msg;
                         item.sig = sig;
@@ -66,17 +66,17 @@ void resolve(WatchWindow& w, const Setup& setup)
 }
 
 // The value as the trace shows it: the value table's name when the raw value has one.
-std::string value_text(const WatchItem& item)
+std::string ValueText(const WatchItem& item)
 {
-    if (const std::string_view name = can_signal_value_name(*item.sig, item.raw); !name.empty())
+    if (const std::string_view name = CanSignalValueName(*item.sig, item.raw); !name.empty())
     {
-        return std::format("{} ({})", name, can_signal_format(*item.sig, item.value));
+        return std::format("{} ({})", name, CanSignalFormat(*item.sig, item.value));
     }
-    return can_signal_format(*item.sig, item.value);
+    return CanSignalFormat(*item.sig, item.value);
 }
 
 // "Add signal..." combo: the fuzzy finder over every CAN signal of the setup.
-void draw_add_combo(App& app, WatchWindow& w)
+void DrawAddCombo(App& app, WatchWindow& w)
 {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
     if (!ImGui::BeginCombo("##add", "Add signal...", ImGuiComboFlags_HeightLarge))
@@ -88,7 +88,7 @@ void draw_add_combo(App& app, WatchWindow& w)
     {
         w.search.clear();
     }
-    const SignalEntry* hit = signal_search_input(w.picker, app.setup, "Filter...", w.search, appearing, &app.signal_seen);
+    const SignalEntry* hit = SignalSearchInput(w.picker, app.setup, "Filter...", w.search, appearing, &app.signal_seen);
     for (int row = 0; row < static_cast<int>(w.picker.hits.size()); ++row)
     {
         const SignalEntry& e = w.picker.entries[static_cast<std::size_t>(w.picker.hits[static_cast<std::size_t>(row)].entry)];
@@ -103,14 +103,14 @@ void draw_add_combo(App& app, WatchWindow& w)
     }
     if (hit != nullptr)
     {
-        watch_add(w, app.setup, *hit);
+        WatchAdd(w, app.setup, *hit);
     }
     ImGui::EndCombo();
 }
 
 } // namespace
 
-bool watch_add(WatchWindow& w, const Setup& setup, const SignalEntry& entry)
+bool WatchAdd(WatchWindow& w, const Setup& setup, const SignalEntry& entry)
 {
     if (entry.can_sig == nullptr || entry.network >= setup.networks.size())
     {
@@ -126,7 +126,7 @@ bool watch_add(WatchWindow& w, const Setup& setup, const SignalEntry& entry)
     return true;
 }
 
-void watch_reset(WatchWindow& w)
+void WatchReset(WatchWindow& w)
 {
     for (WatchItem& item : w.items)
     {
@@ -136,17 +136,17 @@ void watch_reset(WatchWindow& w)
     }
 }
 
-void watch_ingest(WatchWindow& w, const Setup& setup, const Trace& trace)
+void WatchIngest(WatchWindow& w, const Setup& setup, const Trace& trace)
 {
     if (w.trace_clears != trace.clears)
     {
         w.trace_clears = trace.clears;
-        watch_reset(w);
+        WatchReset(w);
     }
     if (w.setup_generation != setup.generation)
     {
         w.setup_generation = setup.generation;
-        resolve(w, setup);
+        Resolve(w, setup);
     }
     const uint64_t first = trace.file.empty() ? std::max(w.next_index, trace.begin) : trace.end; // a file view is not live
     w.next_index = trace.end;
@@ -156,20 +156,20 @@ void watch_ingest(WatchWindow& w, const Setup& setup, const Trace& trace)
     }
     for (uint64_t i = first; i < trace.end; ++i)
     {
-        const BusMessage& m = trace_at(trace, i);
-        const CanDbMessage* msg = m.type == BusType::CAN && m.errors == 0 ? setup_find_can_message(setup, m) : nullptr;
+        const BusMessage& m = TraceAt(trace, i);
+        const CanDbMessage* msg = m.type == BusType::kCan && m.errors == 0 ? SetupFindCanMessage(setup, m) : nullptr;
         if (msg == nullptr)
         {
             continue;
         }
         for (WatchItem& item : w.items)
         {
-            if (item.msg != msg || !can_signal_present(*msg, *item.sig, m))
+            if (item.msg != msg || !CanSignalPresent(*msg, *item.sig, m))
             {
                 continue;
             }
-            const uint64_t raw = can_signal_extract_raw(*item.sig, m);
-            const double value = can_signal_raw_to_physical(*item.sig, raw);
+            const uint64_t raw = CanSignalExtractRaw(*item.sig, m);
+            const double value = CanSignalRawToPhysical(*item.sig, raw);
             item.changed = item.has_value && raw != item.raw;
             item.min = item.has_value ? std::min(item.min, value) : value;
             item.max = item.has_value ? std::max(item.max, value) : value;
@@ -181,31 +181,31 @@ void watch_ingest(WatchWindow& w, const Setup& setup, const Trace& trace)
     }
 }
 
-void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
+void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& w)
 {
-    const WorkspaceTab* current = workspace_current(app.workspace);
+    const WorkspaceTab* current = WorkspaceCurrent(app.workspace);
     if (!w.open || current == nullptr || current->uid != tab.uid)
     {
         return;
     }
     const float px = ImGui::GetFontSize() / 15.0f;
     ImGui::SetNextWindowSize(ImVec2(560.0f * px, 320.0f * px), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin(workspace_window_name(tab, "Watch").c_str(), &w.open))
+    if (ImGui::Begin(WorkspaceWindowName(tab, "Watch").c_str(), &w.open))
     {
-        draw_add_combo(app, w);
+        DrawAddCombo(app, w);
         ImGui::SameLine();
         if (ImGui::Button("Reset"))
         {
-            watch_reset(w);
+            WatchReset(w);
         }
         ImGui::SetItemTooltip("Forget the values, min / max and counts");
         if (w.items.empty())
         {
             ImGui::TextDisabled("No signals: add the ones to keep an eye on.");
         }
-        constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY
+        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY
                                           | ImGuiTableFlags_Resizable;
-        if (!w.items.empty() && ImGui::BeginTable("##watch", 6, flags))
+        if (!w.items.empty() && ImGui::BeginTable("##watch", 6, kFlags))
         {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Signal", ImGuiTableColumnFlags_WidthStretch);
@@ -229,7 +229,7 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
                 ImGui::EndDisabled();
                 if (ImGui::BeginPopupContextItem("##row"))
                 {
-                    const std::string value = item.sig != nullptr && item.has_value ? value_text(item) : std::string();
+                    const std::string value = item.sig != nullptr && item.has_value ? ValueText(item) : std::string();
                     if (ImGui::MenuItem("Copy Value", nullptr, false, !value.empty()))
                     {
                         ImGui::SetClipboardText(value.c_str());
@@ -241,10 +241,10 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
                     if (ImGui::MenuItem("Copy Row", nullptr, false, !value.empty()))
                     {
                         std::string count;
-                        append_grouped(count, item.count);
+                        AppendGrouped(count, item.count);
                         ImGui::SetClipboardText(std::format("{}\t{}\t{}\t{}\t{}\t{}", name, value, item.sig->unit,
-                                                            can_signal_format(*item.sig, item.min),
-                                                            can_signal_format(*item.sig, item.max), count).c_str());
+                                                            CanSignalFormat(*item.sig, item.min),
+                                                            CanSignalFormat(*item.sig, item.max), count).c_str());
                     }
                     ImGui::Separator();
                     if (ImGui::MenuItem("Remove"))
@@ -266,9 +266,9 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
                     ImGui::TableNextColumn();
                     if (item.changed) // since the reception before: stands out like changed bytes in the trace
                     {
-                        ImGui::PushStyleColor(ImGuiCol_Text, theme_text(ThemeText::warn));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ThemeTextColor(ThemeText::kWarn));
                     }
-                    ImGui::TextUnformatted(value_text(item).c_str());
+                    ImGui::TextUnformatted(ValueText(item).c_str());
                     if (item.changed)
                     {
                         ImGui::PopStyleColor();
@@ -276,12 +276,12 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
                     ImGui::TableNextColumn();
                     ImGui::TextUnformatted(item.sig->unit.c_str());
                     ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(can_signal_format(*item.sig, item.min).c_str());
+                    ImGui::TextUnformatted(CanSignalFormat(*item.sig, item.min).c_str());
                     ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(can_signal_format(*item.sig, item.max).c_str());
+                    ImGui::TextUnformatted(CanSignalFormat(*item.sig, item.max).c_str());
                     ImGui::TableNextColumn();
                     std::string count;
-                    append_grouped(count, item.count);
+                    AppendGrouped(count, item.count);
                     ImGui::TextUnformatted(count.c_str());
                 }
                 else
@@ -305,7 +305,7 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
     ImGui::End();
 }
 
-void watch_save_xml(const WatchWindow& w, pugi::xml_node el)
+void WatchSaveXml(const WatchWindow& w, pugi::xml_node el)
 {
     for (const WatchItem& item : w.items)
     {
@@ -316,7 +316,7 @@ void watch_save_xml(const WatchWindow& w, pugi::xml_node el)
     }
 }
 
-void watch_load_xml(WatchWindow& w, pugi::xml_node el)
+void WatchLoadXml(WatchWindow& w, pugi::xml_node el)
 {
     w.items.clear();
     w.setup_generation = UINT64_MAX;

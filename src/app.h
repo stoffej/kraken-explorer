@@ -52,7 +52,7 @@ struct App
     bool quit = false;
     bool measuring = false; // measurement running; set by measurement start/stop (T16)
     // Why measurement start refused to start, with what to do about it; shown as a modal
-    // ("Cannot start measurement") by app_frame until the user closes it.
+    // ("Cannot start measurement") by AppFrame until the user closes it.
     std::string measurement_error;
     MainMenu menu;          // menu/control-bar commands, recent files, record toggle
     InkState ink;           // the "ink" easter egg (ui/ink.h)
@@ -61,7 +61,7 @@ struct App
     ThemeFonts fonts; // fonts.mono for hex/data columns
     Tasks tasks;      // work posted from other threads; tasks.wake doubles as the RX wake-up
     Trace trace;
-    SignalSeen signal_seen; // ids seen in the trace, kept current by app_frame; filters the Graph's signal search
+    SignalSeen signal_seen; // ids seen in the trace, kept current by AppFrame; filters the Graph's signal search
     std::shared_ptr<const FrameCache> trace_file; // keeps the mapping of trace.file (a loaded file) alive
     bool replay_was_running = false;  // last frame: the file view is restored when a replay ends
     std::unordered_map<unsigned, TraceWindowState> trace_windows; // per workspace tab uid
@@ -114,21 +114,21 @@ struct App
 };
 
 // Enumerates the drivers and, if the setup is empty, fills it with one network per interface.
-void app_init_interfaces(App& app);
+void AppInitInterfaces(App& app);
 // Opens every enabled setup interface and starts its listener thread. With no interface
 // enabled, or none of the enabled ones opening, the measurement is refused and
 // App::measurement_error says why and what to do.
-void app_measurement_start(App& app);
-// The "Cannot start measurement" modal while measurement_error is set; part of app_frame.
-void draw_measurement_error(App& app);
+void AppMeasurementStart(App& app);
+// The "Cannot start measurement" modal while measurement_error is set; part of AppFrame.
+void DrawMeasurementError(App& app);
 // Joins the listener threads and closes the interfaces. Call before glfwTerminate.
-void app_measurement_stop(App& app);
+void AppMeasurementStop(App& app);
 
 // Work that must not run inside a frame (loading a workspace replaces the dock layout).
 // Called right before ImGui::NewFrame().
-void app_before_frame(App& app);
+void AppBeforeFrame(App& app);
 
 // Draws one frame of the UI. Called between ImGui::NewFrame() and ImGui::Render().
 // Writes every frame of the trace store to path, format from its extension; errors go to the log.
-void app_trace_save(App& app, const std::string& path);
-void app_frame(App& app);
+void AppTraceSave(App& app, const std::string& path);
+void AppFrame(App& app);

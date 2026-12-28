@@ -17,7 +17,7 @@
 namespace
 {
 
-void rebuild_entries(SignalSearch& search, const Setup& setup, const SignalSeen* seen)
+void RebuildEntries(SignalSearch& search, const Setup& setup, const SignalSeen* seen)
 {
     search.entries.clear();
     for (std::size_t network_index = 0; network_index < setup.networks.size(); ++network_index)
@@ -60,7 +60,7 @@ void rebuild_entries(SignalSearch& search, const Setup& setup, const SignalSeen*
     }
 }
 
-const std::string& unit_of(const SignalEntry& e)
+const std::string& UnitOf(const SignalEntry& e)
 {
     return e.can_sig != nullptr ? e.can_sig->unit : e.lin_sig->unit;
 }
@@ -74,13 +74,13 @@ namespace
 // matches. ponytail: last 16 picks, in memory only; persist in the ini if it should survive a restart.
 std::vector<std::string> g_recent;
 
-int recency_bonus(const std::string& label)
+int RecencyBonus(const std::string& label)
 {
     const auto it = std::ranges::find(g_recent, label);
     return it == g_recent.end() ? 0 : static_cast<int>(g_recent.size() - static_cast<std::size_t>(it - g_recent.begin()));
 }
 
-const SignalEntry* picked(const SignalEntry* e)
+const SignalEntry* Picked(const SignalEntry* e)
 {
     if (e != nullptr)
     {
@@ -96,7 +96,7 @@ const SignalEntry* picked(const SignalEntry* e)
 
 } // namespace
 
-void signal_seen_update(SignalSeen& seen, const Trace& trace, const FrameCache* cache)
+void SignalSeenUpdate(SignalSeen& seen, const Trace& trace, const FrameCache* cache)
 {
     const void* file = trace.file.empty() ? nullptr : trace.file.data();
     if (trace.clears != seen.clears || file != seen.file || trace.end < seen.scanned)
@@ -121,11 +121,11 @@ void signal_seen_update(SignalSeen& seen, const Trace& trace, const FrameCache* 
         {
             return; // error frames carry no usable id
         }
-        if (type == BusType::CAN)
+        if (type == BusType::kCan)
         {
-            const bool ext = (flags & bus_flag::extended) != 0;
-            const uint32_t key = (id & (ext ? can_id_mask_extended : can_id_mask_standard))
-                                 | (ext ? 0x80000000u : 0u); // the DBC raw-id key (setup_find_can_message)
+            const bool ext = (flags & bus_flag::kExtended) != 0;
+            const uint32_t key = (id & (ext ? kCanIdMaskExtended : kCanIdMaskStandard))
+                                 | (ext ? 0x80000000u : 0u); // the DBC raw-id key (SetupFindCanMessage)
             changed |= seen.can.insert(key).second;
         }
         else
@@ -157,7 +157,7 @@ void signal_seen_update(SignalSeen& seen, const Trace& trace, const FrameCache* 
     {
         for (uint64_t i = seen.scanned; i < trace.end; ++i)
         {
-            const BusMessage m = trace_at(trace, i);
+            const BusMessage m = TraceAt(trace, i);
             note(m.type, m.id, m.flags, m.errors);
         }
     }
@@ -168,13 +168,13 @@ void signal_seen_update(SignalSeen& seen, const Trace& trace, const FrameCache* 
     }
 }
 
-void signal_search_update(SignalSearch& search, const Setup& setup, const std::string& query, const SignalSeen* seen)
+void SignalSearchUpdate(SignalSearch& search, const Setup& setup, const std::string& query, const SignalSeen* seen)
 {
     const uint64_t seen_generation_now = seen != nullptr ? seen->generation : UINT64_MAX;
     const bool rebuilt = search.generation != setup.generation || search.seen_generation != seen_generation_now;
     if (rebuilt)
     {
-        rebuild_entries(search, setup, seen);
+        RebuildEntries(search, setup, seen);
         search.generation = setup.generation;
         search.seen_generation = seen_generation_now;
     }
@@ -186,10 +186,10 @@ void signal_search_update(SignalSearch& search, const Setup& setup, const std::s
     search.hits.clear();
     for (std::size_t entry_index = 0; entry_index < search.entries.size(); ++entry_index)
     {
-        const int score = fuzzy_score(query, search.entries[entry_index].label);
+        const int score = FuzzyScore(query, search.entries[entry_index].label);
         if (score >= 0)
         {
-            search.hits.push_back({.score = score + recency_bonus(search.entries[entry_index].label), .entry = static_cast<int>(entry_index)});
+            search.hits.push_back({.score = score + RecencyBonus(search.entries[entry_index].label), .entry = static_cast<int>(entry_index)});
         }
     }
     // Best score first, then the shorter label (fzf's tie-break); equal ones keep setup order.
@@ -205,7 +205,7 @@ void signal_search_update(SignalSearch& search, const Setup& setup, const std::s
     search.scroll_to_selected = true;
 }
 
-const SignalEntry* signal_search_input(SignalSearch& search, const Setup& setup, const char* hint, std::string& query, bool focus,
+const SignalEntry* SignalSearchInput(SignalSearch& search, const Setup& setup, const char* hint, std::string& query, bool focus,
                                        const SignalSeen* seen)
 {
     if (focus || search.focus_input)
@@ -227,7 +227,7 @@ const SignalEntry* signal_search_input(SignalSearch& search, const Setup& setup,
         ImGui::Checkbox("List all signals", &search.list_all);
         ImGui::SetItemTooltip("Off: only signals whose message occurs on the bus / in the loaded log");
     }
-    signal_search_update(search, setup, query, search.list_all ? nullptr : seen);
+    SignalSearchUpdate(search, setup, query, search.list_all ? nullptr : seen);
     const int hit_count = static_cast<int>(search.hits.size());
     if (selection_step != 0 && hit_count > 0)
     {
@@ -236,17 +236,17 @@ const SignalEntry* signal_search_input(SignalSearch& search, const Setup& setup,
     }
     if (enter_pressed && !query.empty() && search.selected < hit_count)
     {
-        return picked(&search.entries[static_cast<std::size_t>(search.hits[static_cast<std::size_t>(search.selected)].entry)]);
+        return Picked(&search.entries[static_cast<std::size_t>(search.hits[static_cast<std::size_t>(search.selected)].entry)]);
     }
     return nullptr;
 }
 
-const SignalEntry* signal_search_list(SignalSearch& s)
+const SignalEntry* SignalSearchList(SignalSearch& s)
 {
     const float row_h = ImGui::GetTextLineHeightWithSpacing();
     const int n = static_cast<int>(s.hits.size());
     int h_delta = 0;
-    if (vim_nav(s.vim, s.selected, n, static_cast<int>(ImGui::GetWindowHeight() / row_h), s.focus_input, h_delta))
+    if (HandleVimNav(s.vim, s.selected, n, static_cast<int>(ImGui::GetWindowHeight() / row_h), s.focus_input, h_delta))
     {
         s.scroll_to_selected = true;
     }
@@ -297,7 +297,7 @@ const SignalEntry* signal_search_list(SignalSearch& s)
                 ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY); // as little as it takes
             }
             // The label in runs: matched characters in the accent colour, the rest as text.
-            static_cast<void>(fuzzy_score(s.query, e.label, &s.positions));
+            static_cast<void>(FuzzyScore(s.query, e.label, &s.positions));
             ImVec2 pos = ImGui::GetItemRectMin();
             const auto put = [&](ImU32 col, const char* begin, const char* end)
             {
@@ -318,7 +318,7 @@ const SignalEntry* signal_search_list(SignalSearch& s)
                 put(match ? match_col : text_col, text + i, text + j);
                 i = j;
             }
-            if (const std::string& unit = unit_of(e); !unit.empty())
+            if (const std::string& unit = UnitOf(e); !unit.empty())
             {
                 put(unit_col, " [", nullptr);
                 put(unit_col, unit.data(), unit.data() + unit.size());
@@ -326,5 +326,5 @@ const SignalEntry* signal_search_list(SignalSearch& s)
             }
         }
     }
-    return picked(chosen);
+    return Picked(chosen);
 }

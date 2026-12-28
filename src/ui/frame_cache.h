@@ -45,12 +45,12 @@
 struct CanDbMessage;
 struct Setup;
 
-inline constexpr uint32_t frame_cache_version = 7; // 7: 1 MB hash blocks
+inline constexpr uint32_t kFrameCacheVersion = 7; // 7: 1 MB hash blocks
 
 struct FrameCacheHeader
 {
     char magic[8] = {'K', 'R', 'K', 'F', 'C', 'A', 'C', 'H'};
-    uint32_t version = frame_cache_version;
+    uint32_t version = kFrameCacheVersion;
     uint32_t msg_size = sizeof(FrameCacheRec); // the cache is invalid when the record changes
     uint64_t src_size = 0;
     int64_t src_mtime = 0;                  // ns, file_time_type epoch
@@ -69,7 +69,7 @@ struct FrameCacheHeader
 // One (channel, id) of the file, as ReplayIdRow; its frames are row_frames[first, first + count).
 struct FrameCacheRow
 {
-    uint32_t id = 0;        // replay_error_id for error frames
+    uint32_t id = 0;        // kReplayErrorId for error frames
     uint16_t channel = 0;
     uint8_t extended = 0;   // of the first frame with this id
     uint8_t dirs = 0;       // bit 0: has rx, bit 1: has tx
@@ -82,53 +82,53 @@ struct FrameCacheRow
     int64_t cycle_sum_ns = 0;
 };
 
-// An open cache. Plain views into one read-only mapping; frame_cache_close unmaps.
+// An open cache. Plain views into one read-only mapping; FrameCacheClose unmaps.
 struct FrameCache
 {
     void* map = nullptr;
     std::size_t map_size = 0;
-    std::span<const FrameCacheRec> recs;        // sorted by ts_ns; frame_cache_frame decodes one
+    std::span<const FrameCacheRec> recs;        // sorted by ts_ns; FrameCacheFrame decodes one
     std::span<const FrameCachePayload> overflow; // payloads of the recs with len > 8
     std::span<const FrameCacheRow> rows;
     std::span<const uint32_t> row_frames; // ponytail: uint32 frame indices, max 4G frames
     std::vector<std::string> channels;
 };
 
-[[nodiscard]] inline BusMessage frame_cache_frame(const FrameCache& c, uint64_t i) noexcept
+[[nodiscard]] inline BusMessage FrameCacheFrame(const FrameCache& c, uint64_t i) noexcept
 {
-    return frame_cache_decode(c.recs[i], c.overflow);
+    return FrameCacheDecode(c.recs[i], c.overflow);
 }
 
 // $XDG_CACHE_HOME/kraken-explorer/<hash of the path>.kfc (~/.cache without XDG).
-[[nodiscard]] std::filesystem::path frame_cache_path(const std::filesystem::path& src);
+[[nodiscard]] std::filesystem::path FrameCachePath(const std::filesystem::path& src);
 
 // Maps `cache` if it was built from `src` as it is now. A new mtime with the same size hashes src:
 // unchanged content keeps the cache (its mtime is updated). Errors: "No cache", "Old cache"
 // (another format version), "Stale cache" (src's content changed), others.
-[[nodiscard]] std::expected<FrameCache, std::string> frame_cache_open(const std::filesystem::path& src,
+[[nodiscard]] std::expected<FrameCache, std::string> FrameCacheOpen(const std::filesystem::path& src,
                                                                       const std::filesystem::path& cache);
 
 // Parses src (mmap'ed, in blocks of whole lines for text formats) into a new cache and returns it
 // mapped. With RAM to spare the cache is built in memory (memfd) and returned at once, and a
 // background thread saves it to `cache` (no waiting for a slow disk); otherwise it is written to
 // a temporary file renamed at the end. A cancelled or failed build leaves no cache behind.
-[[nodiscard]] std::expected<FrameCache, std::string> frame_cache_build(const std::filesystem::path& src,
+[[nodiscard]] std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::path& src,
                                                                        const std::filesystem::path& cache, TraceFileFormat format,
                                                                        const ReplayParseProgress& progress = {});
 
-// Waits until every background save of frame_cache_build is on disk (tests; the app at exit).
-void frame_cache_wait_saved();
+// Waits until every background save of FrameCacheBuild is on disk (tests; the app at exit).
+void FrameCacheWaitSaved();
 
 // Removes the least recently opened .kfc files of `dir` (never `keep`, the one just built) until
 // the .kfc total is <= max_bytes, and .tmp leftovers of crashed builds older than an hour.
-// frame_cache_build calls it with frame_cache_max_bytes.
-inline constexpr uint64_t frame_cache_max_bytes = uint64_t{32} << 30; // ponytail: fixed cap, a setting could expose it
-void frame_cache_prune(const std::filesystem::path& dir, uint64_t max_bytes, const std::filesystem::path& keep);
+// FrameCacheBuild calls it with kFrameCacheMaxBytes.
+inline constexpr uint64_t kFrameCacheMaxBytes = uint64_t{32} << 30; // ponytail: fixed cap, a setting could expose it
+void FrameCachePrune(const std::filesystem::path& dir, uint64_t max_bytes, const std::filesystem::path& keep);
 
-void frame_cache_close(FrameCache& c);
+void FrameCacheClose(FrameCache& c);
 
 
 // The frame indices (time order) of every cache row whose frames decode to `msg` in `setup`:
 // one row's list copied, several rows' lists merged. Empty when none.
-[[nodiscard]] std::vector<uint32_t> frame_cache_message_frames(const FrameCache& c, const Setup& setup, const CanDbMessage* msg);
+[[nodiscard]] std::vector<uint32_t> FrameCacheMessageFrames(const FrameCache& c, const Setup& setup, const CanDbMessage* msg);
 

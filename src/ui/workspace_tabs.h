@@ -34,27 +34,27 @@ struct WorkspaceTabs
 
 // Adds a tab with the default Trace layout (createTraceWindow) and makes it current.
 // uid 0 takes the next free one; settings/workspace loading pass the saved uid.
-WorkspaceTab& workspace_add_tab(WorkspaceTabs& ws, std::string title = "Trace", unsigned uid = 0);
+WorkspaceTab& WorkspaceAddTab(WorkspaceTabs& ws, std::string title = "Trace", unsigned uid = 0);
 
 // First free "Tab N" (N from tabs.size() + 1) for a new tab.
-[[nodiscard]] std::string workspace_unique_title(const WorkspaceTabs& ws);
+[[nodiscard]] std::string WorkspaceUniqueTitle(const WorkspaceTabs& ws);
 
 // Closes the tab with this uid unless it is the last one, and drops its per-tab window state
 // (trace window, generator, replay, LIN control, instrument panel) and its dock nodes.
-void workspace_close_tab(App& app, unsigned uid);
+void WorkspaceCloseTab(App& app, unsigned uid);
 
 // Name of a docked window in a tab: "<title>###<title>@<uid>", unique per tab.
 // Windows docked by the default layout: Trace, CAN Status, Log, Generator View,
 // Message View, Graph, Python Script.
-[[nodiscard]] std::string workspace_window_name(const WorkspaceTab& tab, const char* title);
+[[nodiscard]] std::string WorkspaceWindowName(const WorkspaceTab& tab, const char* title);
 
 // Current tab or nullptr when there is none.
-[[nodiscard]] WorkspaceTab* workspace_current(WorkspaceTabs& ws);
+[[nodiscard]] WorkspaceTab* WorkspaceCurrent(WorkspaceTabs& ws);
 
 // The tabbed node extra windows dock into (Value Search's: Log, Python Script, ...), the tab's
 // dockspace when that floats. Dock Floating Windows and a new Replay use it.
-[[nodiscard]] unsigned workspace_dock_target(const WorkspaceTab& tab);
+[[nodiscard]] unsigned WorkspaceDockTarget(const WorkspaceTab& tab);
 
 // Draws the bottom tab bar and the current tab's dockspace; keeps the other tabs' dockspaces
-// alive. Call after draw_main_menu and before the tab's windows. Returns the current tab.
-WorkspaceTab* draw_workspace(App& app);
+// alive. Call after DrawMainMenu and before the tab's windows. Returns the current tab.
+WorkspaceTab* DrawWorkspace(App& app);

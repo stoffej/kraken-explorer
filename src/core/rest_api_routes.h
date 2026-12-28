@@ -17,9 +17,9 @@
   along with Kraken Explorer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// REST routes split by area so they can grow independently; rest_api_handle tries each in turn.
+// REST routes split by area so they can grow independently; RestApiHandle tries each in turn.
 // Each returns the JSON reply (status set) for a route it owns, std::nullopt for any other path.
-// Main thread only, like rest_api_handle.
+// Main thread only, like RestApiHandle.
 
 #pragma once
 
@@ -30,11 +30,11 @@
 struct App;
 
 // Interfaces and setup: bitrates, FD, listen-only, LIN, LDF, link up/down.
-std::optional<std::string> rest_setup_routes(App& app, std::string_view method, std::string_view path,
+std::optional<std::string> RestSetupRoutes(App& app, std::string_view method, std::string_view path,
                                              std::string_view body, int& status);
 // Replay, trace filter, value search hits / raw search.
-std::optional<std::string> rest_replay_routes(App& app, std::string_view method, std::string_view path,
+std::optional<std::string> RestReplayRoutes(App& app, std::string_view method, std::string_view path,
                                               std::string_view body, int& status);
 // Generator, macros, scripts, workspaces, graph export, convert.
-std::optional<std::string> rest_control_routes(App& app, std::string_view method, std::string_view path,
+std::optional<std::string> RestControlRoutes(App& app, std::string_view method, std::string_view path,
                                                std::string_view body, int& status);

@@ -18,7 +18,7 @@ std::string field;
 
 // One frame: a window with a text field (focused when focus_field), then the overlay.
 // Returns everything the frame rendered as text.
-std::string frame(bool focus_field = false)
+std::string Frame(bool focus_field = false)
 {
     ImGui::NewFrame();
     ImGui::LogToBuffer();
@@ -29,14 +29,14 @@ std::string frame(bool focus_field = false)
     }
     ImGui::InputText("##field", &field);
     ImGui::End();
-    draw_help_overlay(MainMenu{});
+    DrawHelpOverlay(MainMenu{});
     std::string text = GImGui->LogBuffer.c_str();
     ImGui::LogFinish();
     ImGui::EndFrame();
     return text;
 }
 
-void type(ImWchar c)
+void Type(ImWchar c)
 {
     ImGui::GetIO().AddInputCharacter(c);
 }
@@ -48,46 +48,46 @@ TEST_CASE("? opens the shortcut overlay, Esc and ? close it, text fields keep th
     const UiTest ui;
     ImGuiIO& io = ImGui::GetIO();
     {
-        frame();
-        CHECK_FALSE(help_overlay_is_open());
+        Frame();
+        CHECK_FALSE(HelpOverlayIsOpen());
 
-        type('?');
-        std::string text = frame();
-        REQUIRE(help_overlay_is_open());
-        text += frame();
-        for (Command cmd : {Command::MeasurementStart, Command::MeasurementStop, Command::Record, Command::FindSignal})
+        Type('?');
+        std::string text = Frame();
+        REQUIRE(HelpOverlayIsOpen());
+        text += Frame();
+        for (Command cmd : {Command::kMeasurementStart, Command::kMeasurementStop, Command::kRecord, Command::kFindSignal})
         {
-            const std::string keys = command_shortcut(MainMenu{}, cmd);
+            const std::string keys = CommandShortcut(MainMenu{}, cmd);
             REQUIRE_FALSE(keys.empty());
             CHECK_MESSAGE(text.find(keys) != std::string::npos, keys);
-            CHECK_MESSAGE(text.find(command_label(cmd)) != std::string::npos, command_label(cmd));
+            CHECK_MESSAGE(text.find(CommandLabel(cmd)) != std::string::npos, CommandLabel(cmd));
         }
         CHECK(text.find("Shift+F5") != std::string::npos); // Stop Measurement
         CHECK(text.find("gg / G") != std::string::npos);   // vim table
 
         io.AddKeyEvent(ImGuiKey_Escape, true);
-        frame();
+        Frame();
         io.AddKeyEvent(ImGuiKey_Escape, false);
-        frame();
-        CHECK_FALSE(help_overlay_is_open());
+        Frame();
+        CHECK_FALSE(HelpOverlayIsOpen());
 
-        type('?'); // toggles
-        frame();
-        REQUIRE(help_overlay_is_open());
-        type('?');
-        frame();
-        frame();
-        CHECK_FALSE(help_overlay_is_open());
+        Type('?'); // toggles
+        Frame();
+        REQUIRE(HelpOverlayIsOpen());
+        Type('?');
+        Frame();
+        Frame();
+        CHECK_FALSE(HelpOverlayIsOpen());
 
         // With a text field active the ? is typed into it.
-        frame(true); // focus lands a frame later, io.WantTextInput one more after that
-        frame();
-        frame();
+        Frame(true); // focus lands a frame later, io.WantTextInput one more after that
+        Frame();
+        Frame();
         REQUIRE(io.WantTextInput);
-        type('?');
-        frame();
-        frame();
-        CHECK_FALSE(help_overlay_is_open());
+        Type('?');
+        Frame();
+        Frame();
+        CHECK_FALSE(HelpOverlayIsOpen());
         CHECK(field == "?");
     }
 }

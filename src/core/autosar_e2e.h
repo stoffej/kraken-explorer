@@ -29,7 +29,7 @@
 namespace detail
 {
 
-consteval std::array<uint8_t, 256> make_crc8h2f_table() noexcept
+consteval std::array<uint8_t, 256> MakeCrc8h2fTable() noexcept
 {
     std::array<uint8_t, 256> t{};
     for (int i = 0; i < 256; ++i)
@@ -45,13 +45,13 @@ consteval std::array<uint8_t, 256> make_crc8h2f_table() noexcept
     return t;
 }
 
-inline constexpr auto crc8h2f_table = make_crc8h2f_table();
+inline constexpr auto kCrc8h2fTable = MakeCrc8h2fTable();
 
 } // namespace detail
 
-[[nodiscard]] constexpr uint8_t crc8h2f_byte(uint8_t crc, uint8_t byte) noexcept
+[[nodiscard]] constexpr uint8_t Crc8h2fByte(uint8_t crc, uint8_t byte) noexcept
 {
-    return detail::crc8h2f_table[crc ^ byte];
+    return detail::kCrc8h2fTable[crc ^ byte];
 }
 
 // Compute AUTOSAR E2E Profile 2 CRC over a BusMessage.
@@ -62,15 +62,15 @@ inline constexpr auto crc8h2f_table = make_crc8h2f_table();
 //
 // The message must have len >= 2 (byte 0 = CRC, byte 1 = counter nibble).
 // The caller is responsible for writing the returned value into byte 0.
-[[nodiscard]] constexpr uint8_t e2e_p2_compute_crc(const BusMessage& msg, uint16_t data_id) noexcept
+[[nodiscard]] constexpr uint8_t E2eP2ComputeCrc(const BusMessage& msg, uint16_t data_id) noexcept
 {
     uint8_t crc = 0xFFu;
-    crc = crc8h2f_byte(crc, static_cast<uint8_t>(data_id & 0xFFu));
-    crc = crc8h2f_byte(crc, static_cast<uint8_t>(data_id >> 8u));
-    crc = crc8h2f_byte(crc, 0x00u); // CRC byte position treated as zero
-    for (int i = 1; i < msg.len && i < bus_max_data_bytes; ++i)
+    crc = Crc8h2fByte(crc, static_cast<uint8_t>(data_id & 0xFFu));
+    crc = Crc8h2fByte(crc, static_cast<uint8_t>(data_id >> 8u));
+    crc = Crc8h2fByte(crc, 0x00u); // CRC byte position treated as zero
+    for (int i = 1; i < msg.len && i < kBusMaxDataBytes; ++i)
     {
-        crc = crc8h2f_byte(crc, msg.data[i]);
+        crc = Crc8h2fByte(crc, msg.data[i]);
     }
     return crc ^ 0xFFu;
 }

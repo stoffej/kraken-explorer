@@ -25,16 +25,16 @@ struct List
     std::array<char, 32> text{};
 };
 
-constexpr int rows = 100;
-constexpr int page = 20;
+constexpr int kRows = 100;
+constexpr int kPage = 20;
 
-void frame(List& l)
+void Frame(List& l)
 {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({400, 400});
     ImGui::Begin("List");
-    vim_nav(l.vim, l.selected, rows, page, l.focus_search, l.h);
+    HandleVimNav(l.vim, l.selected, kRows, kPage, l.focus_search, l.h);
     if (l.with_input)
     {
         if (l.focus_input)
@@ -48,21 +48,21 @@ void frame(List& l)
     ImGui::EndFrame();
 }
 
-void type(List& l, ImWchar c)
+void Type(List& l, ImWchar c)
 {
     ImGui::GetIO().AddInputCharacter(c);
-    frame(l);
+    Frame(l);
 }
 
-void ctrl(List& l, ImGuiKey key)
+void Ctrl(List& l, ImGuiKey key)
 {
     ImGuiIO& io = ImGui::GetIO();
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddKeyEvent(key, true);
-    frame(l);
+    Frame(l);
     io.AddKeyEvent(key, false);
     io.AddKeyEvent(ImGuiMod_Ctrl, false);
-    frame(l);
+    Frame(l);
 }
 
 } // namespace
@@ -71,33 +71,33 @@ TEST_CASE("list motions: j k gg G Ctrl+d/u/f/b, clamped to the rows")
 {
     const UiTest ui;
     List l;
-    frame(l); // the new window takes focus
-    type(l, 'j');
+    Frame(l); // the new window takes focus
+    Type(l, 'j');
     CHECK(l.selected == 1);
-    type(l, 'j');
-    type(l, 'k');
+    Type(l, 'j');
+    Type(l, 'k');
     CHECK(l.selected == 1);
-    type(l, 'k');
-    type(l, 'k');
+    Type(l, 'k');
+    Type(l, 'k');
     CHECK(l.selected == 0); // clamped
-    type(l, 'G');
-    CHECK(l.selected == rows - 1);
-    type(l, 'j');
-    CHECK(l.selected == rows - 1);
-    type(l, 'g');
-    CHECK(l.selected == rows - 1); // one g waits
-    type(l, 'g');
+    Type(l, 'G');
+    CHECK(l.selected == kRows - 1);
+    Type(l, 'j');
+    CHECK(l.selected == kRows - 1);
+    Type(l, 'g');
+    CHECK(l.selected == kRows - 1); // one g waits
+    Type(l, 'g');
     CHECK(l.selected == 0);
-    ctrl(l, ImGuiKey_D);
-    CHECK(l.selected == page / 2);
-    ctrl(l, ImGuiKey_F);
-    CHECK(l.selected == page / 2 + page);
-    ctrl(l, ImGuiKey_B);
-    ctrl(l, ImGuiKey_U);
+    Ctrl(l, ImGuiKey_D);
+    CHECK(l.selected == kPage / 2);
+    Ctrl(l, ImGuiKey_F);
+    CHECK(l.selected == kPage / 2 + kPage);
+    Ctrl(l, ImGuiKey_B);
+    Ctrl(l, ImGuiKey_U);
     CHECK(l.selected == 0);
-    type(l, 'G');
-    ctrl(l, ImGuiKey_F);
-    CHECK(l.selected == rows - 1);
+    Type(l, 'G');
+    Ctrl(l, ImGuiKey_F);
+    CHECK(l.selected == kRows - 1);
 }
 
 TEST_CASE("gg needs both g within 0.5 s; j between them cancels")
@@ -105,18 +105,18 @@ TEST_CASE("gg needs both g within 0.5 s; j between them cancels")
     const UiTest ui;
     List l;
     l.selected = 50;
-    frame(l);
-    type(l, 'g');
+    Frame(l);
+    Type(l, 'g');
     for (int i = 0; i < 40; ++i) // 0.67 s
     {
-        frame(l);
+        Frame(l);
     }
-    type(l, 'g');
+    Type(l, 'g');
     CHECK(l.selected == 50);
-    type(l, 'j');
-    type(l, 'g');
+    Type(l, 'j');
+    Type(l, 'g');
     CHECK(l.selected == 51);
-    type(l, 'g');
+    Type(l, 'g');
     CHECK(l.selected == 0);
 }
 
@@ -124,14 +124,14 @@ TEST_CASE("h / l and / are reported to the caller")
 {
     const UiTest ui;
     List l;
-    frame(l);
-    type(l, 'h');
+    Frame(l);
+    Type(l, 'h');
     CHECK(l.h == -1);
-    type(l, 'l');
-    type(l, 'l');
+    Type(l, 'l');
+    Type(l, 'l');
     CHECK(l.h == 1);
     CHECK_FALSE(l.focus_search);
-    type(l, '/');
+    Type(l, '/');
     CHECK(l.focus_search);
     CHECK(l.selected == 0);
 }
@@ -144,12 +144,12 @@ TEST_CASE("nothing happens while a text field has the keyboard")
     l.focus_input = true;
     for (int i = 0; i < 3; ++i)
     {
-        frame(l);
+        Frame(l);
     }
     REQUIRE(ImGui::GetIO().WantTextInput);
-    type(l, 'j');
-    type(l, 'G');
-    ctrl(l, ImGuiKey_D);
+    Type(l, 'j');
+    Type(l, 'G');
+    Ctrl(l, ImGuiKey_D);
     CHECK(l.selected == 0);
     CHECK(std::string_view(l.text.data()) == "jG"); // the field got the letters instead
 }
@@ -163,7 +163,7 @@ TEST_CASE("copy menu: y copies the whole row, the column's letter copies that co
     {
         ImGui::NewFrame();
         ImGui::Begin("List");
-        vim_yank_menu(v, items);
+        VimYankMenu(v, items);
         ImGui::End();
         ImGui::EndFrame();
     };
@@ -196,7 +196,7 @@ TEST_CASE("copy menu opened by a right-click appears at the mouse, and forgets t
     {
         ImGui::NewFrame();
         ImGui::Begin("List");
-        vim_yank_menu(v, items);
+        VimYankMenu(v, items);
         ImGui::End();
         ImGui::EndFrame();
     };
@@ -231,7 +231,7 @@ TEST_CASE("a right-click on a row arms the copy menu at the mouse; a left-click 
         ImGui::SetNextWindowSize({300, 200});
         ImGui::Begin("List");
         ImGui::Selectable("row", false);
-        armed = vim_yank_right_click(v);
+        armed = VimYankRightClick(v);
         ImGui::End();
         ImGui::EndFrame();
     };
@@ -282,8 +282,8 @@ TEST_CASE("shared table copy menu: a right-click on a plain row, or after its Se
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::TextUnformatted("other");
-            vim_yank_table_row({{.label = "O", .text = "o"}});
-            vim_yank_end_table();
+            VimYankTableRow({{.label = "O", .text = "o"}});
+            VimYankEndTable();
         }
         if (ImGui::BeginTable("##t", 2))
         {
@@ -292,14 +292,14 @@ TEST_CASE("shared table copy menu: a right-click on a plain row, or after its Se
             ImGui::TextUnformatted("a1");
             ImGui::TableNextColumn();
             ImGui::TextUnformatted("b1");
-            vim_yank_table_row({{.label = "A", .text = "a1"}, {.label = "B", .text = "b1"}});
+            VimYankTableRow({{.label = "A", .text = "a1"}, {.label = "B", .text = "b1"}});
             ImGui::TableNextRow(); // a spanning Selectable: the item variant
             ImGui::TableNextColumn();
             ImGui::Selectable("a2", false, ImGuiSelectableFlags_SpanAllColumns);
-            vim_yank_table_row({{.label = "A", .text = "a2"}, {.label = "B", .text = "b2"}}, true);
+            VimYankTableRow({{.label = "A", .text = "a2"}, {.label = "B", .text = "b2"}}, true);
             ImGui::TableNextColumn();
             ImGui::TextUnformatted("b2");
-            vim_yank_end_table();
+            VimYankEndTable();
         }
         ImGui::End();
         ImGui::EndFrame();
@@ -345,15 +345,15 @@ TEST_CASE("pick window: 2x2 grid")
         {.x0 = 0, .y0 = 100, .x1 = 100, .y1 = 200},
         {.x0 = 100, .y0 = 100, .x1 = 200, .y1 = 200},
     }};
-    CHECK(vim_pick_window(grid, 0, VimDir::Right) == 1);
-    CHECK(vim_pick_window(grid, 0, VimDir::Down) == 2);
-    CHECK(vim_pick_window(grid, 0, VimDir::Left) == -1);
-    CHECK(vim_pick_window(grid, 0, VimDir::Up) == -1);
-    CHECK(vim_pick_window(grid, 3, VimDir::Up) == 1);
-    CHECK(vim_pick_window(grid, 3, VimDir::Left) == 2);
-    CHECK(vim_pick_window(grid, 3, VimDir::Next) == 0);
-    CHECK(vim_pick_window(grid, -1, VimDir::Right) == 0);
-    CHECK(vim_pick_window({}, 0, VimDir::Right) == -1);
+    CHECK(VimPickWindow(grid, 0, VimDir::kRight) == 1);
+    CHECK(VimPickWindow(grid, 0, VimDir::kDown) == 2);
+    CHECK(VimPickWindow(grid, 0, VimDir::kLeft) == -1);
+    CHECK(VimPickWindow(grid, 0, VimDir::kUp) == -1);
+    CHECK(VimPickWindow(grid, 3, VimDir::kUp) == 1);
+    CHECK(VimPickWindow(grid, 3, VimDir::kLeft) == 2);
+    CHECK(VimPickWindow(grid, 3, VimDir::kNext) == 0);
+    CHECK(VimPickWindow(grid, -1, VimDir::kRight) == 0);
+    CHECK(VimPickWindow({}, 0, VimDir::kRight) == -1);
 }
 
 TEST_CASE("pick window: going back prefers the window we came from (full-height pane, two neighbours)")
@@ -364,9 +364,9 @@ TEST_CASE("pick window: going back prefers the window we came from (full-height 
         {.x0 = 0, .y0 = 80, .x1 = 100, .y1 = 200}, // centre nearer Graph's
         {.x0 = 100, .y0 = 0, .x1 = 200, .y1 = 200},
     }};
-    CHECK(vim_pick_window(panes, 2, VimDir::Left) == 1);     // nearest centre
-    CHECK(vim_pick_window(panes, 2, VimDir::Left, 0) == 0);  // came from 0, and it lies to the left
-    CHECK(vim_pick_window(panes, 2, VimDir::Right, 0) == -1); // the preference never overrides the direction
+    CHECK(VimPickWindow(panes, 2, VimDir::kLeft) == 1);     // nearest centre
+    CHECK(VimPickWindow(panes, 2, VimDir::kLeft, 0) == 0);  // came from 0, and it lies to the left
+    CHECK(VimPickWindow(panes, 2, VimDir::kRight, 0) == -1); // the preference never overrides the direction
 }
 
 TEST_CASE("Ctrl+w l focuses the window to the right of the same tab")
@@ -374,7 +374,7 @@ TEST_CASE("Ctrl+w l focuses the window to the right of the same tab")
     const UiTest ui;
     const auto draw = [] {
         ImGui::NewFrame();
-        vim_window_nav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
+        VimWindowNav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
         const auto window = [](const char* name, float x) {
             ImGui::SetNextWindowPos({x, 0});
             ImGui::SetNextWindowSize({100, 100});
@@ -421,7 +421,7 @@ TEST_CASE("Shift+h / Shift+l focus the window left / right without Ctrl+w")
     const UiTest ui;
     const auto draw = [] {
         ImGui::NewFrame();
-        vim_window_nav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
+        VimWindowNav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
         const auto window = [](const char* name, float x) {
             ImGui::SetNextWindowPos({x, 0});
             ImGui::SetNextWindowSize({100, 100});
@@ -462,7 +462,7 @@ TEST_CASE("Ctrl+w l moves between docked windows (the default layout docks every
     ImGuiID right_node = 0;
     const auto draw = [&] {
         ImGui::NewFrame();
-        vim_window_nav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
+        VimWindowNav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
         ImGui::SetNextWindowPos({0, 0});
         ImGui::SetNextWindowSize({800, 600});
         ImGui::Begin("host", nullptr, ImGuiWindowFlags_NoDecoration);
@@ -515,7 +515,7 @@ TEST_CASE("Ctrl+w h reaches a docked window whose node hides its tab bar (the Tr
     ImGuiID right_node = 0;
     const auto draw = [&] {
         ImGui::NewFrame();
-        vim_window_nav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
+        VimWindowNav(*static_cast<VimNav*>(ImGui::GetIO().UserData), 7);
         ImGui::SetNextWindowPos({0, 0});
         ImGui::SetNextWindowSize({800, 600});
         ImGui::Begin("host", nullptr, ImGuiWindowFlags_NoDecoration);

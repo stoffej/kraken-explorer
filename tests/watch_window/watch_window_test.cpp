@@ -46,7 +46,7 @@ namespace
 {
 
 // Speed: Intel bytes 2-3, 0.25 rpm. Gear: byte 4 with a value table.
-constexpr const char* dbc = R"(VERSION ""
+constexpr const char* kDbc = R"(VERSION ""
 
 BU_: ECU
 
@@ -57,30 +57,30 @@ BO_ 291 Engine: 8 ECU
 VAL_ 291 Gear 0 "Neutral" 1 "First" ;
 )";
 
-void add_db(Setup& setup)
+void AddDb(Setup& setup)
 {
     auto db = std::make_shared<CanDb>();
-    REQUIRE(dbc_parse(dbc, *db));
+    REQUIRE(DbcParse(kDbc, *db));
     setup.networks.push_back({.name = "Net", .can_dbs = {db}});
-    setup_rebuild_cache(setup);
+    SetupRebuildCache(setup);
 }
 
-void add(WatchWindow& w, const Setup& setup, std::string_view label)
+void Add(WatchWindow& w, const Setup& setup, std::string_view label)
 {
-    signal_search_update(w.picker, setup, "");
+    SignalSearchUpdate(w.picker, setup, "");
     const auto e = std::ranges::find(w.picker.entries, label, &SignalEntry::label);
     REQUIRE(e != w.picker.entries.end());
-    watch_add(w, setup, *e);
+    WatchAdd(w, setup, *e);
 }
 
-void engine_frame(Trace& trace, uint8_t speed_lo, uint8_t speed_hi, uint8_t gear)
+void EngineFrame(Trace& trace, uint8_t speed_lo, uint8_t speed_hi, uint8_t gear)
 {
     BusMessage m{.id = 0x123};
-    set_length(m, 8);
+    SetLength(m, 8);
     m.data[2] = speed_lo;
     m.data[3] = speed_hi;
     m.data[4] = gear;
-    trace_append(trace, std::array{m});
+    TraceAppend(trace, std::array{m});
 }
 
 } // namespace
@@ -88,35 +88,35 @@ void engine_frame(Trace& trace, uint8_t speed_lo, uint8_t speed_hi, uint8_t gear
 TEST_CASE("values, min / max, count and the changed mark follow the trace")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     WatchWindow w;
-    add(w, setup, "Engine.Speed");
-    add(w, setup, "Engine.Gear");
-    add(w, setup, "Engine.Speed"); // already listed
+    Add(w, setup, "Engine.Speed");
+    Add(w, setup, "Engine.Gear");
+    Add(w, setup, "Engine.Speed"); // already listed
     REQUIRE(w.items.size() == 2);
     Trace trace;
-    watch_ingest(w, setup, trace);
+    WatchIngest(w, setup, trace);
     CHECK_FALSE(w.items[0].has_value);
 
-    engine_frame(trace, 0xB0, 0x36, 1); // 0x36B0 = 14000 -> 3500 rpm
-    watch_ingest(w, setup, trace);
+    EngineFrame(trace, 0xB0, 0x36, 1); // 0x36B0 = 14000 -> 3500 rpm
+    WatchIngest(w, setup, trace);
     CHECK(w.items[0].value == doctest::Approx(3500.0));
     CHECK_FALSE(w.items[0].changed); // the first value has nothing before it
     CHECK(w.items[1].raw == 1);
 
-    engine_frame(trace, 0xA0, 0x0F, 1); // 0x0FA0 = 4000 -> 1000 rpm, the gear stays
-    watch_ingest(w, setup, trace);
+    EngineFrame(trace, 0xA0, 0x0F, 1); // 0x0FA0 = 4000 -> 1000 rpm, the gear stays
+    WatchIngest(w, setup, trace);
     CHECK(w.items[0].value == doctest::Approx(1000.0));
     CHECK(w.items[0].changed);
     CHECK(w.items[0].min == doctest::Approx(1000.0));
     CHECK(w.items[0].max == doctest::Approx(3500.0));
     CHECK(w.items[0].count == 2);
     CHECK_FALSE(w.items[1].changed);
-    watch_ingest(w, setup, trace); // nothing new
+    WatchIngest(w, setup, trace); // nothing new
     CHECK(w.items[0].count == 2);
 
-    trace_clear(trace);
-    watch_ingest(w, setup, trace);
+    TraceClear(trace);
+    WatchIngest(w, setup, trace);
     CHECK_FALSE(w.items[0].has_value);
     CHECK(w.items[0].count == 0);
 }
@@ -124,21 +124,21 @@ TEST_CASE("values, min / max, count and the changed mark follow the trace")
 TEST_CASE("workspace XML round trip keeps the signals, a signal gone from the databases stays listed")
 {
     Setup setup;
-    add_db(setup);
+    AddDb(setup);
     WatchWindow w;
-    add(w, setup, "Engine.Gear");
+    Add(w, setup, "Engine.Gear");
     w.items.push_back({.network = "Net", .raw_id = 291, .signal = "Gone"});
     pugi::xml_document doc;
     pugi::xml_node el = doc.append_child("watchwindow");
-    watch_save_xml(w, el);
+    WatchSaveXml(w, el);
     WatchWindow q;
-    watch_load_xml(q, el);
+    WatchLoadXml(q, el);
     REQUIRE(q.items.size() == 2);
     CHECK(q.items[0].network == "Net");
     CHECK(q.items[0].raw_id == 291);
     CHECK(q.items[0].signal == "Gear");
     Trace trace;
-    watch_ingest(q, setup, trace);
+    WatchIngest(q, setup, trace);
     CHECK(q.items[0].sig != nullptr);
     CHECK(q.items[1].sig == nullptr);
 }
@@ -151,20 +151,20 @@ TEST_CASE("right-click on a watch row: Copy Value puts the shown value on the cl
     io.DeltaTime = 1.0f / 60.0f;
     io.IniFilename = nullptr;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-    theme_load_fonts(15.0f);
+    ThemeLoadFonts(15.0f);
     {
         App app;
-        add_db(app.setup);
-        const WorkspaceTab& tab = workspace_add_tab(app.workspace);
+        AddDb(app.setup);
+        const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
         WatchWindow& w = app.watch_windows[tab.uid];
         w.open = true;
-        add(w, app.setup, "Engine.Speed");
-        engine_frame(app.trace, 0xB0, 0x36, 1);
+        Add(w, app.setup, "Engine.Speed");
+        EngineFrame(app.trace, 0xB0, 0x36, 1);
         const auto frame = [&]
         {
             ImGui::NewFrame();
-            watch_ingest(w, app.setup, app.trace);
-            draw_watch_window(app, tab, w);
+            WatchIngest(w, app.setup, app.trace);
+            DrawWatchWindow(app, tab, w);
             ImGui::EndFrame();
         };
         frame();
@@ -205,7 +205,7 @@ TEST_CASE("right-click on a watch row: Copy Value puts the shown value on the cl
         frame();
         const std::string copied = ImGui::GetClipboardText();
         CHECK_FALSE(copied.empty());
-        CHECK(copied == can_signal_format(*w.items[0].sig, w.items[0].value)); // 0x36B0 * 0.25 rpm
+        CHECK(copied == CanSignalFormat(*w.items[0].sig, w.items[0].value)); // 0x36B0 * 0.25 rpm
     }
     ImGui::DestroyContext();
 }
@@ -218,23 +218,23 @@ TEST_CASE("the window draws headless: values, a value-table name and an unresolv
     io.DeltaTime = 1.0f / 60.0f;
     io.IniFilename = nullptr;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-    theme_load_fonts(15.0f);
+    ThemeLoadFonts(15.0f);
     {
         App app;
-        add_db(app.setup);
-        const WorkspaceTab& tab = workspace_add_tab(app.workspace);
+        AddDb(app.setup);
+        const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
         WatchWindow& w = app.watch_windows[tab.uid];
         w.open = true;
-        add(w, app.setup, "Engine.Speed");
-        add(w, app.setup, "Engine.Gear");
+        Add(w, app.setup, "Engine.Speed");
+        Add(w, app.setup, "Engine.Gear");
         w.items.push_back({.network = "Net", .raw_id = 291, .signal = "Gone"});
-        engine_frame(app.trace, 0xB0, 0x36, 1);
-        engine_frame(app.trace, 0xA0, 0x0F, 0);
+        EngineFrame(app.trace, 0xB0, 0x36, 1);
+        EngineFrame(app.trace, 0xA0, 0x0F, 0);
         for (int i = 0; i < 3; ++i)
         {
             ImGui::NewFrame();
-            watch_ingest(w, app.setup, app.trace);
-            draw_watch_window(app, tab, w);
+            WatchIngest(w, app.setup, app.trace);
+            DrawWatchWindow(app, tab, w);
             ImGui::EndFrame();
         }
         CHECK(w.items[1].changed);

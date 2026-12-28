@@ -7,7 +7,7 @@
 #include "drivers/driver.h"
 #include "drivers/kvaser_canlib.h"
 
-extern const DriverOps kvaser_driver;
+extern const DriverOps kVaserDriver;
 
 // Without linuxcan's libcanlib the driver must be a quiet no-op: no channels, a failed open, no
 // crash. With it (a developer box with the SDK), every function the driver needs must resolve.
@@ -16,14 +16,14 @@ TEST_CASE("Kvaser driver with or without libcanlib")
     const Canlib* cl = canlib_load();
     CHECK(canlib_load() == cl); // loaded once
     std::vector<IfaceInfo> infos;
-    kvaser_driver.enumerate(infos);
+    kVaserDriver.enumerate(infos);
     if (cl == nullptr)
     {
         CHECK(infos.empty());
         Iface iface;
-        iface.ops = &kvaser_driver;
+        iface.ops = &kVaserDriver;
         iface.info.name = "Kvaser Leaf (ch0)";
-        CHECK_FALSE(kvaser_driver.open(iface, IfaceConfig{}));
+        CHECK_FALSE(kVaserDriver.open(iface, IfaceConfig{}));
         return;
     }
     CHECK(cl->canOpenChannel != nullptr);

@@ -30,7 +30,7 @@ namespace
 {
 
 // Fills the resolved fields of a schedule entry; an unknown frame keeps the defaults.
-void resolve_entry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
+void ResolveEntry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
 {
     if (const auto f = std::ranges::find(ldf.frames, entry.frame_name, &ldf::Frame::name); f != ldf.frames.end())
     {
@@ -41,7 +41,7 @@ void resolve_entry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
     }
 }
 
-[[nodiscard]] LinScheduleTable convert_schedule(const ldf::ScheduleTable& tbl, const ldf::LdfFile& ldf)
+[[nodiscard]] LinScheduleTable ConvertSchedule(const ldf::ScheduleTable& tbl, const ldf::LdfFile& ldf)
 {
     std::unordered_map<std::string, const ldf::SporadicFrame*> sporadic_by_name;
     for (const auto& sf : ldf.sporadic_frames)
@@ -64,14 +64,14 @@ void resolve_entry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
             for (const auto& name : it->second->frames)
             {
                 LinScheduleEntry entry{.frame_name = name, .delay_ms = delay_ms, .is_sporadic = true};
-                resolve_entry(entry, ldf);
+                ResolveEntry(entry, ldf);
                 out.entries.push_back(std::move(entry));
             }
             continue;
         }
 
         LinScheduleEntry entry{.frame_name = e.frame_name, .delay_ms = delay_ms};
-        resolve_entry(entry, ldf);
+        ResolveEntry(entry, ldf);
         out.entries.push_back(std::move(entry));
     }
     return out;
@@ -79,9 +79,9 @@ void resolve_entry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
 
 } // namespace
 
-bool lin_db_load(LinDb& db, const std::string& path)
+bool LinDbLoad(LinDb& db, const std::string& path)
 {
-    auto result = ldf::parse_file(path);
+    auto result = ldf::ParseFile(path);
     if (!result)
     {
         db.last_error = result.error();
@@ -115,7 +115,7 @@ bool lin_db_load(LinDb& db, const std::string& path)
 
     for (const auto& tbl : ldf.schedule_tables)
     {
-        out.schedule_tables.push_back(convert_schedule(tbl, ldf));
+        out.schedule_tables.push_back(ConvertSchedule(tbl, ldf));
     }
 
     std::unordered_map<std::string, const ldf::SignalEncodingType*> sig_encoding;
@@ -191,37 +191,37 @@ bool lin_db_load(LinDb& db, const std::string& path)
     return true;
 }
 
-const LinFrame* lin_db_find_frame(const LinDb& db, std::string_view name)
+const LinFrame* LinDbFindFrame(const LinDb& db, std::string_view name)
 {
     const auto frames = db.frames | std::views::values;
     const auto it = std::ranges::find(frames, name, &LinFrame::name);
     return it != frames.end() ? &*it : nullptr;
 }
 
-std::string lin_db_diag_node(const LinDb& db, bool master, std::string_view slave)
+std::string LinDbDiagNode(const LinDb& db, bool master, std::string_view slave)
 {
     return master ? (db.slave_nodes.empty() ? std::string{} : db.slave_nodes.front()) : std::string(slave);
 }
 
-LinDiagTiming lin_db_diag_timing(const LinDb& db, std::string_view node)
+LinDiagTiming LinDbDiagTiming(const LinDb& db, std::string_view node)
 {
     const auto it = db.diag_timings.find(node);
     return (it != db.diag_timings.end()) ? it->second : LinDiagTiming{};
 }
 
-uint8_t lin_db_node_nad(const LinDb& db, std::string_view node)
+uint8_t LinDbNodeNad(const LinDb& db, std::string_view node)
 {
     const auto it = db.node_nads.find(node);
     return (it != db.node_nads.end()) ? it->second : 0;
 }
 
-const LinSignal* lin_frame_find_signal(const LinFrame& frame, std::string_view name)
+const LinSignal* LinFrameFindSignal(const LinFrame& frame, std::string_view name)
 {
     const auto it = std::ranges::find(frame.signals, name, &LinSignal::name);
     return it != frame.signals.end() ? &*it : nullptr;
 }
 
-uint64_t lin_signal_extract_raw(const LinSignal& sig, std::span<const uint8_t> data) noexcept
+uint64_t LinSignalExtractRaw(const LinSignal& sig, std::span<const uint8_t> data) noexcept
 {
     uint64_t raw = 0;
     for (int i = 0; i < sig.bit_length && i < 64; ++i)
@@ -236,17 +236,17 @@ uint64_t lin_signal_extract_raw(const LinSignal& sig, std::span<const uint8_t> d
     return raw;
 }
 
-double lin_signal_raw_to_physical(const LinSignal& sig, uint64_t raw) noexcept
+double LinSignalRawToPhysical(const LinSignal& sig, uint64_t raw) noexcept
 {
     return static_cast<double>(raw) * sig.factor + sig.offset;
 }
 
-double lin_signal_extract_physical(const LinSignal& sig, std::span<const uint8_t> data) noexcept
+double LinSignalExtractPhysical(const LinSignal& sig, std::span<const uint8_t> data) noexcept
 {
-    return lin_signal_raw_to_physical(sig, lin_signal_extract_raw(sig, data));
+    return LinSignalRawToPhysical(sig, LinSignalExtractRaw(sig, data));
 }
 
-std::string_view lin_signal_value_name(const LinSignal& sig, uint64_t value)
+std::string_view LinSignalValueName(const LinSignal& sig, uint64_t value)
 {
     const auto it = sig.value_table.find(value);
     return (it != sig.value_table.end()) ? std::string_view(it->second) : std::string_view();

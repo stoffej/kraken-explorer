@@ -42,7 +42,7 @@
 // pcap and MDF4 writers.
 template <typename T>
     requires std::integral<T> || std::floating_point<T>
-void append_le(std::vector<uint8_t>& out, T value)
+void AppendLe(std::vector<uint8_t>& out, T value)
 {
     using U = std::make_unsigned_t<std::conditional_t<std::floating_point<T>,
                                                       std::conditional_t<sizeof(T) == 8, int64_t, int32_t>, T>>;
@@ -65,15 +65,15 @@ void append_le(std::vector<uint8_t>& out, T value)
 
 // Section Header Block with unspecified section length, so blocks can be
 // appended without rewriting the header.
-void pcapng_append_section_header(std::vector<uint8_t>& out);
+void PcapngAppendSectionHeader(std::vector<uint8_t>& out);
 
 // Interface Description Block (LINKTYPE_CAN_SOCKETCAN, if_name option).
-void pcapng_append_interface(std::vector<uint8_t>& out, std::string_view name);
+void PcapngAppendInterface(std::vector<uint8_t>& out, std::string_view name);
 
 // `m` as a SocketCAN can_frame (16 bytes) or canfd_frame (72 bytes), the packet
 // data of LINKTYPE_CAN_SOCKETCAN in both pcap and pcapng.
-void append_socketcan_frame(std::vector<uint8_t>& out, const BusMessage& m);
+void AppendSocketcanFrame(std::vector<uint8_t>& out, const BusMessage& m);
 
 // Enhanced Packet Block carrying `m` as a SocketCAN frame, microsecond timestamp.
 // `iface_index` is the 0-based position of the interface's IDB in the section.
-void pcapng_append_packet(std::vector<uint8_t>& out, const BusMessage& m, uint32_t iface_index);
+void PcapngAppendPacket(std::vector<uint8_t>& out, const BusMessage& m, uint32_t iface_index);

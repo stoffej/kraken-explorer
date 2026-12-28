@@ -26,8 +26,8 @@
 namespace
 {
 
-constexpr uint32_t extended_session_flag = 0x80000000u;
-constexpr uint32_t tx_session_flag       = 0x40000000u;
+constexpr uint32_t kExtendedSessionFlag = 0x80000000u;
+constexpr uint32_t kTxSessionFlag       = 0x40000000u;
 
 // RX and TX traffic on the same ID get independent session slots. Without
 // this, an interface that loops transmitted frames back on the RX path
@@ -40,12 +40,12 @@ constexpr uint32_t tx_session_flag       = 0x40000000u;
 // 0x18DAxxyy, ...) are commonly reused across separate buses, so without a
 // per-channel key an interleaved frame from a second channel would look
 // like a sequence-number violation and kill the first channel's session.
-[[nodiscard]] uint64_t session_key(const BusMessage& frame, uint8_t ae_byte) noexcept
+[[nodiscard]] uint64_t SessionKey(const BusMessage& frame, uint8_t ae_byte) noexcept
 {
-    uint32_t key32 = has_flag(frame, bus_flag::extended) ? (frame.id | extended_session_flag) : frame.id;
-    if (has_flag(frame, bus_flag::tx))
+    uint32_t key32 = HasFlag(frame, bus_flag::kExtended) ? (frame.id | kExtendedSessionFlag) : frame.id;
+    if (HasFlag(frame, bus_flag::kTx))
     {
-        key32 |= tx_session_flag;
+        key32 |= kTxSessionFlag;
     }
     // Fold the interface and (with extended addressing) the address byte in, so parallel sessions
     // on reused ids stay apart.
@@ -53,12 +53,12 @@ constexpr uint32_t tx_session_flag       = 0x40000000u;
 }
 
 // UDS service IDs begin at 0x10. Anything below that cannot be a valid SID.
-[[nodiscard]] constexpr bool is_valid_sid(uint8_t sid) noexcept
+[[nodiscard]] constexpr bool IsValidSid(uint8_t sid) noexcept
 {
     return sid >= 0x10;
 }
 
-void fill_out(ProtocolMessage& out, std::vector<uint8_t> payload, std::vector<BusMessage> frames,
+void FillOut(ProtocolMessage& out, std::vector<uint8_t> payload, std::vector<BusMessage> frames,
               const BusMessage& last)
 {
     const uint8_t sid = payload.front();
@@ -67,28 +67,28 @@ void fill_out(ProtocolMessage& out, std::vector<uint8_t> payload, std::vector<Bu
     out.raw_frames = std::move(frames);
     out.protocol = "uds";
     out.id = sid;
-    out.name = uds_service_name(sid);
+    out.name = UdsServiceName(sid);
     out.metadata.clear();
 
     if (sid == 0x7F)
     {
-        out.type = MessageType::NegativeResponse;
+        out.type = MessageType::kNegativeResponse;
         out.description = (out.payload.size() >= 3)
-            ? "negative response: " + uds_nrc_name(out.payload[2])
+            ? "negative response: " + UdsNrcName(out.payload[2])
             : "negative response: incomplete";
     }
     else if (sid & 0x40)
     {
-        out.type = MessageType::PositiveResponse;
-        out.description = uds_describe({}, out.payload);
+        out.type = MessageType::kPositiveResponse;
+        out.description = UdsDescribe({}, out.payload);
     }
     else
     {
-        out.type = MessageType::Request;
-        out.description = uds_describe_request(out.payload);
+        out.type = MessageType::kRequest;
+        out.description = UdsDescribeRequest(out.payload);
     }
 
-    if (has_flag(last, bus_flag::extended))
+    if (HasFlag(last, bus_flag::kExtended))
     {
         // ISO 15765-4 extended addressing: SA in the low byte, target
         // address (DA) in the PS byte of the 29-bit identifier.
@@ -99,29 +99,29 @@ void fill_out(ProtocolMessage& out, std::vector<uint8_t> payload, std::vector<Bu
 
 } // namespace
 
-DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus UdsDecode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage& out)
 {
     // Extended addressing (CPAC internal bus, some gateways) leads every frame with an address
     // byte; the LIN diagnostic path passes a synthetic LIN frame that already has its NAD stripped,
     // so it never gets the offset.
-    const int ae = (d.addr_ext && frame.type == BusType::CAN) ? 1 : 0;
-    const int len = std::min<int>(frame.len, bus_max_data_bytes) - ae;
-    if (is_error_frame(frame) || has_flag(frame, bus_flag::rtr) || len < 1)
+    const int ae = (d.addr_ext && frame.type == BusType::kCan) ? 1 : 0;
+    const int len = std::min<int>(frame.len, kBusMaxDataBytes) - ae;
+    if (IsErrorFrame(frame) || HasFlag(frame, bus_flag::kRtr) || len < 1)
     {
-        return DecodeStatus::Ignored;
+        return DecodeStatus::kIgnored;
     }
 
     const uint8_t* b = frame.data.data() + ae;
     const uint8_t type = (b[0] >> 4) & 0x0F;
     const uint8_t ae_byte = ae ? frame.data[0] : 0;
-    const uint64_t key = session_key(frame, ae_byte);
+    const uint64_t key = SessionKey(frame, ae_byte);
 
-    if (has_flag(frame, bus_flag::extended))
+    if (HasFlag(frame, bus_flag::kExtended))
     {
         const uint8_t pf = (frame.id >> 16) & 0xFF;
         if (pf == 0xEC || pf == 0xEB) // J1939 TP.CM or TP.DT
         {
-            return DecodeStatus::Ignored;
+            return DecodeStatus::kIgnored;
         }
     }
 
@@ -139,17 +139,17 @@ DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage&
 
         if (size > 0 && offset + size <= len)
         {
-            if (!is_valid_sid(b[offset]))
+            if (!IsValidSid(b[offset]))
             {
-                return DecodeStatus::Ignored;
+                return DecodeStatus::kIgnored;
             }
-            fill_out(out, {b + offset, b + offset + size}, {frame}, frame);
+            FillOut(out, {b + offset, b + offset + size}, {frame}, frame);
             if (ae)
             {
                 out.metadata["Address Extension"] = ae_byte;
             }
             d.sessions.erase(key);
-            return DecodeStatus::Completed;
+            return DecodeStatus::kCompleted;
         }
     }
     else if (type == 1) // First Frame
@@ -167,9 +167,9 @@ DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage&
         }
 
         // Require at least the SID byte to be present before opening a session.
-        if (offset >= len || !is_valid_sid(b[offset]))
+        if (offset >= len || !IsValidSid(b[offset]))
         {
-            return DecodeStatus::Ignored;
+            return DecodeStatus::kIgnored;
         }
 
         auto& s = d.sessions[key];
@@ -177,7 +177,7 @@ DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage&
         s.expected_size = size;
         s.next_sn = 1;
         s.frames.assign(1, frame);
-        return DecodeStatus::Consumed;
+        return DecodeStatus::kConsumed;
     }
     else if (type == 2) // Consecutive Frame
     {
@@ -188,7 +188,7 @@ DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage&
             if ((b[0] & 0x0F) != s.next_sn)
             {
                 d.sessions.erase(it);
-                return DecodeStatus::Ignored;
+                return DecodeStatus::kIgnored;
             }
 
             s.frames.push_back(frame);
@@ -200,31 +200,31 @@ DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage&
 
             if (static_cast<int>(s.data.size()) < s.expected_size)
             {
-                return DecodeStatus::Consumed;
+                return DecodeStatus::kConsumed;
             }
             if (s.data.empty())
             {
                 d.sessions.erase(it);
-                return DecodeStatus::Ignored;
+                return DecodeStatus::kIgnored;
             }
-            fill_out(out, std::move(s.data), std::move(s.frames), frame);
+            FillOut(out, std::move(s.data), std::move(s.frames), frame);
             if (ae)
             {
                 out.metadata["Address Extension"] = ae_byte;
             }
             d.sessions.erase(it);
-            return DecodeStatus::Completed;
+            return DecodeStatus::kCompleted;
         }
     }
     else if (type == 3) // Flow Control: only consumed while a session is active
     {
-        return d.sessions.contains(key) ? DecodeStatus::Consumed : DecodeStatus::Ignored;
+        return d.sessions.contains(key) ? DecodeStatus::kConsumed : DecodeStatus::kIgnored;
     }
 
-    return DecodeStatus::Ignored;
+    return DecodeStatus::kIgnored;
 }
 
-std::string uds_service_name(uint8_t sid)
+std::string UdsServiceName(uint8_t sid)
 {
     if (sid == 0x7F)
     {
@@ -266,7 +266,7 @@ std::string uds_service_name(uint8_t sid)
     }
 }
 
-std::string uds_nrc_name(uint8_t nrc)
+std::string UdsNrcName(uint8_t nrc)
 {
     switch (nrc)
     {

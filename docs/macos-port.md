@@ -79,7 +79,7 @@ extra is linked.
 
 | File | macOS |
 |---|---|
-| `core/platform_posix.cpp` | `F_PREALLOCATE` for `fallocate`, no memfd (`file_ram` returns none, as on Windows), a copy loop for `sendfile`, `host_statistics64` for free RAM, `_NSGetExecutablePath`, `~/Library` directories |
+| `core/platform_posix.cpp` | `F_PREALLOCATE` for `fallocate`, no memfd (`FileRam` returns none, as on Windows), a copy loop for `sendfile`, `host_statistics64` for free RAM, `_NSGetExecutablePath`, `~/Library` directories |
 | `core/serial.cpp` | IOKit port list (`/dev/cu.*`), `IOSSIOSPEED` for rates without a `B*` constant, `select()` (Darwin's `poll()` does not support ttys) |
 | `core/net.h` | `fcntl(FD_CLOEXEC)`: no `SOCK_CLOEXEC` |
 | `drivers/pcan.cpp` | `dlopen("libPCBUSB.dylib")`; PCBUSB's receive event is a descriptor to `select()` on |

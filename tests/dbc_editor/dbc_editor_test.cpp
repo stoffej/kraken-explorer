@@ -24,7 +24,7 @@ namespace
 {
 
 // Two messages, three signals: EngineData (0x100: EngineSpeed, EngineTemp) and BrakeStatus (0x200: BrakePressure).
-CanDb sample_db()
+CanDb SampleDb()
 {
     CanDb db;
     CanDbMessage engine{.name = "EngineData", .raw_id = 0x100, .dlc = 8, .sender = "ECU"};
@@ -37,14 +37,14 @@ CanDb sample_db()
     return db;
 }
 
-DbcEditorState loaded()
+DbcEditorState Loaded()
 {
     DbcEditorState s;
-    dbc_editor_load(s, sample_db(), "");
+    DbcEditorLoad(s, SampleDb(), "");
     return s;
 }
 
-int row_of(const DbcEditorState& s, uint32_t raw_id, int signal)
+int RowOf(const DbcEditorState& s, uint32_t raw_id, int signal)
 {
     const auto it = std::ranges::find_if(s.rows, [&](const DbcEditorRow& r) { return r.raw_id == raw_id && r.signal == signal; });
     return it == s.rows.end() ? -1 : static_cast<int>(it - s.rows.begin());
@@ -54,7 +54,7 @@ int row_of(const DbcEditorState& s, uint32_t raw_id, int signal)
 
 TEST_CASE("an empty query lists every message by id with all its signals")
 {
-    DbcEditorState s = loaded();
+    DbcEditorState s = Loaded();
     REQUIRE(s.rows.size() == 5);
     CHECK(s.rows[0].raw_id == 0x100);
     CHECK(s.rows[0].signal == -1);
@@ -69,19 +69,19 @@ TEST_CASE("an empty query lists every message by id with all its signals")
 
 TEST_CASE("\"eng\" ranks EngineData and its signals first and drops the brake message")
 {
-    DbcEditorState s = loaded();
+    DbcEditorState s = Loaded();
     s.query = "eng";
-    dbc_editor_rebuild_rows(s);
+    DbcEditorRebuildRows(s);
     REQUIRE(s.rows.size() >= 2);
     CHECK(s.rows[0].raw_id == 0x100);
     CHECK(s.rows[0].signal == -1);
     CHECK(s.rows[1].raw_id == 0x100);
     CHECK(s.rows[1].signal >= 0);
-    CHECK(row_of(s, 0x200, -1) == -1);
-    CHECK(row_of(s, 0x200, 0) == -1);
+    CHECK(RowOf(s, 0x200, -1) == -1);
+    CHECK(RowOf(s, 0x200, 0) == -1);
 
     s.query = "brake.press"; // Message.Signal
-    dbc_editor_rebuild_rows(s);
+    DbcEditorRebuildRows(s);
     REQUIRE(s.rows.size() == 2);
     CHECK(s.rows[0].raw_id == 0x200);
     CHECK(s.rows[1].signal == 0);
@@ -89,114 +89,114 @@ TEST_CASE("\"eng\" ranks EngineData and its signals first and drops the brake me
 
 TEST_CASE("ids match as 0x-hex, bare hex and decimal")
 {
-    DbcEditorState s = loaded();
+    DbcEditorState s = Loaded();
     s.query = "0x1";
-    dbc_editor_rebuild_rows(s);
+    DbcEditorRebuildRows(s);
     REQUIRE(!s.rows.empty());
     CHECK(std::ranges::all_of(s.rows, [](const DbcEditorRow& r) { return r.raw_id == 0x100; }));
     CHECK(s.rows[0].signal == -1);
 
     s.query = "512"; // 0x200 in decimal
-    dbc_editor_rebuild_rows(s);
-    CHECK(row_of(s, 0x200, -1) >= 0);
-    CHECK(row_of(s, 0x100, -1) == -1);
+    DbcEditorRebuildRows(s);
+    CHECK(RowOf(s, 0x200, -1) >= 0);
+    CHECK(RowOf(s, 0x100, -1) == -1);
 
     s.query = "200"; // bare hex
-    dbc_editor_rebuild_rows(s);
-    CHECK(row_of(s, 0x200, -1) >= 0);
+    DbcEditorRebuildRows(s);
+    CHECK(RowOf(s, 0x200, -1) >= 0);
 }
 
 TEST_CASE("selection helpers follow the rows and survive a rebuild")
 {
-    DbcEditorState s = loaded();
-    dbc_editor_select(s, 2); // EngineTemp
-    REQUIRE(dbc_editor_selected_message(s) != nullptr);
-    CHECK(dbc_editor_selected_message(s)->name == "EngineData");
-    REQUIRE(dbc_editor_selected_signal(s) != nullptr);
-    CHECK(dbc_editor_selected_signal(s)->name == "EngineTemp");
+    DbcEditorState s = Loaded();
+    DbcEditorSelect(s, 2); // EngineTemp
+    REQUIRE(DbcEditorSelectedMessage(s) != nullptr);
+    CHECK(DbcEditorSelectedMessage(s)->name == "EngineData");
+    REQUIRE(DbcEditorSelectedSignal(s) != nullptr);
+    CHECK(DbcEditorSelectedSignal(s)->name == "EngineTemp");
 
     s.query = "temp";
-    dbc_editor_rebuild_rows(s);
+    DbcEditorRebuildRows(s);
     REQUIRE(s.selected >= 0);
-    CHECK(dbc_editor_selected_signal(s)->name == "EngineTemp");
+    CHECK(DbcEditorSelectedSignal(s)->name == "EngineTemp");
 
     s.query = "brake"; // the selection is filtered out: nothing selected, no dangling row
-    dbc_editor_rebuild_rows(s);
+    DbcEditorRebuildRows(s);
     CHECK(s.selected == -1);
-    CHECK(dbc_editor_selected_message(s) == nullptr);
+    CHECK(DbcEditorSelectedMessage(s) == nullptr);
 
-    dbc_editor_select(s, -1);
-    CHECK(dbc_editor_selected_signal(s) == nullptr);
+    DbcEditorSelect(s, -1);
+    CHECK(DbcEditorSelectedSignal(s) == nullptr);
 }
 
 TEST_CASE("changing a message id re-keys the map entry and keeps the selection")
 {
-    DbcEditorState s = loaded();
-    dbc_editor_select(s, 0);
-    CHECK(dbc_editor_set_message_id(s, 0x100, 0x300));
+    DbcEditorState s = Loaded();
+    DbcEditorSelect(s, 0);
+    CHECK(DbcEditorSetMessageId(s, 0x100, 0x300));
     CHECK(!s.db.messages.contains(0x100));
     REQUIRE(s.db.messages.contains(0x300));
     CHECK(s.db.messages.at(0x300).raw_id == 0x300);
     CHECK(s.db.messages.at(0x300).name == "EngineData");
     CHECK(s.db.messages.at(0x300).signals.size() == 2);
     CHECK(s.dirty);
-    REQUIRE(dbc_editor_selected_message(s) != nullptr);
-    CHECK(dbc_editor_selected_message(s)->raw_id == 0x300);
+    REQUIRE(DbcEditorSelectedMessage(s) != nullptr);
+    CHECK(DbcEditorSelectedMessage(s)->raw_id == 0x300);
     CHECK(s.rows[s.selected].label == "0x300  EngineData  [8]"); // rows follow the id order: 0x200 first
     CHECK(s.rows[0].raw_id == 0x200);
 
-    CHECK(!dbc_editor_set_message_id(s, 0x300, 0x200)); // taken
+    CHECK(!DbcEditorSetMessageId(s, 0x300, 0x200)); // taken
     CHECK(s.db.messages.contains(0x300));
-    CHECK(!dbc_editor_set_message_id(s, 0x777, 0x400)); // no such message
-    CHECK(dbc_editor_set_message_id(s, 0x300, 0x300));  // no-op
+    CHECK(!DbcEditorSetMessageId(s, 0x777, 0x400)); // no such message
+    CHECK(DbcEditorSetMessageId(s, 0x300, 0x300));  // no-op
 
     // Extended flag = bit 31; the label shows 8 hex digits.
-    CHECK(dbc_editor_set_message_id(s, 0x300, 0x300 | 0x80000000u));
+    CHECK(DbcEditorSetMessageId(s, 0x300, 0x300 | 0x80000000u));
     CHECK(s.rows[s.selected].label == "0x00000300  EngineData  [8]");
 }
 
 TEST_CASE("add and delete edit the copy, mark it dirty and re-check")
 {
-    DbcEditorState s = loaded();
+    DbcEditorState s = Loaded();
     CHECK(s.check_errors.empty());
-    const uint32_t id = dbc_editor_add_message(s);
+    const uint32_t id = DbcEditorAddMessage(s);
     CHECK(id == 0);
     CHECK(s.dirty);
-    REQUIRE(dbc_editor_selected_message(s) != nullptr);
-    CHECK(dbc_editor_selected_message(s)->name == "NewMessage");
+    REQUIRE(DbcEditorSelectedMessage(s) != nullptr);
+    CHECK(DbcEditorSelectedMessage(s)->name == "NewMessage");
     CHECK(s.rows.size() == 6);
 
-    REQUIRE(dbc_editor_add_signal(s));
-    REQUIRE(dbc_editor_selected_signal(s) != nullptr);
-    CHECK(dbc_editor_selected_signal(s)->name == "NewSignal");
+    REQUIRE(DbcEditorAddSignal(s));
+    REQUIRE(DbcEditorSelectedSignal(s) != nullptr);
+    CHECK(DbcEditorSelectedSignal(s)->name == "NewSignal");
     CHECK(s.db.messages.at(0).signals.size() == 1);
 
     // A second message with the same name is a semantic problem dbc_check reports.
-    dbc_editor_selected_message(s)->name = "EngineData";
-    dbc_editor_mark(s);
+    DbcEditorSelectedMessage(s)->name = "EngineData";
+    DbcEditorMark(s);
     CHECK(!s.check_errors.empty());
 
-    REQUIRE(dbc_editor_delete_selected(s)); // the signal; the message stays selected
+    REQUIRE(DbcEditorDeleteSelected(s)); // the signal; the message stays selected
     CHECK(s.db.messages.at(0).signals.empty());
-    REQUIRE(dbc_editor_selected_message(s) != nullptr);
-    CHECK(dbc_editor_selected_signal(s) == nullptr);
-    REQUIRE(dbc_editor_delete_selected(s)); // the message
+    REQUIRE(DbcEditorSelectedMessage(s) != nullptr);
+    CHECK(DbcEditorSelectedSignal(s) == nullptr);
+    REQUIRE(DbcEditorDeleteSelected(s)); // the message
     CHECK(!s.db.messages.contains(0));
     CHECK(s.selected == -1);
-    CHECK(!dbc_editor_delete_selected(s));
+    CHECK(!DbcEditorDeleteSelected(s));
     CHECK(s.rows.size() == 5);
 }
 
 TEST_CASE("deleting the multiplexer signal clears the message's muxer index")
 {
-    DbcEditorState s = loaded();
+    DbcEditorState s = Loaded();
     CanDbMessage& m = s.db.messages.at(0x100);
     m.signals[0].is_muxer = true;
     m.muxer = 0;
     m.signals[1].is_muxed = true;
-    dbc_editor_rebuild_rows(s);
-    dbc_editor_select(s, 1); // EngineSpeed = the muxer
-    REQUIRE(dbc_editor_delete_selected(s));
+    DbcEditorRebuildRows(s);
+    DbcEditorSelect(s, 1); // EngineSpeed = the muxer
+    REQUIRE(DbcEditorDeleteSelected(s));
     CHECK(m.muxer == -1);
     CHECK(m.signals.size() == 1);
 }
@@ -205,22 +205,22 @@ TEST_CASE("the window draws headless with a message and a signal selected")
 {
     const UiTest ui;
     App app;
-    const WorkspaceTab& tab = workspace_add_tab(app.workspace);
+    const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
     DbcEditorState& s = app.dbc_editors[tab.uid];
-    dbc_editor_load(s, sample_db(), "");
+    DbcEditorLoad(s, SampleDb(), "");
     s.open = true;
     s.parse_errors.push_back({.line = 3, .message = "unexpected token"});
     for (const int row : {-1, 0, 1})
     {
-        dbc_editor_select(s, row);
+        DbcEditorSelect(s, row);
         for (int i = 0; i < 3; ++i)
         {
             ImGui::NewFrame();
-            draw_dbc_editor(app, s, tab);
+            DrawDbcEditor(app, s, tab);
             ImGui::EndFrame();
         }
     }
-    CHECK(ImGui::FindWindowByName(workspace_window_name(tab, "DBC Editor").c_str()) != nullptr);
+    CHECK(ImGui::FindWindowByName(WorkspaceWindowName(tab, "DBC Editor").c_str()) != nullptr);
     CHECK(!s.dirty); // drawing alone never edits
 }
 
@@ -228,17 +228,17 @@ TEST_CASE("the form's start bit is the DBC's, also for Motorola (T87b a3 F6)")
 {
     // kraken_tentacles.dbc: InkPressure 23|16@0+ (MSB bit 23 = byte 2 bit 7), InkLevel 7|16@0+.
     CanDb db;
-    REQUIRE(dbc_parse("BO_ 513 Ink: 8 Vector__XXX\n"
+    REQUIRE(DbcParse("BO_ 513 Ink: 8 Vector__XXX\n"
                       " SG_ InkLevel : 7|16@0+ (1,0) [0|65535] \"\" Vector__XXX\n"
                       " SG_ InkPressure : 23|16@0+ (1,0) [0|65535] \"\" Vector__XXX\n",
                       db));
     CanDbSignal& level = db.messages.at(513).signals[0];
     CanDbSignal& pressure = db.messages.at(513).signals[1];
-    CHECK(dbc_start_bit(level) == 7);
-    CHECK(dbc_start_bit(pressure) == 23);
-    dbc_set_start_bit(pressure, 39); // byte 4 bit 7
+    CHECK(DbcStartBit(level) == 7);
+    CHECK(DbcStartBit(pressure) == 23);
+    DbcSetStartBit(pressure, 39); // byte 4 bit 7
     std::ostringstream out;
-    dbc_write(db, out);
+    DbcWrite(db, out);
     CHECK(out.str().find("SG_ InkPressure : 39|16@0+") != std::string::npos);
     CHECK(out.str().find("SG_ InkLevel : 7|16@0+") != std::string::npos);
 }
@@ -247,7 +247,7 @@ namespace
 {
 
 // The form child's window (its ids hang off it), found by name "<editor>/form_<id>".
-ImGuiWindow* form_window()
+ImGuiWindow* FormWindow()
 {
     for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
     {
@@ -265,20 +265,20 @@ TEST_CASE("typing a new message id re-keys once, when the field is left (T87b a3
 {
     const UiTest ui;
     App app;
-    const WorkspaceTab& tab = workspace_add_tab(app.workspace);
+    const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
     DbcEditorState& s = app.dbc_editors[tab.uid];
-    dbc_editor_load(s, sample_db(), "");
+    DbcEditorLoad(s, SampleDb(), "");
     s.open = true;
-    dbc_editor_select(s, row_of(s, 0x100, -1));
+    DbcEditorSelect(s, RowOf(s, 0x100, -1));
     const auto frame = [&]
     {
         ImGui::NewFrame();
-        draw_dbc_editor(app, s, tab);
+        DrawDbcEditor(app, s, tab);
         ImGui::EndFrame();
     };
     frame();
     frame();
-    ImGuiWindow* form = form_window();
+    ImGuiWindow* form = FormWindow();
     REQUIRE(form != nullptr);
     ImGui::ActivateItemByID(form->GetID("Id (hex)"));
     ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput; // as a click / Tab would

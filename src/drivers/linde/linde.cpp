@@ -45,13 +45,13 @@
 namespace
 {
 
-constexpr int max_channels = 4;
-constexpr std::size_t max_queued_frames = 4096; // per channel, oldest dropped (overrun)
-constexpr uint8_t max_tables = 8;
-constexpr unsigned ctrl_timeout_ms = 1000;
-constexpr unsigned bulk_timeout_ms = 50;
+constexpr int kMaxChannels = 4;
+constexpr std::size_t kMaxQueuedFrames = 4096; // per channel, oldest dropped (overrun)
+constexpr uint8_t kMaxTables = 8;
+constexpr unsigned kCtrlTimeoutMs = 1000;
+constexpr unsigned kBulkTimeoutMs = 50;
 
-constexpr UsbVendorId usb_id{
+constexpr UsbVendorId kUsbId{
     .vid = LIN_USB_VID,
     .pid = LIN_USB_PID,
     .protocol = LIN_USB_ITF_PROTOCOL,
@@ -65,7 +65,7 @@ struct LindeDevice
     UsbVendor usb;
 
     // From DEVICE_CONFIG; only change in device_open/_close while the reader is stopped.
-    uint8_t channel_count = 0; // clamped to max_channels
+    uint8_t channel_count = 0; // clamped to kMaxChannels
     uint8_t schedule_tables = 0;
     uint8_t schedule_entries = 0;
     uint32_t features = 0; // LIN_USB_FEATURE_*
@@ -77,15 +77,15 @@ struct LindeDevice
     std::mutex open_mutex;
     int open_count = 0;
 
-    std::shared_mutex handle_lock; // transfers shared, device_close unique
+    std::shared_mutex handle_lock; // transfers shared, DeviceClose unique
     std::mutex write_mutex;        // one shared bulk OUT endpoint
     std::mutex control_mutex;      // EP0
 
     std::mutex queue_mutex; // guards the three arrays below
     std::condition_variable queue_cond;
-    std::array<std::deque<lin_usb_host_frame_t>, max_channels> rx_queues;
-    std::array<bool, max_channels> channel_open{};
-    std::array<uint64_t, max_channels> rx_overruns{};
+    std::array<std::deque<lin_usb_host_frame_t>, kMaxChannels> rx_queues;
+    std::array<bool, kMaxChannels> channel_open{};
+    std::array<uint64_t, kMaxChannels> rx_overruns{};
 
     // Written on first open, before any listener of this device runs; read by listeners.
     uint32_t device_start_ms = 0;
@@ -105,72 +105,72 @@ struct LindeChannel
     std::atomic<uint64_t> rx_errors{0};
     std::atomic<uint64_t> tx_errors{0};
     std::atomic<uint32_t> device_dropped{0}; // refreshed by stats()
-    std::array<uint8_t, max_tables> table_entry_counts{};
+    std::array<uint8_t, kMaxTables> table_entry_counts{};
 };
 
 // Rebuilt by enumerate (main thread, no measurement running); open() looks devices up here.
 std::vector<std::shared_ptr<LindeDevice>> devices;
 
 template <class T>
-bool control_out(LindeDevice& d, uint8_t breq, uint16_t value, const T& data)
+bool ControlOut(LindeDevice& d, uint8_t breq, uint16_t value, const T& data)
 {
     std::shared_lock handle(d.handle_lock);
     std::lock_guard lock(d.control_mutex);
-    return usb_vendor_control_out(d.usb, breq, value, &data, sizeof(T), ctrl_timeout_ms) == UsbStatus::Ok;
+    return UsbVendorControlOut(d.usb, breq, value, &data, sizeof(T), kCtrlTimeoutMs) == UsbStatus::kOk;
 }
 
-bool control_in(LindeDevice& d, uint8_t breq, uint16_t value, void* data, uint16_t len)
+bool ControlIn(LindeDevice& d, uint8_t breq, uint16_t value, void* data, uint16_t len)
 {
     std::shared_lock handle(d.handle_lock);
     std::lock_guard lock(d.control_mutex);
-    return usb_vendor_control_in(d.usb, breq, value, data, len, ctrl_timeout_ms) == UsbStatus::Ok;
+    return UsbVendorControlIn(d.usb, breq, value, data, len, kCtrlTimeoutMs) == UsbStatus::kOk;
 }
 
-bool send_frame(LindeDevice& d, const lin_usb_host_frame_t& frame)
+bool SendFrame(LindeDevice& d, const lin_usb_host_frame_t& frame)
 {
     std::shared_lock handle(d.handle_lock);
     std::lock_guard lock(d.write_mutex);
-    return usb_vendor_bulk_write(d.usb, &frame, sizeof(frame), ctrl_timeout_ms) == UsbStatus::Ok;
+    return UsbVendorBulkWrite(d.usb, &frame, sizeof(frame), kCtrlTimeoutMs) == UsbStatus::kOk;
 }
 
-bool set_mode(LindeDevice& d, uint8_t ch, uint8_t mode)
+bool SetMode(LindeDevice& d, uint8_t ch, uint8_t mode)
 {
-    return control_out(d, LIN_USB_BREQ_MODE, ch, lin_usb_mode_t{.mode = mode});
+    return ControlOut(d, LIN_USB_BREQ_MODE, ch, lin_usb_mode_t{.mode = mode});
 }
 
-bool schedule_start(LindeDevice& d, uint8_t ch, uint8_t table, uint8_t entry_count)
+bool ScheduleStart(LindeDevice& d, uint8_t ch, uint8_t table, uint8_t entry_count)
 {
-    return control_out(d, LIN_USB_BREQ_MODE, ch,
+    return ControlOut(d, LIN_USB_BREQ_MODE, ch,
                        lin_usb_mode_t{.mode = LIN_USB_MODE_START, .table_id = table, .entry_count = entry_count});
 }
 
-bool upload_schedule_entry(LindeDevice& d, uint8_t ch, uint8_t table, uint8_t slot, lin_usb_schedule_entry_t entry)
+bool UploadScheduleEntry(LindeDevice& d, uint8_t ch, uint8_t table, uint8_t slot, lin_usb_schedule_entry_t entry)
 {
     entry.table_id = table;
     // wValue: slot index in the high byte, channel in the low byte
-    return control_out(d, LIN_USB_BREQ_SCHEDULE, static_cast<uint16_t>((slot << 8) | ch), entry);
+    return ControlOut(d, LIN_USB_BREQ_SCHEDULE, static_cast<uint16_t>((slot << 8) | ch), entry);
 }
 
-bool device_open(LindeDevice& d)
+bool DeviceOpen(LindeDevice& d)
 {
-    if (!usb_vendor_open(d.usb, usb_id, d.index))
+    if (!UsbVendorOpen(d.usb, kUsbId, d.index))
     {
         return false;
     }
     lin_usb_device_config_t cfg{};
-    if (!control_in(d, LIN_USB_BREQ_DEVICE_CONFIG, 0, &cfg, sizeof(cfg)))
+    if (!ControlIn(d, LIN_USB_BREQ_DEVICE_CONFIG, 0, &cfg, sizeof(cfg)))
     {
-        usb_vendor_close(d.usb);
+        UsbVendorClose(d.usb);
         return false;
     }
     // Unsigned so icount 0xFF cannot wrap to zero channels.
     const unsigned reported = cfg.icount + 1u;
-    if (reported > max_channels)
+    if (reported > kMaxChannels)
     {
-        log_warning(std::format("LindeAPI: device reports {} channels, only the first {} are supported", reported,
-                                max_channels));
+        LogWarning(std::format("LindeAPI: device reports {} channels, only the first {} are supported", reported,
+                                kMaxChannels));
     }
-    d.channel_count = static_cast<uint8_t>(std::min<unsigned>(reported, max_channels));
+    d.channel_count = static_cast<uint8_t>(std::min<unsigned>(reported, kMaxChannels));
     d.schedule_tables = cfg.schedule_tables;
     // Older firmware leaves the field zero; fall back to the historic value.
     d.schedule_entries = cfg.schedule_entries ? cfg.schedule_entries : uint8_t{LIN_USB_MAX_SCHEDULE_ENTRIES};
@@ -188,34 +188,34 @@ bool device_open(LindeDevice& d)
     return true;
 }
 
-void device_close(LindeDevice& d)
+void DeviceClose(LindeDevice& d)
 {
     std::unique_lock lock(d.handle_lock);
-    usb_vendor_close(d.usb);
+    UsbVendorClose(d.usb);
     d.channel_count = 0;
 }
 
-void reader_loop(std::stop_token stop, LindeDevice& d)
+void ReaderLoop(std::stop_token stop, LindeDevice& d)
 {
     bool error_logged = false;
     while (!stop.stop_requested())
     {
         lin_usb_host_frame_t frame{};
         int transferred = 0;
-        const UsbStatus status = usb_vendor_bulk_read(d.usb, &frame, sizeof(frame), transferred, bulk_timeout_ms);
-        if (status == UsbStatus::Timeout)
+        const UsbStatus status = UsbVendorBulkRead(d.usb, &frame, sizeof(frame), transferred, kBulkTimeoutMs);
+        if (status == UsbStatus::kTimeout)
         {
             continue;
         }
-        if (status != UsbStatus::Ok)
+        if (status != UsbStatus::kOk)
         {
             // An unplugged device fails immediately: log once and back off.
             if (!error_logged)
             {
-                log_error(std::format("LindeAPI: USB read failed: {}", usb_vendor_last_error(d.usb)));
+                LogError(std::format("LindeAPI: USB read failed: {}", UsbVendorLastError(d.usb)));
                 error_logged = true;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(bulk_timeout_ms));
+            std::this_thread::sleep_for(std::chrono::milliseconds(kBulkTimeoutMs));
             continue;
         }
         error_logged = false;
@@ -226,7 +226,7 @@ void reader_loop(std::stop_token stop, LindeDevice& d)
         const uint8_t ch = frame.channel;
         if (ch >= d.channel_count)
         {
-            log_error(std::format("LindeAPI: received frame for invalid channel {}", ch));
+            LogError(std::format("LindeAPI: received frame for invalid channel {}", ch));
             continue;
         }
         std::lock_guard lock(d.queue_mutex);
@@ -236,7 +236,7 @@ void reader_loop(std::stop_token stop, LindeDevice& d)
             continue;
         }
         auto& q = d.rx_queues[ch];
-        if (q.size() >= max_queued_frames)
+        if (q.size() >= kMaxQueuedFrames)
         {
             q.pop_front();
             ++d.rx_overruns[ch];
@@ -246,7 +246,7 @@ void reader_loop(std::stop_token stop, LindeDevice& d)
     }
 }
 
-void reader_stop(LindeDevice& d)
+void ReaderStop(LindeDevice& d)
 {
     d.reader = {};
     std::lock_guard lock(d.queue_mutex);
@@ -256,7 +256,7 @@ void reader_stop(LindeDevice& d)
     }
 }
 
-void set_channel_open(LindeDevice& d, uint8_t ch, bool open)
+void SetChannelOpen(LindeDevice& d, uint8_t ch, bool open)
 {
     std::lock_guard lock(d.queue_mutex);
     d.channel_open[ch] = open;
@@ -268,60 +268,60 @@ void set_channel_open(LindeDevice& d, uint8_t ch, bool open)
     d.queue_cond.notify_all();
 }
 
-void reset_timestamp_epoch(LindeDevice& d)
+void ResetTimestampEpoch(LindeDevice& d)
 {
     uint32_t ts = 0;
     // The device clock is shared by all channels; channel 0 always exists.
-    const bool ok = control_in(d, LIN_USB_BREQ_TIMESTAMP, 0, &ts, sizeof(ts));
+    const bool ok = ControlIn(d, LIN_USB_BREQ_TIMESTAMP, 0, &ts, sizeof(ts));
     d.device_start_ms = ts;
-    d.host_start_ns = now_ns();
+    d.host_start_ns = NowNs();
     d.timestamp_valid = ok && (d.features & LIN_USB_FEATURE_TIMESTAMP);
 }
 
 // Undoes a channel's claim on its device; caller holds open_mutex.
-void release_device(LindeDevice& d, uint8_t ch)
+void ReleaseDevice(LindeDevice& d, uint8_t ch)
 {
-    set_channel_open(d, ch, false);
+    SetChannelOpen(d, ch, false);
     if (--d.open_count == 0)
     {
-        reader_stop(d);
-        device_close(d);
+        ReaderStop(d);
+        DeviceClose(d);
     }
 }
 
-std::string iface_name(int device, int ch)
+std::string IfaceName(int device, int ch)
 {
     return std::format("Linde{}_CH{}", device, ch);
 }
 
-void linde_enumerate(std::vector<IfaceInfo>& out)
+void LindeEnumerate(std::vector<IfaceInfo>& out)
 {
     devices.clear();
     // 1d50:606f is also gs_usb, so only devices that expose the LIN interface count.
-    const int count = usb_vendor_count(usb_id);
+    const int count = UsbVendorCount(kUsbId);
     for (int i = 0; i < count; ++i)
     {
         auto dev = std::make_shared<LindeDevice>();
         dev->index = i;
         // Brief open to read the channel count; channels reopen on measurement start.
-        if (!device_open(*dev))
+        if (!DeviceOpen(*dev))
         {
-            log_warning(std::format("LindeAPI: cannot open device {}: {}", i, usb_vendor_last_error(dev->usb)));
+            LogWarning(std::format("LindeAPI: cannot open device {}: {}", i, UsbVendorLastError(dev->usb)));
             continue;
         }
         const uint32_t sw = dev->sw_version; // major << 16 | minor << 8 | patch
         const std::string version =
             std::format("{}.{}.{} (HW {})", (sw >> 16) & 0xFFu, (sw >> 8) & 0xFFu, sw & 0xFFu, dev->hw_version);
         const uint8_t channels = dev->channel_count;
-        device_close(*dev);
+        DeviceClose(*dev);
         for (uint8_t ch = 0; ch < channels; ++ch)
         {
             IfaceInfo info{
-                .name = iface_name(i, ch),
+                .name = IfaceName(i, ch),
                 .details = std::format("LIN Interface CH{}", ch),
                 .version = version,
-                .bus_type = BusType::LIN,
-                .capabilities = iface_cap::lin_master | iface_cap::lin_slave,
+                .bus_type = BusType::kLin,
+                .capabilities = iface_cap::kLinMaster | iface_cap::kLinSlave,
             };
             for (unsigned rate : {1200u, 2400u, 4800u, 9600u, 10417u, 19200u, 20000u})
             {
@@ -334,7 +334,7 @@ void linde_enumerate(std::vector<IfaceInfo>& out)
 }
 
 // Payload the device transmits for a publisher slot, from the configured frame defaults.
-void fill_default_payload(const IfaceConfig& config, lin_usb_schedule_entry_t& se)
+void FillDefaultPayload(const IfaceConfig& config, lin_usb_schedule_entry_t& se)
 {
     if (auto it = config.lin_frame_defaults.find(se.lin_id); it != config.lin_frame_defaults.end())
     {
@@ -343,15 +343,15 @@ void fill_default_payload(const IfaceConfig& config, lin_usb_schedule_entry_t& s
 }
 
 // Master: uploads the LDF schedule tables and starts the selected one.
-void upload_master_schedule(LindeChannel& c, const IfaceConfig& config, const LinDb& ldb)
+void UploadMasterSchedule(LindeChannel& c, const IfaceConfig& config, const LinDb& ldb)
 {
     LindeDevice& d = *c.dev;
-    const int device_tables = d.schedule_tables > 0 ? d.schedule_tables : max_tables;
+    const int device_tables = d.schedule_tables > 0 ? d.schedule_tables : kMaxTables;
     const int ldf_tables = static_cast<int>(ldb.schedule_tables.size());
-    const int table_count = std::min({ldf_tables, device_tables, static_cast<int>(max_tables)});
+    const int table_count = std::min({ldf_tables, device_tables, static_cast<int>(kMaxTables)});
     if (ldf_tables > table_count)
     {
-        log_warning(std::format("LindeAPI: LDF has {} schedule tables, device supports {}; extra tables ignored",
+        LogWarning(std::format("LindeAPI: LDF has {} schedule tables, device supports {}; extra tables ignored",
                                 ldf_tables, table_count));
     }
     for (int t = 0; t < table_count; ++t)
@@ -360,7 +360,7 @@ void upload_master_schedule(LindeChannel& c, const IfaceConfig& config, const Li
         const int entry_count = std::min(static_cast<int>(entries.size()), static_cast<int>(d.schedule_entries));
         if (static_cast<int>(entries.size()) > entry_count)
         {
-            log_warning(std::format("LindeAPI: schedule table {} has {} entries, device supports {}; extra entries ignored",
+            LogWarning(std::format("LindeAPI: schedule table {} has {} entries, device supports {}; extra entries ignored",
                                     t, entries.size(), d.schedule_entries));
         }
         for (int s = 0; s < entry_count; ++s)
@@ -376,33 +376,33 @@ void upload_master_schedule(LindeChannel& c, const IfaceConfig& config, const Li
             };
             if (le.is_master_publisher)
             {
-                fill_default_payload(config, se);
+                FillDefaultPayload(config, se);
             }
-            if (!upload_schedule_entry(d, c.ch, static_cast<uint8_t>(t), static_cast<uint8_t>(s), se))
+            if (!UploadScheduleEntry(d, c.ch, static_cast<uint8_t>(t), static_cast<uint8_t>(s), se))
             {
-                log_warning(std::format("LindeAPI: uploadScheduleEntry failed for table {} slot {}", t, s));
+                LogWarning(std::format("LindeAPI: uploadScheduleEntry failed for table {} slot {}", t, s));
             }
         }
         c.table_entry_counts[static_cast<std::size_t>(t)] = static_cast<uint8_t>(entry_count);
     }
     if (table_count == 0)
     {
-        log_warning("LindeAPI: LDF has no schedule tables, master schedule not started");
+        LogWarning("LindeAPI: LDF has no schedule tables, master schedule not started");
         return;
     }
     const auto active = static_cast<uint8_t>(std::clamp(static_cast<int>(config.lin_schedule_table_index), 0, table_count - 1));
-    if (!schedule_start(d, c.ch, active, c.table_entry_counts[active]))
+    if (!ScheduleStart(d, c.ch, active, c.table_entry_counts[active]))
     {
-        log_warning(std::format("LindeAPI: scheduleStart failed: {}", usb_vendor_last_error(d.usb)));
+        LogWarning(std::format("LindeAPI: scheduleStart failed: {}", UsbVendorLastError(d.usb)));
     }
 }
 
 // Slave: the firmware only reacts to PIDs in the active table. Frames this node publishes
 // go in as publisher entries (it answers them), every other LDF frame as a subscriber
 // entry so it is reported. Deduplicated by id; if slots run out, publishing wins.
-void upload_slave_schedule(LindeChannel& c, const IfaceConfig& config, const LinDb* ldb)
+void UploadSlaveSchedule(LindeChannel& c, const IfaceConfig& config, const LinDb* ldb)
 {
-    constexpr uint8_t slave_table = 0;
+    constexpr uint8_t kSlaveTable = 0;
     LindeDevice& d = *c.dev;
     const unsigned max_slots = d.schedule_entries;
     uint8_t slot = 0;
@@ -434,11 +434,11 @@ void upload_slave_schedule(LindeChannel& c, const IfaceConfig& config, const Lin
                     };
                     if (publisher_pass)
                     {
-                        fill_default_payload(config, se);
+                        FillDefaultPayload(config, se);
                     }
-                    if (!upload_schedule_entry(d, c.ch, slave_table, slot, se))
+                    if (!UploadScheduleEntry(d, c.ch, kSlaveTable, slot, se))
                     {
-                        log_warning(std::format("LindeAPI: uploadScheduleEntry failed for slave slot {}", slot));
+                        LogWarning(std::format("LindeAPI: uploadScheduleEntry failed for slave slot {}", slot));
                     }
                     ++slot;
                 }
@@ -446,32 +446,32 @@ void upload_slave_schedule(LindeChannel& c, const IfaceConfig& config, const Lin
         }
         if (dropped > 0)
         {
-            log_warning(std::format(
+            LogWarning(std::format(
                 "LindeAPI: LDF has more frames than the device's {} slave slots, {} frame(s) not observable", max_slots,
                 dropped));
         }
     }
     // Start even with no frames: the slave still reports diagnostic frames.
-    c.table_entry_counts[slave_table] = slot;
-    schedule_start(d, c.ch, slave_table, slot);
+    c.table_entry_counts[kSlaveTable] = slot;
+    ScheduleStart(d, c.ch, kSlaveTable, slot);
 }
 
 // Channel configuration after the device is open; false = release the claim.
-bool configure_channel(LindeChannel& c, const IfaceConfig& config)
+bool ConfigureChannel(LindeChannel& c, const IfaceConfig& config)
 {
     LindeDevice& d = *c.dev;
-    set_channel_open(d, c.ch, true);
-    control_out(d, LIN_USB_BREQ_HOST_FORMAT, c.ch, lin_usb_host_config_t{.byte_order = 0xEF});
+    SetChannelOpen(d, c.ch, true);
+    ControlOut(d, LIN_USB_BREQ_HOST_FORMAT, c.ch, lin_usb_host_config_t{.byte_order = 0xEF});
 
-    const bool master = config.lin_node_mode == LinNodeMode::Master;
-    const bool listen_only = config.lin_listen_only || config.lin_node_mode == LinNodeMode::Monitor;
+    const bool master = config.lin_node_mode == LinNodeMode::kMaster;
+    const bool listen_only = config.lin_listen_only || config.lin_node_mode == LinNodeMode::kMonitor;
 
-    constexpr uint8_t protocol_map[] = {LIN_USB_VERSION_1_3, LIN_USB_VERSION_2_0, LIN_USB_VERSION_2_1,
+    constexpr uint8_t kProtocolMap[] = {LIN_USB_VERSION_1_3, LIN_USB_VERSION_2_0, LIN_USB_VERSION_2_1,
                                         LIN_USB_VERSION_2_2, LIN_USB_VERSION_2_2A};
     const auto protocol = static_cast<std::size_t>(config.lin_protocol);
     lin_usb_bus_config_t bus{
         .baudrate = config.lin_baudrate,
-        .lin_version = protocol < std::size(protocol_map) ? protocol_map[protocol] : uint8_t{LIN_USB_VERSION_2_1},
+        .lin_version = protocol < std::size(kProtocolMap) ? kProtocolMap[protocol] : uint8_t{LIN_USB_VERSION_2_1},
         .break_length = 13, // standard LIN break
         .timebase_ms = config.lin_timebase_ms,
         .jitter_us = config.lin_jitter_us,
@@ -482,7 +482,7 @@ bool configure_channel(LindeChannel& c, const IfaceConfig& config)
         bus.flags |= LIN_USB_FLAG_LISTEN_ONLY;
         if (!(d.features & LIN_USB_FEATURE_LISTEN_ONLY))
         {
-            log_warning("LindeAPI: device does not support listen-only mode, it will act as a silent slave instead");
+            LogWarning("LindeAPI: device does not support listen-only mode, it will act as a silent slave instead");
         }
     }
 
@@ -490,16 +490,16 @@ bool configure_channel(LindeChannel& c, const IfaceConfig& config)
     if (!config.lin_ldf_path.empty())
     {
         ldb = std::make_unique<LinDb>();
-        if (!lin_db_load(*ldb, config.lin_ldf_path))
+        if (!LinDbLoad(*ldb, config.lin_ldf_path))
         {
             ldb.reset();
         }
     }
     if (ldb)
     {
-        const std::string diag_node = lin_db_diag_node(*ldb, master, config.lin_slave_node);
-        const LinDiagTiming timing = lin_db_diag_timing(*ldb, diag_node);
-        bus.slave_nad = lin_db_node_nad(*ldb, diag_node);
+        const std::string diag_node = LinDbDiagNode(*ldb, master, config.lin_slave_node);
+        const LinDiagTiming timing = LinDbDiagTiming(*ldb, diag_node);
+        bus.slave_nad = LinDbNodeNad(*ldb, diag_node);
         bus.diag_stmin_ms = timing.st_min_ms;
         bus.diag_p2min_ms = timing.p2_min_ms;
         bus.diag_nas_ms = timing.n_as_ms;
@@ -508,14 +508,14 @@ bool configure_channel(LindeChannel& c, const IfaceConfig& config)
 
     // Stop first: the channel may still run from an earlier session, and the bus config
     // reprograms the UART and drops the previous schedule.
-    if (!set_mode(d, c.ch, LIN_USB_MODE_STOP))
+    if (!SetMode(d, c.ch, LIN_USB_MODE_STOP))
     {
-        log_error(std::format("LindeAPI: setMode failed: {}", usb_vendor_last_error(d.usb)));
+        LogError(std::format("LindeAPI: setMode failed: {}", UsbVendorLastError(d.usb)));
         return false;
     }
-    if (!control_out(d, LIN_USB_BREQ_BAUDRATE, c.ch, bus))
+    if (!ControlOut(d, LIN_USB_BREQ_BAUDRATE, c.ch, bus))
     {
-        log_error(std::format("LindeAPI: setBusConfig failed: {}", usb_vendor_last_error(d.usb)));
+        LogError(std::format("LindeAPI: setBusConfig failed: {}", UsbVendorLastError(d.usb)));
         return false;
     }
 
@@ -523,34 +523,34 @@ bool configure_channel(LindeChannel& c, const IfaceConfig& config)
     if (listen_only)
     {
         // Monitor: no schedule; entry_count 0 leaves the device's tables untouched.
-        if (!schedule_start(d, c.ch, 0, 0))
+        if (!ScheduleStart(d, c.ch, 0, 0))
         {
-            log_warning(std::format("LindeAPI: start (listen-only) failed: {}", usb_vendor_last_error(d.usb)));
+            LogWarning(std::format("LindeAPI: start (listen-only) failed: {}", UsbVendorLastError(d.usb)));
         }
     }
     else if (master && ldb)
     {
-        upload_master_schedule(c, config, *ldb);
+        UploadMasterSchedule(c, config, *ldb);
     }
     else if (!master)
     {
-        upload_slave_schedule(c, config, ldb.get());
+        UploadSlaveSchedule(c, config, ldb.get());
     }
     return true;
 }
 
-bool linde_open(Iface& iface, const IfaceConfig& config)
+bool LindeOpen(Iface& iface, const IfaceConfig& config)
 {
     int dev_index = -1;
     int ch = -1;
-    if (std::sscanf(iface.info.name.c_str(), "Linde%d_CH%d", &dev_index, &ch) != 2 || ch < 0 || ch >= max_channels)
+    if (std::sscanf(iface.info.name.c_str(), "Linde%d_CH%d", &dev_index, &ch) != 2 || ch < 0 || ch >= kMaxChannels)
     {
         return false;
     }
     const auto it = std::ranges::find_if(devices, [&](const auto& d) { return d->index == dev_index; });
     if (it == devices.end())
     {
-        log_error(std::format("LindeAPI: device {} not found, rescan interfaces", dev_index));
+        LogError(std::format("LindeAPI: device {} not found, rescan interfaces", dev_index));
         return false;
     }
     auto c = std::make_unique<LindeChannel>();
@@ -561,64 +561,64 @@ bool linde_open(Iface& iface, const IfaceConfig& config)
     std::lock_guard lock(d.open_mutex);
     if (d.open_count == 0)
     {
-        if (!device_open(d))
+        if (!DeviceOpen(d))
         {
-            log_error(std::format("LindeAPI: open failed: {}", usb_vendor_last_error(d.usb)));
+            LogError(std::format("LindeAPI: open failed: {}", UsbVendorLastError(d.usb)));
             return false;
         }
-        d.reader = std::jthread(reader_loop, std::ref(d));
-        reset_timestamp_epoch(d);
+        d.reader = std::jthread(ReaderLoop, std::ref(d));
+        ResetTimestampEpoch(d);
     }
     ++d.open_count;
     if (c->ch >= d.channel_count)
     {
-        log_error(std::format("LindeAPI: channel {} not available (device has {})", ch, d.channel_count));
-        release_device(d, c->ch);
+        LogError(std::format("LindeAPI: channel {} not available (device has {})", ch, d.channel_count));
+        ReleaseDevice(d, c->ch);
         return false;
     }
-    if (!configure_channel(*c, config))
+    if (!ConfigureChannel(*c, config))
     {
-        release_device(d, c->ch);
+        ReleaseDevice(d, c->ch);
         return false;
     }
-    iface_set_impl(iface, std::move(c));
+    IfaceSetImpl(iface, std::move(c));
     return true;
 }
 
-void linde_close(Iface& iface)
+void LindeClose(Iface& iface)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
+    auto& c = IfaceImpl<LindeChannel>(iface);
     LindeDevice& d = *c.dev;
     std::lock_guard lock(d.open_mutex);
-    set_mode(d, c.ch, LIN_USB_MODE_STOP);
-    release_device(d, c.ch);
+    SetMode(d, c.ch, LIN_USB_MODE_STOP);
+    ReleaseDevice(d, c.ch);
 }
 
 // LIN has no immediate transmit: this sets the payload the matching publisher slot sends on
 // its next schedule event. The device acknowledges it (see read()); TX is counted when the
 // frame actually goes out.
-bool linde_send(Iface& iface, const BusMessage& msg)
+bool LindeSend(Iface& iface, const BusMessage& msg)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
+    auto& c = IfaceImpl<LindeChannel>(iface);
     lin_usb_host_frame_t frame{
         .lin_id = static_cast<uint8_t>(msg.id),
         .channel = c.ch,
         .dlc = static_cast<uint8_t>(std::min<int>(msg.len, 8)),
-        .flags = has_flag(msg, bus_flag::lin_sleep) ? uint8_t{LIN_USB_FRAME_FLAG_SLEEP} : uint8_t{0},
+        .flags = HasFlag(msg, bus_flag::kLinSleep) ? uint8_t{LIN_USB_FRAME_FLAG_SLEEP} : uint8_t{0},
     };
     std::memcpy(frame.data, msg.data.data(), frame.dlc);
-    if (!send_frame(*c.dev, frame))
+    if (!SendFrame(*c.dev, frame))
     {
         ++c.tx_errors;
-        log_error(std::format("LindeAPI: set frame data failed: {}", usb_vendor_last_error(c.dev->usb)));
+        LogError(std::format("LindeAPI: set frame data failed: {}", UsbVendorLastError(c.dev->usb)));
         return false;
     }
     return true;
 }
 
-int linde_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
+int LindeRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
+    auto& c = IfaceImpl<LindeChannel>(iface);
     LindeDevice& d = *c.dev;
     std::array<lin_usb_host_frame_t, 64> frames;
     std::size_t count = 0;
@@ -644,20 +644,20 @@ int linde_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
             if (f.flags & LIN_USB_FRAME_FLAG_ERROR)
             {
                 ++c.tx_errors;
-                log_warning(std::format(
+                LogWarning(std::format(
                     "LindeAPI: LIN ID 0x{:02x} is not a publisher frame in the running schedule, data not updated",
                     f.lin_id));
             }
             continue;
         }
         BusMessage& m = out[n++];
-        linde_frame_to_message(f, m);
+        LindeFrameToMessage(f, m);
         m.iface = iface.index;
         m.ts_ns = (f.timestamp_ms != 0 && d.timestamp_valid)
                       ? d.host_start_ns + (static_cast<int64_t>(f.timestamp_ms) - d.device_start_ms) * 1'000'000
-                      : now_ns();
-        ++(has_flag(m, bus_flag::tx) ? c.tx : c.rx);
-        if (is_error_frame(m))
+                      : NowNs();
+        ++(HasFlag(m, bus_flag::kTx) ? c.tx : c.rx);
+        if (IsErrorFrame(m))
         {
             ++c.rx_errors;
         }
@@ -665,21 +665,21 @@ int linde_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
     return n;
 }
 
-void linde_stats(Iface& iface, IfaceStats& out)
+void LindeStats(Iface& iface, IfaceStats& out)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
+    auto& c = IfaceImpl<LindeChannel>(iface);
     LindeDevice& d = *c.dev;
     out.rx_frames = c.rx;
     out.tx_frames = c.tx;
     out.rx_errors = c.rx_errors;
     out.tx_errors = c.tx_errors;
-    out.state = IfaceState::Ok;
+    out.state = IfaceState::kOk;
     if (d.features & LIN_USB_FEATURE_BUS_STATE)
     {
         lin_usb_bus_state_t hw{};
-        if (!control_in(d, LIN_USB_BREQ_BUS_STATE, c.ch, &hw, sizeof(hw)))
+        if (!ControlIn(d, LIN_USB_BREQ_BUS_STATE, c.ch, &hw, sizeof(hw)))
         {
-            out.state = IfaceState::Unknown;
+            out.state = IfaceState::kUnknown;
         }
         else
         {
@@ -687,23 +687,23 @@ void linde_stats(Iface& iface, IfaceStats& out)
             switch (hw.state)
             {
             case LIN_USB_BUS_STATE_OK:
-                out.state = IfaceState::Ok;
+                out.state = IfaceState::kOk;
                 break;
             case LIN_USB_BUS_STATE_PASSIVE:
-                out.state = IfaceState::Passive;
+                out.state = IfaceState::kPassive;
                 break;
             case LIN_USB_BUS_STATE_BUS_OFF:
-                out.state = IfaceState::BusOff;
+                out.state = IfaceState::kBusOff;
                 break;
             case LIN_USB_BUS_STATE_ERROR:
-                out.state = IfaceState::Warning;
+                out.state = IfaceState::kWarning;
                 break;
             case LIN_USB_BUS_STATE_STOPPED:
             case LIN_USB_BUS_STATE_SLEEPING: // open, bus idle until the next wakeup
-                out.state = IfaceState::Stopped;
+                out.state = IfaceState::kStopped;
                 break;
             default:
-                out.state = IfaceState::Unknown;
+                out.state = IfaceState::kUnknown;
                 break;
             }
         }
@@ -714,88 +714,88 @@ void linde_stats(Iface& iface, IfaceStats& out)
 }
 
 // The LIN ops below may be called from the UI; like iface_send they need the interface open.
-void linde_sleep_wakeup(Iface& iface, bool wakeup)
+void LindeSleepWakeup(Iface& iface, bool wakeup)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
-    control_out(*c.dev, LIN_USB_BREQ_SLEEP_WAKEUP, c.ch,
+    auto& c = IfaceImpl<LindeChannel>(iface);
+    ControlOut(*c.dev, LIN_USB_BREQ_SLEEP_WAKEUP, c.ch,
                 lin_usb_sleep_wakeup_t{.command = wakeup ? uint8_t{1} : uint8_t{0}});
 }
 
-void linde_set_schedule(Iface& iface, uint8_t table)
+void LindeSetSchedule(Iface& iface, uint8_t table)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
-    if (table >= max_tables)
+    auto& c = IfaceImpl<LindeChannel>(iface);
+    if (table >= kMaxTables)
     {
-        log_warning(std::format("LindeAPI: schedule table {} out of range", table));
+        LogWarning(std::format("LindeAPI: schedule table {} out of range", table));
         return;
     }
-    set_mode(*c.dev, c.ch, LIN_USB_MODE_STOP);
+    SetMode(*c.dev, c.ch, LIN_USB_MODE_STOP);
     if (c.table_entry_counts[table] > 0)
     {
-        schedule_start(*c.dev, c.ch, table, c.table_entry_counts[table]);
+        ScheduleStart(*c.dev, c.ch, table, c.table_entry_counts[table]);
     }
 }
 
-void linde_diag_request(Iface& iface, uint8_t nad, std::span<const uint8_t> data)
+void LindeDiagRequest(Iface& iface, uint8_t nad, std::span<const uint8_t> data)
 {
-    auto& c = iface_impl<LindeChannel>(iface);
+    auto& c = IfaceImpl<LindeChannel>(iface);
     lin_usb_host_frame_t frame{.lin_id = 0x3C, .channel = c.ch, .dlc = 8}; // MasterReq
     frame.data[0] = nad;
     std::copy_n(data.begin(), std::min<std::size_t>(data.size(), 7), frame.data + 1);
-    send_frame(*c.dev, frame);
+    SendFrame(*c.dev, frame);
 }
 
 } // namespace
 
-void linde_frame_to_message(const lin_usb_host_frame_t& f, BusMessage& m) noexcept
+void LindeFrameToMessage(const lin_usb_host_frame_t& f, BusMessage& m) noexcept
 {
     m = BusMessage{
         // The firmware reports the protected id (parity in bits 6/7); BusMessage carries the plain id.
         .id = f.lin_id & 0x3Fu,
-        .type = BusType::LIN,
+        .type = BusType::kLin,
     };
-    set_length(m, std::min<int>(f.dlc, 8));
+    SetLength(m, std::min<int>(f.dlc, 8));
     std::memcpy(m.data.data(), f.data, m.len);
     // Every frame arrives with echo_id RX; SUBSCRIBER clear = this node put the data on the bus.
     if (!(f.flags & LIN_USB_FRAME_FLAG_SUBSCRIBER))
     {
-        m.flags |= bus_flag::tx;
+        m.flags |= bus_flag::kTx;
     }
     if (f.flags & LIN_USB_FRAME_FLAG_SLEEP)
     {
-        m.flags |= bus_flag::lin_sleep;
+        m.flags |= bus_flag::kLinSleep;
     }
     if (f.flags & LIN_USB_FRAME_FLAG_WAKEUP)
     {
-        m.flags |= bus_flag::lin_wakeup;
+        m.flags |= bus_flag::kLinWakeup;
     }
     if (f.flags & LIN_USB_FRAME_FLAG_ERROR)
     {
         // An unanswered frame also leaves VALID clear, so only an answered one has a checksum error.
         if (!(f.flags & LIN_USB_FRAME_FLAG_RESPONDED))
         {
-            m.errors = bus_error::lin_not_responded;
+            m.errors = bus_error::kLinNotResponded;
         }
         else if (!(f.flags & LIN_USB_FRAME_FLAG_VALID))
         {
-            m.errors = bus_error::lin_checksum_error;
+            m.errors = bus_error::kLinChecksumError;
         }
         else
         {
-            m.errors = bus_error::generic;
+            m.errors = bus_error::kGeneric;
         }
     }
 }
 
-extern const DriverOps linde_driver = {
+extern const DriverOps kLindeDriver = {
     .name = "LindeAPI",
-    .enumerate = linde_enumerate,
-    .open = linde_open,
-    .close = linde_close,
-    .send = linde_send,
-    .read = linde_read,
-    .stats = linde_stats,
-    .lin_sleep_wakeup = linde_sleep_wakeup,
-    .lin_set_schedule = linde_set_schedule,
-    .lin_diag_request = linde_diag_request,
+    .enumerate = LindeEnumerate,
+    .open = LindeOpen,
+    .close = LindeClose,
+    .send = LindeSend,
+    .read = LindeRead,
+    .stats = LindeStats,
+    .lin_sleep_wakeup = LindeSleepWakeup,
+    .lin_set_schedule = LindeSetSchedule,
+    .lin_diag_request = LindeDiagRequest,
 };

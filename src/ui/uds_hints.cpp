@@ -27,7 +27,7 @@
 // ponytail: the rules are from ISO 14229-1:2013 / 15765-2:2016 / 15765-4 as remembered, not checked
 // against the texts; correct a range here when the standard says otherwise.
 
-std::optional<uint32_t> uds_parse_hex_id(std::string_view s)
+std::optional<uint32_t> UdsParseHexId(std::string_view s)
 {
     while (!s.empty() && s.front() == ' ')
     {
@@ -39,27 +39,27 @@ std::optional<uint32_t> uds_parse_hex_id(std::string_view s)
     }
     uint32_t v = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v, 16);
-    if (ec != std::errc{} || end != s.data() + s.size() || v > can_id_mask_extended)
+    if (ec != std::errc{} || end != s.data() + s.size() || v > kCanIdMaskExtended)
     {
         return std::nullopt;
     }
     return v;
 }
 
-std::optional<uint8_t> uds_parse_u8_hex(std::string_view s)
+std::optional<uint8_t> UdsParseU8Hex(std::string_view s)
 {
-    const auto v = uds_parse_hex_id(s);
+    const auto v = UdsParseHexId(s);
     return v && *v <= 0xFF ? std::optional<uint8_t>(static_cast<uint8_t>(*v)) : std::nullopt;
 }
 
-int uds_parse_int(std::string_view s, int fallback)
+int UdsParseInt(std::string_view s, int fallback)
 {
     int v = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
     return ec == std::errc{} && end == s.data() + s.size() && v >= 0 ? v : fallback;
 }
 
-std::string uds_hint_ids(uint32_t tx, uint32_t rx, bool extended)
+std::string UdsHintIds(uint32_t tx, uint32_t rx, bool extended)
 {
     if (tx == rx)
     {
@@ -98,13 +98,13 @@ std::string uds_hint_ids(uint32_t tx, uint32_t rx, bool extended)
     return {};
 }
 
-std::string uds_hint_byte(std::string_view text, uint8_t fallback, bool empty_ok)
+std::string UdsHintByte(std::string_view text, uint8_t fallback, bool empty_ok)
 {
     if (text.empty() && empty_ok)
     {
         return {};
     }
-    if (!uds_parse_u8_hex(text))
+    if (!UdsParseU8Hex(text))
     {
         return empty_ok ? std::string("Not a hex byte (00-FF): sent as if empty (off).")
                         : std::format("Not a hex byte (00-FF): {:02X} is sent.", fallback);
@@ -112,9 +112,9 @@ std::string uds_hint_byte(std::string_view text, uint8_t fallback, bool empty_ok
     return {};
 }
 
-std::string uds_hint_hex_id(std::string_view text, uint32_t fallback, uint32_t max)
+std::string UdsHintHexId(std::string_view text, uint32_t fallback, uint32_t max)
 {
-    const auto v = uds_parse_hex_id(text);
+    const auto v = UdsParseHexId(text);
     if (!v)
     {
         return std::format("Not a hex number: {:X} is used.", fallback);
@@ -126,7 +126,7 @@ std::string uds_hint_hex_id(std::string_view text, uint32_t fallback, uint32_t m
     return {};
 }
 
-std::string uds_hint_ms(std::string_view text, int fallback, int iso, bool iso_is_min, std::string_view what)
+std::string UdsHintMs(std::string_view text, int fallback, int iso, bool iso_is_min, std::string_view what)
 {
     int v = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
@@ -142,9 +142,9 @@ std::string uds_hint_ms(std::string_view text, int fallback, int iso, bool iso_i
     return {};
 }
 
-std::string uds_hint_dtc_mask(std::string_view text)
+std::string UdsHintDtcMask(std::string_view text)
 {
-    const auto v = uds_parse_u8_hex(text);
+    const auto v = UdsParseU8Hex(text);
     if (!v)
     {
         return "Not a hex byte (00-FF): FF is sent.";
@@ -156,7 +156,7 @@ std::string uds_hint_dtc_mask(std::string_view text)
     return {};
 }
 
-std::string uds_hint_did(uint16_t did, bool write)
+std::string UdsHintDid(uint16_t did, bool write)
 {
     if (did <= 0x00FF)
     {
@@ -177,7 +177,7 @@ std::string uds_hint_did(uint16_t did, bool write)
     return {};
 }
 
-std::string uds_hint_rid(uint16_t rid)
+std::string UdsHintRid(uint16_t rid)
 {
     if (rid <= 0x00FF)
     {
@@ -194,9 +194,9 @@ std::string uds_hint_rid(uint16_t rid)
     return {};
 }
 
-std::string uds_hint_security_level(std::string_view text)
+std::string UdsHintSecurityLevel(std::string_view text)
 {
-    const auto v = uds_parse_u8_hex(text);
+    const auto v = UdsParseU8Hex(text);
     if (!v)
     {
         return "Not a hex byte (00-FF): nothing can be sent.";
@@ -226,7 +226,7 @@ std::string uds_hint_security_level(std::string_view text)
     return out;
 }
 
-std::string uds_hint_raw(std::span<const uint8_t> req)
+std::string UdsHintRaw(std::span<const uint8_t> req)
 {
     if (req.empty())
     {

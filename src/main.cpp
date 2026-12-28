@@ -53,19 +53,19 @@ namespace
 
 // ponytail: fixed 120 fps cap on event-driven frames (RX, tasks, input); vsync still applies on top,
 // so a 60 Hz monitor stays at 60. Follow the monitor refresh rate instead if that ever matters.
-constexpr double min_frame_interval = 1.0 / 120.0;
+constexpr double kMinFrameInterval = 1.0 / 120.0;
 
-// ponytail: RX-only frames (no user input for input_hold seconds, no replay animating) are capped at
+// ponytail: RX-only frames (no user input for kInputHold seconds, no replay animating) are capped at
 // 120 fps too: a frame under a 1M frames/s flood measured < 10 ms even on llvmpipe. Lower it (or
 // make it a setting) if RX redraw costs too much CPU on weak machines.
-constexpr double rx_frame_interval = 1.0 / 120.0;
-constexpr double input_hold = 0.5;
+constexpr double kRxFrameInterval = 1.0 / 120.0;
+constexpr double kInputHold = 0.5;
 
 // One glfwPostEmptyEvent per rendered frame: RX threads post only while no wake-up is pending.
 // Cleared right before a frame drains the inboxes and tasks, so nothing delivered after it is missed.
 std::atomic<bool> wake_pending{false};
 
-void wake_main_loop()
+void WakeMainLoop()
 {
     if (!wake_pending.exchange(true, std::memory_order_acq_rel))
     {
@@ -73,7 +73,7 @@ void wake_main_loop()
     }
 }
 
-void dbc_drop_callback(GLFWwindow* window, int count, const char** paths)
+void DbcDropCallback(GLFWwindow* window, int count, const char** paths)
 {
     auto& app = *static_cast<App*>(ImGui::GetIO().UserData);
     double x = 0.0, y = 0.0;
@@ -85,9 +85,9 @@ void dbc_drop_callback(GLFWwindow* window, int count, const char** paths)
         x += wx;
         y += wy;
     }
-    trace_window_drop_files(app, std::vector<std::string>(paths, paths + count),
+    TraceWindowDropFiles(app, std::vector<std::string>(paths, paths + count),
                             static_cast<float>(x), static_cast<float>(y));
-    wake_main_loop();
+    WakeMainLoop();
 }
 
 // How long the idle loop may sleep when no event arrives. A replay loading or playing animates the
@@ -97,22 +97,22 @@ void dbc_drop_callback(GLFWwindow* window, int count, const char** paths)
 // tail drains the recorder queue (250 ms) and lets CAN Status / frames/s / bus load fall to zero.
 // ponytail: counters that change without a frame (sysfs link state, error counters when error frames
 // are masked) refresh only on the next wakeup; add a slow (1 s) tick while measuring if that matters.
-bool replay_animating(const App& app)
+bool ReplayAnimating(const App& app)
 {
-    return ink_active(app.ink) || std::ranges::any_of(app.replays, [](const auto& kv)
+    return InkActive(app.ink) || std::ranges::any_of(app.replays, [](const auto& kv)
                                       { return kv.second.open && (kv.second.loader.joinable() || kv.second.running); });
 }
 
-constexpr double watch_tick = 1.0; // s: the file-change check of a loaded log, no frame drawn for it
+constexpr double kWatchTick = 1.0; // s: the file-change check of a loaded log, no frame drawn for it
 
-double wait_timeout(const App& app, double since_wake)
+double WaitTimeout(const App& app, double since_wake)
 {
-    if (replay_animating(app))
+    if (ReplayAnimating(app))
     {
         return 1.0 / 30.0;
     }
     // A load running with its window closed is polled; a loaded file is checked for changes once a
-    // second (draw_replay). ponytail: a 1 Hz wakeup while a file is loaded; inotify if idle power matters.
+    // second (DrawReplay). ponytail: a 1 Hz wakeup while a file is loaded; inotify if idle power matters.
     bool loading = false;
     bool watching = false;
     for (const auto& [uid, r] : app.replays)
@@ -121,8 +121,8 @@ double wait_timeout(const App& app, double since_wake)
         watching = watching || !r.data.path.empty();
     }
     const bool busy = app.python.running || ImGui::GetCurrentContext()->SettingsDirtyTimer > 0.0f
-                      || ImGui::GetIO().WantTextInput || since_wake < 2.0 || loading || updater_downloading(app.updater);
-    return busy ? 0.25 : watching ? watch_tick : -1.0;
+                      || ImGui::GetIO().WantTextInput || since_wake < 2.0 || loading || UpdaterDownloading(app.updater);
+    return busy ? 0.25 : watching ? kWatchTick : -1.0;
 }
 
 } // namespace
@@ -133,16 +133,16 @@ namespace
 // Graph "Export to PNG" (App::PngExport): the off-screen window's draw list, rendered into a
 // framebuffer of its own size, read back and written by a thread. The FBO calls are GL 3.0, not in
 // <GL/gl.h>: fetched from GLFW once.
-void render_png_export(const App::PngExport& e)
+void RenderPngExport(const App::PngExport& e)
 {
     using GenFn = void (*)(GLsizei, GLuint*);
     using BindFn = void (*)(GLenum, GLuint);
     using TexFn = void (*)(GLenum, GLenum, GLenum, GLuint, GLint);
-    static const auto gen_framebuffers = reinterpret_cast<GenFn>(glfwGetProcAddress("glGenFramebuffers"));
-    static const auto delete_framebuffers = reinterpret_cast<void (*)(GLsizei, const GLuint*)>(glfwGetProcAddress("glDeleteFramebuffers"));
-    static const auto bind_framebuffer = reinterpret_cast<BindFn>(glfwGetProcAddress("glBindFramebuffer"));
-    static const auto framebuffer_texture = reinterpret_cast<TexFn>(glfwGetProcAddress("glFramebufferTexture2D"));
-    constexpr GLenum framebuffer = 0x8D40, color0 = 0x8CE0, rgba8 = 0x8058; // GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RGBA8
+    static const auto kGenFramebuffers = reinterpret_cast<GenFn>(glfwGetProcAddress("glGenFramebuffers"));
+    static const auto kDeleteFramebuffers = reinterpret_cast<void (*)(GLsizei, const GLuint*)>(glfwGetProcAddress("glDeleteFramebuffers"));
+    static const auto kBindFramebuffer = reinterpret_cast<BindFn>(glfwGetProcAddress("glBindFramebuffer"));
+    static const auto kFramebufferTexture = reinterpret_cast<TexFn>(glfwGetProcAddress("glFramebufferTexture2D"));
+    constexpr GLenum kFramebuffer = 0x8D40, kColor0 = 0x8CE0, kRgba8 = 0x8058; // GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RGBA8
 
     // Not on screen: out of the main viewport's draw data (the window was forced into it), in the
     // order the screen would have drawn them (a child after its parent).
@@ -164,19 +164,19 @@ void render_png_export(const App::PngExport& e)
         dd.TotalIdxCount += list->IdxBuffer.Size;
     }
     screen->CmdListsCount = screen->CmdLists.Size;
-    if (gen_framebuffers == nullptr || bind_framebuffer == nullptr || framebuffer_texture == nullptr)
+    if (kGenFramebuffers == nullptr || kBindFramebuffer == nullptr || kFramebufferTexture == nullptr)
     {
-        log_error("Graph: Export to PNG needs OpenGL framebuffers");
+        LogError("Graph: Export to PNG needs OpenGL framebuffers");
         return;
     }
     GLuint tex = 0;
     GLuint fbo = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, rgba8, e.w, e.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    gen_framebuffers(1, &fbo);
-    bind_framebuffer(framebuffer, fbo);
-    framebuffer_texture(framebuffer, color0, GL_TEXTURE_2D, tex, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, kRgba8, e.w, e.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    kGenFramebuffers(1, &fbo);
+    kBindFramebuffer(kFramebuffer, fbo);
+    kFramebufferTexture(kFramebuffer, kColor0, GL_TEXTURE_2D, tex, 0);
     glViewport(0, 0, e.w, e.h);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -191,10 +191,10 @@ void render_png_export(const App::PngExport& e)
     std::vector<uint8_t> rgba(static_cast<std::size_t>(e.w) * e.h * 4);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, e.w, e.h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    bind_framebuffer(framebuffer, 0);
-    if (delete_framebuffers != nullptr)
+    kBindFramebuffer(kFramebuffer, 0);
+    if (kDeleteFramebuffers != nullptr)
     {
-        delete_framebuffers(1, &fbo);
+        kDeleteFramebuffers(1, &fbo);
     }
     glDeleteTextures(1, &tex);
     std::thread([rgba = std::move(rgba), w = e.w, h = e.h, path = e.path]() mutable
@@ -215,13 +215,13 @@ void render_png_export(const App::PngExport& e)
             }
         }
         std::string error;
-        if (png_write_file(path, w, h, rgba, &error))
+        if (PngWriteFile(path, w, h, rgba, &error))
         {
-            log_info(std::format("Graph exported to {} ({}x{})", path, w, h));
+            LogInfo(std::format("Graph exported to {} ({}x{})", path, w, h));
         }
         else
         {
-            log_error("Graph: " + error);
+            LogError("Graph: " + error);
         }
     }).detach();
 }
@@ -347,54 +347,54 @@ int main(int argc, char** argv)
 #else
     const float layout_scale = dpi_scale;
 #endif
-    icons_init(std::max(dpi_scale, 2.0f)); // 2x cells: stay sharp at font scales up to 175 %
-    theme_logo_init(window, 256); // also the About logo, drawn at ~10x font size
+    IconsInit(std::max(dpi_scale, 2.0f)); // 2x cells: stay sharp at font scales up to 175 %
+    ThemeLogoInit(window, 256); // also the About logo, drawn at ~10x font size
 
     App app;
     io.UserData = &app;
-    glfwSetDropCallback(window, dbc_drop_callback);
-    app.tasks.wake = wake_main_loop; // RX threads and posted tasks end glfwWaitEventsTimeout at once
-    settings_init(app); // before the interfaces: CANblaster, recording folder, tabs + layout
-    settings_apply_theme(app);
-    app.fonts = theme_load_fonts(15.0f * layout_scale); // ui/font_scale multiplies it via style.FontScaleMain;
-    app_init_interfaces(app);
-    updater_init(app.updater, app.settings.update_check && smoke_frames < 0); // a smoke run asks nobody
+    glfwSetDropCallback(window, DbcDropCallback);
+    app.tasks.wake = WakeMainLoop; // RX threads and posted tasks end glfwWaitEventsTimeout at once
+    SettingsInit(app); // before the interfaces: CANblaster, recording folder, tabs + layout
+    SettingsApplyTheme(app);
+    app.fonts = ThemeLoadFonts(15.0f * layout_scale); // ui/font_scale multiplies it via style.FontScaleMain;
+    AppInitInterfaces(app);
+    UpdaterInit(app.updater, app.settings.update_check && smoke_frames < 0); // a smoke run asks nobody
     RestApi api;
     if (api_port > 0)
     {
-        rest_api_start(api, app, static_cast<uint16_t>(api_port)); // logs when the port is taken
+        RestApiStart(api, app, static_cast<uint16_t>(api_port)); // logs when the port is taken
     }
     if (workspace != nullptr)
     {
-        workspace_load(app, workspace); // outside a frame, before the measurement starts
+        WorkspaceLoad(app, workspace); // outside a frame, before the measurement starts
     }
     if (record)
     {
-        recorder_set_armed(app.recorder, true, false);
+        RecorderSetArmed(app.recorder, true, false);
     }
     if (replay_file != nullptr)
     {
         if (app.workspace.tabs.empty())
         {
-            workspace_add_tab(app.workspace);
+            WorkspaceAddTab(app.workspace);
         }
-        Replay& r = app.replays[workspace_current(app.workspace)->uid];
+        Replay& r = app.replays[WorkspaceCurrent(app.workspace)->uid];
         r.open = true;
         r.autoplay = true;
-        replay_load(app, r, replay_file);
+        ReplayLoad(app, r, replay_file);
     }
     if (measure)
     {
-        app_measurement_start(app);
+        AppMeasurementStart(app);
     }
     if (setup && !measure)
     {
-        setup_dialog_open(app, app.setup_dialog);
+        SetupDialogOpen(app, app.setup_dialog);
     }
-    if (script != nullptr && script_window_load_file(app.script, script))
+    if (script != nullptr && ScriptWindowLoadFile(app.script, script))
     {
         app.script.was_measuring = app.measuring; // no AutoRun edge for the start above
-        script_window_run(app, app.script);
+        ScriptWindowRun(app, app.script);
     }
     const double loop_start = glfwGetTime();
     long frame = 0;
@@ -416,7 +416,7 @@ int main(int argc, char** argv)
         {
             // Idle: 0 % CPU; input, RX and posted tasks (glfwPostEmptyEvent) wake us immediately.
             const double t0 = glfwGetTime();
-            const double timeout = wait_timeout(app, t0 - last_wake);
+            const double timeout = WaitTimeout(app, t0 - last_wake);
             timeout < 0.0 ? glfwWaitEvents() : glfwWaitEventsTimeout(timeout);
             const double t1 = glfwGetTime();
             const bool timed_out = timeout >= 0.0 && t1 - t0 >= timeout * 0.9;
@@ -424,7 +424,7 @@ int main(int argc, char** argv)
             {
                 last_wake = t1; // woken early: by an event, not the timeout
             }
-            else if (timeout == watch_tick && !wake_pending.load(std::memory_order_acquire))
+            else if (timeout == kWatchTick && !wake_pending.load(std::memory_order_acquire))
             {
                 // A wake (a posted task, an RX batch) in the last 10 % of the tick looks like a
                 // timeout; skipping the frame then would leave wake_pending set and the task queued
@@ -433,18 +433,18 @@ int main(int argc, char** argv)
                 // redraw a second cost 5-10 % CPU on a software GL rig, measured with perf).
                 for (auto& [uid, r] : app.replays)
                 {
-                    replay_watch(app, r);
+                    ReplayWatch(app, r);
                 }
                 continue;
             }
             // Coalesce everything arriving within one frame interval of the last frame into one frame.
             // Input queued by the backend's GLFW callbacks during the wait switches to the 60 fps cap.
             const ImGuiContext& g = *ImGui::GetCurrentContext();
-            const bool fast = glfwGetTime() - last_input < input_hold || replay_animating(app);
+            const bool fast = glfwGetTime() - last_input < kInputHold || ReplayAnimating(app);
             for (double left = 0.0;; glfwWaitEventsTimeout(left))
             {
                 const double interval =
-                    fast || !g.InputEventsQueue.empty() ? min_frame_interval : rx_frame_interval;
+                    fast || !g.InputEventsQueue.empty() ? kMinFrameInterval : kRxFrameInterval;
                 left = last_frame + interval - glfwGetTime();
                 if (left <= 0.0)
                 {
@@ -455,7 +455,7 @@ int main(int argc, char** argv)
             last_frame = glfwGetTime();
         }
 
-        app_before_frame(app);
+        AppBeforeFrame(app);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -466,11 +466,11 @@ int main(int argc, char** argv)
             last_input = glfwGetTime();
             last_display_size = io.DisplaySize;
         }
-        app_frame(app);
+        AppFrame(app);
         ImGui::Render();
         if (app.png_export)
         {
-            render_png_export(*app.png_export); // before the screen: it takes its draw list out
+            RenderPngExport(*app.png_export); // before the screen: it takes its draw list out
             app.png_export.reset();
         }
 
@@ -489,33 +489,33 @@ int main(int argc, char** argv)
             {
                 if (viewport->PlatformHandle != nullptr)
                 {
-                    glfwSetDropCallback(static_cast<GLFWwindow*>(viewport->PlatformHandle), dbc_drop_callback);
+                    glfwSetDropCallback(static_cast<GLFWwindow*>(viewport->PlatformHandle), DbcDropCallback);
                 }
             }
             ImGui::RenderPlatformWindowsDefault();
             glfwMakeContextCurrent(window); // the platform windows switched the GL context
         }
         glfwSwapBuffers(window);
-        settings_save_if_wanted(app);
+        SettingsSaveIfWanted(app);
     }
 
     const double loop_seconds = glfwGetTime() - loop_start;
-    uint64_t rx_overruns = 0; // read before app_measurement_stop: stats are only there while open
+    uint64_t rx_overruns = 0; // read before AppMeasurementStop: stats are only there while open
     for (Iface& i : app.ifaces)
     {
         IfaceStats st;
-        if (iface_stats(i, st))
+        if (ReadIfaceStats(i, st))
         {
             rx_overruns += st.rx_overruns;
         }
     }
 
-    settings_save(app);
+    SettingsSave(app);
     app.replays.clear(); // joins the replay players; they post tasks (glfwPostEmptyEvent) too
-    uds_window_shutdown(app, app.uds); // first: a REST or Python UDS request waiting on an ECU ends now
-    rest_api_stop(api, app);   // a request in flight still gets its reply
-    python_shutdown(app, app.python); // before the interfaces close: the script may still send
-    app_measurement_stop(app); // RX threads call glfwPostEmptyEvent: stop them before glfwTerminate
+    UdsWindowShutdown(app, app.uds); // first: a REST or Python UDS request waiting on an ECU ends now
+    RestApiStop(api, app);   // a request in flight still gets its reply
+    PythonShutdown(app, app.python); // before the interfaces close: the script may still send
+    AppMeasurementStop(app); // RX threads call glfwPostEmptyEvent: stop them before glfwTerminate
     if (smoke_frames >= 0)
     {
         std::fprintf(stderr, "smoke: %zu interfaces, %llu frames in trace\n", app.ifaces.size(),
@@ -531,15 +531,15 @@ int main(int argc, char** argv)
             }
         }
     }
-    icons_shutdown();
+    IconsShutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImPlot::DestroyContext();
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
-    frame_cache_wait_saved(); // a log opened just now: its cache reaches the disk, not rebuilt next time
-    if (!app.restart.empty() && !platform_spawn(app.restart)) // the updated AppImage or the new installer
+    FrameCacheWaitSaved(); // a log opened just now: its cache reaches the disk, not rebuilt next time
+    if (!app.restart.empty() && !PlatformSpawn(app.restart)) // the updated AppImage or the new installer
     {
         std::fprintf(stderr, "cannot start %s\n", app.restart.front().c_str());
     }

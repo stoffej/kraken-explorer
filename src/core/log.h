@@ -21,8 +21,8 @@
 */
 
 // Application log: a fixed-size ring buffer behind a mutex, callable from any thread.
-// Usage: log_info(std::format("opened {}", name));
-// The Log window locks log_state().mutex and walks the entries with log_entry_at().
+// Usage: LogInfo(std::format("opened {}", name));
+// The Log window locks GetLogState().mutex and walks the entries with LogEntryAt().
 
 #pragma once
 
@@ -36,22 +36,22 @@
 
 enum class LogLevel : uint8_t
 {
-    Debug,
-    Info,
-    Warning,
-    Error,
+    kDebug,
+    kInfo,
+    kWarning,
+    kError,
 };
 
 struct LogEntry
 {
     std::chrono::system_clock::time_point time;
-    LogLevel level = LogLevel::Info;
+    LogLevel level = LogLevel::kInfo;
     std::string text;
 };
 
 struct LogState
 {
-    static constexpr size_t capacity = 5000;
+    static constexpr size_t kCapacity = 5000;
 
     std::mutex mutex;
     std::vector<LogEntry> entries;   // ring, grows to capacity then wraps at head
@@ -59,16 +59,16 @@ struct LogState
     uint64_t total = 0;              // entries ever logged; lets the UI detect new ones
 };
 
-[[nodiscard]] LogState& log_state();
+[[nodiscard]] LogState& GetLogState();
 
 // i-th oldest entry, 0 <= i < entries.size(). Caller holds state.mutex.
-[[nodiscard]] const LogEntry& log_entry_at(const LogState& state, size_t i);
+[[nodiscard]] const LogEntry& LogEntryAt(const LogState& state, size_t i);
 
-void log_clear();
-[[nodiscard]] std::string_view log_level_name(LogLevel level);
+void LogClear();
+[[nodiscard]] std::string_view LogLevelName(LogLevel level);
 
-void log_msg(LogLevel level, std::string msg);
-inline void log_debug(std::string msg)    { log_msg(LogLevel::Debug, std::move(msg)); }
-inline void log_info(std::string msg)     { log_msg(LogLevel::Info, std::move(msg)); }
-inline void log_warning(std::string msg)  { log_msg(LogLevel::Warning, std::move(msg)); }
-inline void log_error(std::string msg)    { log_msg(LogLevel::Error, std::move(msg)); }
+void LogMsg(LogLevel level, std::string msg);
+inline void LogDebug(std::string msg)    { LogMsg(LogLevel::kDebug, std::move(msg)); }
+inline void LogInfo(std::string msg)     { LogMsg(LogLevel::kInfo, std::move(msg)); }
+inline void LogWarning(std::string msg)  { LogMsg(LogLevel::kWarning, std::move(msg)); }
+inline void LogError(std::string msg)    { LogMsg(LogLevel::kError, std::move(msg)); }

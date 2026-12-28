@@ -60,36 +60,36 @@ namespace
 using PcanHandle = uint16_t;
 using PcanStatus = uint32_t;
 
-constexpr PcanStatus pcan_ok = 0;
-constexpr PcanStatus pcan_bus_light = 0x4;
-constexpr PcanStatus pcan_bus_heavy = 0x8;       // error warning
-constexpr PcanStatus pcan_bus_off = 0x10;
-constexpr PcanStatus pcan_queue_empty = 0x20;
-constexpr PcanStatus pcan_bus_passive = 0x40000;
-constexpr PcanStatus pcan_ill_handle = 0x1C00;   // mask: hardware, net or client handle invalid
-constexpr PcanStatus pcan_not_initialized = 0x4000000;
+constexpr PcanStatus kPcanOk = 0;
+constexpr PcanStatus kPcanBusLight = 0x4;
+constexpr PcanStatus kPcanBusHeavy = 0x8;       // error warning
+constexpr PcanStatus kPcanBusOff = 0x10;
+constexpr PcanStatus kPcanQueueEmpty = 0x20;
+constexpr PcanStatus kPcanBusPassive = 0x40000;
+constexpr PcanStatus kPcanIllHandle = 0x1C00;   // mask: hardware, net or client handle invalid
+constexpr PcanStatus kPcanNotInitialized = 0x4000000;
 #ifdef __APPLE__
 // libPCBUSB adds the bus state to the result of a read that did return a frame.
-constexpr PcanStatus pcan_read_bus_state = pcan_bus_light | pcan_bus_heavy | pcan_bus_off | pcan_bus_passive;
+constexpr PcanStatus kPcanReadBusState = kPcanBusLight | kPcanBusHeavy | kPcanBusOff | kPcanBusPassive;
 #else
-constexpr PcanStatus pcan_read_bus_state = 0;
+constexpr PcanStatus kPcanReadBusState = 0;
 #endif
 
-constexpr uint8_t pcan_receive_event = 0x03;
-constexpr uint8_t pcan_listen_only = 0x08;
-constexpr uint8_t pcan_channel_condition = 0x0D;
-constexpr uint8_t pcan_hardware_name = 0x0E;
-constexpr uint8_t pcan_channel_version = 0x06;
-constexpr uint8_t pcan_channel_features = 0x16;
-constexpr uint32_t pcan_feature_fd = 0x01;
-constexpr uint32_t pcan_channel_unavailable = 0;
+constexpr uint8_t kPcanReceiveEvent = 0x03;
+constexpr uint8_t kPcanListenOnly = 0x08;
+constexpr uint8_t kPcanChannelCondition = 0x0D;
+constexpr uint8_t kPcanHardwareName = 0x0E;
+constexpr uint8_t kPcanChannelVersion = 0x06;
+constexpr uint8_t kPcanChannelFeatures = 0x16;
+constexpr uint32_t kPcanFeatureFd = 0x01;
+constexpr uint32_t kPcanChannelUnavailable = 0;
 
-constexpr uint8_t pcan_msg_rtr = 0x01;
-constexpr uint8_t pcan_msg_extended = 0x02;
-constexpr uint8_t pcan_msg_fd = 0x04;
-constexpr uint8_t pcan_msg_brs = 0x08;
-constexpr uint8_t pcan_msg_errframe = 0x40;
-constexpr uint8_t pcan_msg_status = 0x80;
+constexpr uint8_t kPcanMsgRtr = 0x01;
+constexpr uint8_t kPcanMsgExtended = 0x02;
+constexpr uint8_t kPcanMsgFd = 0x04;
+constexpr uint8_t kPcanMsgBrs = 0x08;
+constexpr uint8_t kPcanMsgErrframe = 0x40;
+constexpr uint8_t kPcanMsgStatus = 0x80;
 
 struct PcanMsg
 {
@@ -116,21 +116,21 @@ struct PcanTimestamp // since Windows started
 
 struct PcanBasic
 {
-    PcanStatus (PCAN_API *CAN_Initialize)(PcanHandle ch, uint16_t btr0btr1, uint8_t hw_type, uint32_t io_port, uint16_t interrupt);
-    PcanStatus (PCAN_API *CAN_Uninitialize)(PcanHandle ch);
-    PcanStatus (PCAN_API *CAN_Read)(PcanHandle ch, PcanMsg* msg, PcanTimestamp* ts);
-    PcanStatus (PCAN_API *CAN_Write)(PcanHandle ch, PcanMsg* msg);
-    PcanStatus (PCAN_API *CAN_GetStatus)(PcanHandle ch);
-    PcanStatus (PCAN_API *CAN_GetValue)(PcanHandle ch, uint8_t parameter, void* buffer, uint32_t size);
-    PcanStatus (PCAN_API *CAN_SetValue)(PcanHandle ch, uint8_t parameter, void* buffer, uint32_t size);
+    PcanStatus (PCAN_API *can_initialize)(PcanHandle ch, uint16_t btr0btr1, uint8_t hw_type, uint32_t io_port, uint16_t interrupt);
+    PcanStatus (PCAN_API *can_uninitialize)(PcanHandle ch);
+    PcanStatus (PCAN_API *can_read)(PcanHandle ch, PcanMsg* msg, PcanTimestamp* ts);
+    PcanStatus (PCAN_API *can_write)(PcanHandle ch, PcanMsg* msg);
+    PcanStatus (PCAN_API *can_get_status)(PcanHandle ch);
+    PcanStatus (PCAN_API *can_get_value)(PcanHandle ch, uint8_t parameter, void* buffer, uint32_t size);
+    PcanStatus (PCAN_API *can_set_value)(PcanHandle ch, uint8_t parameter, void* buffer, uint32_t size);
     // PCAN-Basic 4.0 (2014) and later; nullptr in an older DLL, which then has no FD channels.
-    PcanStatus (PCAN_API *CAN_InitializeFD)(PcanHandle ch, char* bitrate);
-    PcanStatus (PCAN_API *CAN_ReadFD)(PcanHandle ch, PcanMsgFd* msg, uint64_t* ts_us);
-    PcanStatus (PCAN_API *CAN_WriteFD)(PcanHandle ch, PcanMsgFd* msg);
+    PcanStatus (PCAN_API *can_initialize_fd)(PcanHandle ch, char* bitrate);
+    PcanStatus (PCAN_API *can_read_fd)(PcanHandle ch, PcanMsgFd* msg, uint64_t* ts_us);
+    PcanStatus (PCAN_API *can_write_fd)(PcanHandle ch, PcanMsgFd* msg);
 };
 
 // nullptr when PCAN-Basic is not installed, which the driver reports as "no channels".
-const PcanBasic* pcan_load()
+const PcanBasic* PcanLoad()
 {
     static const PcanBasic* lib = []() -> const PcanBasic*
     {
@@ -138,7 +138,7 @@ const PcanBasic* pcan_load()
         const HMODULE dll = LoadLibraryA("PCANBasic.dll");
         if (dll == nullptr)
         {
-            log_info("PCAN: PCANBasic.dll not found, install the PEAK driver package (with PCAN-Basic) for PEAK adapters");
+            LogInfo("PCAN: PCANBasic.dll not found, install the PEAK driver package (with PCAN-Basic) for PEAK adapters");
             return nullptr;
         }
         const auto dlsym = [](HMODULE lib, const char* name) { return reinterpret_cast<void*>(GetProcAddress(lib, name)); };
@@ -165,24 +165,24 @@ const PcanBasic* pcan_load()
             fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(dlsym(dll, name));
             ok = ok && fn != nullptr;
         };
-        load(t.CAN_Initialize, "CAN_Initialize");
-        load(t.CAN_Uninitialize, "CAN_Uninitialize");
-        load(t.CAN_Read, "CAN_Read");
-        load(t.CAN_Write, "CAN_Write");
-        load(t.CAN_GetStatus, "CAN_GetStatus");
-        load(t.CAN_GetValue, "CAN_GetValue");
-        load(t.CAN_SetValue, "CAN_SetValue");
+        load(t.can_initialize, "CAN_Initialize");
+        load(t.can_uninitialize, "CAN_Uninitialize");
+        load(t.can_read, "CAN_Read");
+        load(t.can_write, "CAN_Write");
+        load(t.can_get_status, "CAN_GetStatus");
+        load(t.can_get_value, "CAN_GetValue");
+        load(t.can_set_value, "CAN_SetValue");
         if (!ok)
         {
-            log_error("PCAN: the PCAN-Basic library is missing a function this build needs");
+            LogError("PCAN: the PCAN-Basic library is missing a function this build needs");
             return nullptr;
         }
-        load(t.CAN_InitializeFD, "CAN_InitializeFD");
-        load(t.CAN_ReadFD, "CAN_ReadFD");
-        load(t.CAN_WriteFD, "CAN_WriteFD");
+        load(t.can_initialize_fd, "CAN_InitializeFD");
+        load(t.can_read_fd, "CAN_ReadFD");
+        load(t.can_write_fd, "CAN_WriteFD");
         if (!ok)
         {
-            t.CAN_InitializeFD = nullptr; // pcan_enumerate: no channel gets iface_cap::canfd
+            t.can_initialize_fd = nullptr; // PcanEnumerate: no channel gets iface_cap::canfd
         }
         return &t;
     }();
@@ -196,10 +196,10 @@ struct PcanChannel
 };
 
 // PCAN-Basic has no channel list: every handle it defines is asked for its condition.
-std::vector<PcanChannel> pcan_handles()
+std::vector<PcanChannel> PcanHandles()
 {
     std::vector<PcanChannel> out;
-    static const std::string labels = []
+    static const std::string kLabels = []
     {
         std::string s;
         for (const char* bus : {"USB", "PCI", "LAN"})
@@ -212,7 +212,7 @@ std::vector<PcanChannel> pcan_handles()
         }
         return s;
     }();
-    const char* label = labels.c_str();
+    const char* label = kLabels.c_str();
     for (const uint16_t base : {0x50, 0x40, 0x800}) // PCAN_USBBUS1 = 0x51, PCAN_PCIBUS1 = 0x41, PCAN_LANBUS1 = 0x801
     {
         for (uint16_t i = 1; i <= 16; ++i)
@@ -226,17 +226,17 @@ std::vector<PcanChannel> pcan_handles()
     return out;
 }
 
-std::string pcan_channel_name(const PcanBasic& pb, const PcanChannel& ch)
+std::string PcanChannelName(const PcanBasic& pb, const PcanChannel& ch)
 {
     char hw[64] = {};
-    pb.CAN_GetValue(ch.handle, pcan_hardware_name, hw, sizeof hw);
+    pb.can_get_value(ch.handle, kPcanHardwareName, hw, sizeof hw);
     return std::format("{} ({})", hw[0] != '\0' ? hw : "PCAN", ch.label);
 }
 
-constexpr unsigned pcan_bitrates[] = {5000, 10000, 20000, 33333, 47619, 50000, 83333, 95238, 100000, 125000, 250000, 500000, 800000, 1000000};
+constexpr unsigned kPcanBitrates[] = {5000, 10000, 20000, 33333, 47619, 50000, 83333, 95238, 100000, 125000, 250000, 500000, 800000, 1000000};
 
 // BTR0BTR1 of the SJA1000 at 16 MHz: PCAN-Basic's PCAN_BAUD_* constants.
-uint16_t pcan_btr(unsigned bitrate)
+uint16_t PcanBtr(unsigned bitrate)
 {
     switch (bitrate)
     {
@@ -256,14 +256,14 @@ uint16_t pcan_btr(unsigned bitrate)
     default:
         if (bitrate != 500000)
         {
-            log_warning(std::format("PCAN: bitrate {} not supported, using 500000", bitrate));
+            LogWarning(std::format("PCAN: bitrate {} not supported, using 500000", bitrate));
         }
         return 0x001C;
     }
 }
 
-constexpr unsigned pcan_fd_bitrates[] = {500000, 1000000, 2000000, 4000000, 5000000, 8000000};
-constexpr uint64_t pcan_fd_clock = 80'000'000;
+constexpr unsigned kPcanFdBitrates[] = {500000, 1000000, 2000000, 4000000, 5000000, 8000000};
+constexpr uint64_t kPcanFdClock = 80'000'000;
 
 struct PcanTiming
 {
@@ -274,7 +274,7 @@ struct PcanTiming
 
 // Bit timing at the 80 MHz clock: the smallest prescaler (most time quanta, finest sample
 // point) whose segments fit the controller, within 0.1 % of the rate.
-bool pcan_fd_timing(unsigned bitrate, unsigned sample_point, unsigned max_tseg1, unsigned max_tseg2, PcanTiming& out)
+bool PcanFdTiming(unsigned bitrate, unsigned sample_point, unsigned max_tseg1, unsigned max_tseg2, PcanTiming& out)
 {
     if (bitrate == 0)
     {
@@ -287,12 +287,12 @@ bool pcan_fd_timing(unsigned bitrate, unsigned sample_point, unsigned max_tseg1,
     for (unsigned brp = 1; brp <= 1024; ++brp)
     {
         const uint64_t tq_rate = static_cast<uint64_t>(brp) * bitrate;
-        const uint64_t tq = (pcan_fd_clock + tq_rate / 2) / tq_rate;
+        const uint64_t tq = (kPcanFdClock + tq_rate / 2) / tq_rate;
         if (tq < 4)
         {
             break;
         }
-        const uint64_t actual = pcan_fd_clock / (brp * tq);
+        const uint64_t actual = kPcanFdClock / (brp * tq);
         if ((actual > bitrate ? actual - bitrate : bitrate - actual) * 1000 > bitrate)
         {
             continue;
@@ -322,24 +322,24 @@ struct RxEvent
 };
 
 #ifdef _WIN32
-PcanStatus rx_event_open(RxEvent& e, const PcanBasic& pb, PcanHandle h)
+PcanStatus RxEventOpen(RxEvent& e, const PcanBasic& pb, PcanHandle h)
 {
     e.event = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-    return pb.CAN_SetValue(h, pcan_receive_event, &e.event, sizeof e.event);
+    return pb.can_set_value(h, kPcanReceiveEvent, &e.event, sizeof e.event);
 }
 
-void rx_event_close(RxEvent& e)
+void RxEventClose(RxEvent& e)
 {
     CloseHandle(e.event);
     e.event = nullptr;
 }
 
-void rx_event_set(RxEvent& e)
+void RxEventSet(RxEvent& e)
 {
     SetEvent(e.event);
 }
 
-void rx_event_wait(RxEvent& e, int timeout_ms)
+void RxEventWait(RxEvent& e, int timeout_ms)
 {
     WaitForSingleObject(e.event, static_cast<DWORD>(timeout_ms));
 }
@@ -412,89 +412,89 @@ struct Pcan
     std::atomic<uint64_t> tx_errors{0};
 };
 
-void pcan_enumerate(std::vector<IfaceInfo>& out)
+void PcanEnumerate(std::vector<IfaceInfo>& out)
 {
-    const PcanBasic* pb = pcan_load();
+    const PcanBasic* pb = PcanLoad();
     if (pb == nullptr)
     {
         return;
     }
     std::vector<CanTiming> bitrates;
     std::vector<CanTiming> fd_bitrates; // every data rate from the nominal rate up
-    for (const unsigned br : pcan_bitrates)
+    for (const unsigned br : kPcanBitrates)
     {
         bitrates.push_back({.bitrate = br});
-        for (const unsigned data : pcan_fd_bitrates)
+        for (const unsigned data : kPcanFdBitrates)
         {
-            if (PcanTiming t; data >= br && pcan_fd_timing(br, 875, 256, 128, t))
+            if (PcanTiming t; data >= br && PcanFdTiming(br, 875, 256, 128, t))
             {
                 fd_bitrates.push_back({.bitrate = br, .bitrate_fd = data, .sample_point = 875, .sample_point_fd = 750});
             }
         }
     }
-    for (const PcanChannel& ch : pcan_handles())
+    for (const PcanChannel& ch : PcanHandles())
     {
-        uint32_t condition = pcan_channel_unavailable;
-        if (pb->CAN_GetValue(ch.handle, pcan_channel_condition, &condition, sizeof condition) != pcan_ok || condition == pcan_channel_unavailable)
+        uint32_t condition = kPcanChannelUnavailable;
+        if (pb->can_get_value(ch.handle, kPcanChannelCondition, &condition, sizeof condition) != kPcanOk || condition == kPcanChannelUnavailable)
         {
             continue;
         }
         char version[256] = {};
-        pb->CAN_GetValue(ch.handle, pcan_channel_version, version, sizeof version);
+        pb->can_get_value(ch.handle, kPcanChannelVersion, version, sizeof version);
         const std::string_view first_line(version, std::string_view(version).find('\n'));
         uint32_t features = 0;
-        pb->CAN_GetValue(ch.handle, pcan_channel_features, &features, sizeof features);
-        const bool fd = pb->CAN_InitializeFD != nullptr && (features & pcan_feature_fd) != 0;
+        pb->can_get_value(ch.handle, kPcanChannelFeatures, &features, sizeof features);
+        const bool fd = pb->can_initialize_fd != nullptr && (features & kPcanFeatureFd) != 0;
         out.push_back({
-            .name = pcan_channel_name(*pb, ch),
+            .name = PcanChannelName(*pb, ch),
             .details = std::format("PEAK channel {}", ch.label),
             .version = std::string(first_line),
-            .capabilities = iface_cap::listen_only | (fd ? iface_cap::canfd : 0u),
+            .capabilities = iface_cap::kListenOnly | (fd ? iface_cap::kCanfd : 0u),
             .bitrates = fd ? fd_bitrates : bitrates,
         });
     }
 }
 
-bool pcan_open(Iface& iface, const IfaceConfig& config)
+bool PcanOpen(Iface& iface, const IfaceConfig& config)
 {
-    const PcanBasic* pb = pcan_load();
+    const PcanBasic* pb = PcanLoad();
     if (pb == nullptr)
     {
         return false;
     }
     const std::string& name = iface.info.name;
-    const std::vector<PcanChannel> handles = pcan_handles();
+    const std::vector<PcanChannel> handles = PcanHandles();
     const auto ch = std::ranges::find_if(handles, [&](const PcanChannel& c) { return name.ends_with(std::format("({})", c.label)); });
     if (ch == handles.end())
     {
-        log_error(std::format("PCAN: channel {} is gone", name));
+        LogError(std::format("PCAN: channel {} is gone", name));
         return false;
     }
     uint32_t listen = config.listen_only ? 1 : 0;
-    pb->CAN_SetValue(ch->handle, pcan_listen_only, &listen, sizeof listen); // before Initialize: no frame is acked in between
-    const bool fd = config.can_fd && (iface.info.capabilities & iface_cap::canfd) != 0;
+    pb->can_set_value(ch->handle, kPcanListenOnly, &listen, sizeof listen); // before Initialize: no frame is acked in between
+    const bool fd = config.can_fd && (iface.info.capabilities & iface_cap::kCanfd) != 0;
     if (fd)
     {
         PcanTiming nom;
         PcanTiming data;
-        if (!pcan_fd_timing(config.bitrate, config.sample_point, 256, 128, nom) ||
-            !pcan_fd_timing(config.fd_bitrate, config.fd_sample_point, 32, 16, data))
+        if (!PcanFdTiming(config.bitrate, config.sample_point, 256, 128, nom) ||
+            !PcanFdTiming(config.fd_bitrate, config.fd_sample_point, 32, 16, data))
         {
-            log_error(std::format("PCAN {}: no bit timing for {} / {} bit/s", name, config.bitrate, config.fd_bitrate));
+            LogError(std::format("PCAN {}: no bit timing for {} / {} bit/s", name, config.bitrate, config.fd_bitrate));
             return false;
         }
         std::string bitrate = std::format("f_clock_mhz=80, nom_brp={}, nom_tseg1={}, nom_tseg2={}, nom_sjw={}, "
                                           "data_brp={}, data_tseg1={}, data_tseg2={}, data_sjw={}",
                                           nom.brp, nom.tseg1, nom.tseg2, nom.tseg2, data.brp, data.tseg1, data.tseg2, data.tseg2);
-        if (const PcanStatus st = pb->CAN_InitializeFD(ch->handle, bitrate.data()); st != pcan_ok)
+        if (const PcanStatus st = pb->can_initialize_fd(ch->handle, bitrate.data()); st != kPcanOk)
         {
-            log_error(std::format("PCAN {}: CAN_InitializeFD({}) failed: 0x{:X} (in use by another program?)", name, bitrate, st));
+            LogError(std::format("PCAN {}: CAN_InitializeFD({}) failed: 0x{:X} (in use by another program?)", name, bitrate, st));
             return false;
         }
     }
-    else if (const PcanStatus st = pb->CAN_Initialize(ch->handle, pcan_btr(config.bitrate), 0, 0, 0); st != pcan_ok)
+    else if (const PcanStatus st = pb->can_initialize(ch->handle, PcanBtr(config.bitrate), 0, 0, 0); st != kPcanOk)
     {
-        log_error(std::format("PCAN {}: CAN_Initialize failed: 0x{:X} (in use by another program?)", name, st));
+        LogError(std::format("PCAN {}: CAN_Initialize failed: 0x{:X} (in use by another program?)", name, st));
         return false;
     }
     auto p = std::make_unique<Pcan>();
@@ -502,76 +502,76 @@ bool pcan_open(Iface& iface, const IfaceConfig& config)
     p->fd = fd;
     p->bitrate = config.bitrate;
     p->data_bitrate = fd ? config.fd_bitrate : 0;
-    p->opened_ns = now_ns();
-    if (const PcanStatus st = rx_event_open(p->event, *pb, ch->handle); st != pcan_ok)
+    p->opened_ns = NowNs();
+    if (const PcanStatus st = RxEventOpen(p->event, *pb, ch->handle); st != kPcanOk)
     {
-        log_error(std::format("PCAN {}: receive event refused: 0x{:X}", name, st));
-        pb->CAN_Uninitialize(ch->handle);
-        rx_event_close(p->event);
+        LogError(std::format("PCAN {}: receive event refused: 0x{:X}", name, st));
+        pb->can_uninitialize(ch->handle);
+        RxEventClose(p->event);
         return false;
     }
     p->open = true;
-    iface_set_impl(iface, std::move(p));
+    IfaceSetImpl(iface, std::move(p));
     return true;
 }
 
-void pcan_close(Iface& iface)
+void PcanClose(Iface& iface)
 {
-    const PcanBasic* pb = pcan_load();
+    const PcanBasic* pb = PcanLoad();
     if (auto* p = static_cast<Pcan*>(iface.impl.get()); pb != nullptr && p != nullptr && p->open)
     {
-        pb->CAN_Uninitialize(p->handle);
-        rx_event_close(p->event);
+        pb->can_uninitialize(p->handle);
+        RxEventClose(p->event);
         p->open = false;
     }
 }
 
-bool pcan_send(Iface& iface, const BusMessage& msg)
+bool PcanSend(Iface& iface, const BusMessage& msg)
 {
-    const PcanBasic& pb = *pcan_load();
-    auto& p = iface_impl<Pcan>(iface);
-    const bool fd = p.fd && has_flag(msg, bus_flag::fd);
-    const bool rtr = !fd && has_flag(msg, bus_flag::rtr);
-    const uint8_t dlc = bus_length_to_dlc(std::min<int>(msg.len, fd ? 64 : 8));
-    const uint8_t type = static_cast<uint8_t>((has_flag(msg, bus_flag::extended) ? pcan_msg_extended : 0) | (rtr ? pcan_msg_rtr : 0) |
-                                              (fd ? pcan_msg_fd : 0) | (fd && has_flag(msg, bus_flag::brs) ? pcan_msg_brs : 0));
-    PcanStatus st = pcan_ok;
+    const PcanBasic& pb = *PcanLoad();
+    auto& p = IfaceImpl<Pcan>(iface);
+    const bool fd = p.fd && HasFlag(msg, bus_flag::kFd);
+    const bool rtr = !fd && HasFlag(msg, bus_flag::kRtr);
+    const uint8_t dlc = BusLengthToDlc(std::min<int>(msg.len, fd ? 64 : 8));
+    const uint8_t type = static_cast<uint8_t>((HasFlag(msg, bus_flag::kExtended) ? kPcanMsgExtended : 0) | (rtr ? kPcanMsgRtr : 0) |
+                                              (fd ? kPcanMsgFd : 0) | (fd && HasFlag(msg, bus_flag::kBrs) ? kPcanMsgBrs : 0));
+    PcanStatus st = kPcanOk;
     if (p.fd)
     {
-        PcanMsgFd out{.id = can_id(msg), .type = type, .dlc = dlc, .data = {}};
-        std::copy_n(msg.data.begin(), rtr ? 0 : bus_dlc_lengths[dlc], out.data); // FD pads to the DLC's length with 0
-        st = pb.CAN_WriteFD(p.handle, &out);
+        PcanMsgFd out{.id = CanId(msg), .type = type, .dlc = dlc, .data = {}};
+        std::copy_n(msg.data.begin(), rtr ? 0 : kBusDlcLengths[dlc], out.data); // FD pads to the DLC's length with 0
+        st = pb.can_write_fd(p.handle, &out);
     }
     else
     {
-        PcanMsg out{.id = can_id(msg), .type = type, .len = dlc, .data = {}};
+        PcanMsg out{.id = CanId(msg), .type = type, .len = dlc, .data = {}};
         std::copy_n(msg.data.begin(), rtr ? 0 : dlc, out.data);
-        st = pb.CAN_Write(p.handle, &out);
+        st = pb.can_write(p.handle, &out);
     }
-    if (st != pcan_ok)
+    if (st != kPcanOk)
     {
-        log_error(std::format("PCAN {}: CAN_Write failed: 0x{:X}", iface.info.name, st));
+        LogError(std::format("PCAN {}: CAN_Write failed: 0x{:X}", iface.info.name, st));
         ++p.tx_errors;
         return false;
     }
     ++p.tx_frames;
     BusMessage tx = msg;
     tx.iface = iface.index;
-    tx.flags |= bus_flag::tx;
-    tx.ts_ns = now_ns();
+    tx.flags |= bus_flag::kTx;
+    tx.ts_ns = NowNs();
     {
         std::lock_guard lock(p.tx_mutex);
         p.tx_done.push_back(tx);
     }
-    rx_event_set(p.event); // read() reports it now, not after its timeout
+    RxEventSet(p.event); // read() reports it now, not after its timeout
     return true;
 }
 
-int pcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
+int PcanRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
-    const PcanBasic& pb = *pcan_load();
-    auto& p = iface_impl<Pcan>(iface);
-    rx_event_wait(p.event, timeout_ms);
+    const PcanBasic& pb = *PcanLoad();
+    auto& p = IfaceImpl<Pcan>(iface);
+    RxEventWait(p.event, timeout_ms);
     int n = 0;
     {
         std::lock_guard lock(p.tx_mutex);
@@ -585,36 +585,36 @@ int pcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
     {
         PcanMsgFd msg{};
         int64_t device_ns = 0;
-        PcanStatus st = pcan_ok;
+        PcanStatus st = kPcanOk;
         if (p.fd)
         {
             uint64_t ts_us = 0;
-            st = pb.CAN_ReadFD(p.handle, &msg, &ts_us);
+            st = pb.can_read_fd(p.handle, &msg, &ts_us);
             device_ns = static_cast<int64_t>(ts_us) * 1000;
         }
         else
         {
             PcanMsg classic{};
             PcanTimestamp ts{};
-            st = pb.CAN_Read(p.handle, &classic, &ts);
+            st = pb.can_read(p.handle, &classic, &ts);
             msg = {.id = classic.id, .type = classic.type, .dlc = std::min<uint8_t>(classic.len, 8), .data = {}};
             std::copy_n(classic.data, 8, msg.data);
             device_ns = (static_cast<int64_t>(ts.millis_overflow) << 32 | ts.millis) * 1000000 + ts.micros * 1000ll;
         }
-        if ((st & (pcan_ill_handle | pcan_not_initialized)) != 0)
+        if ((st & (kPcanIllHandle | kPcanNotInitialized)) != 0)
         {
-            log_error(std::format("PCAN {}: CAN_Read failed: 0x{:X}", iface.info.name, st));
+            LogError(std::format("PCAN {}: CAN_Read failed: 0x{:X}", iface.info.name, st));
             return n > 0 ? n : -1;
         }
-        if ((st & ~pcan_read_bus_state) != pcan_ok) // queue empty, or a bus state: stats() reports that
+        if ((st & ~kPcanReadBusState) != kPcanOk) // queue empty, or a bus state: stats() reports that
         {
             break;
         }
-        if ((msg.type & pcan_msg_status) != 0)
+        if ((msg.type & kPcanMsgStatus) != 0)
         {
             continue;
         }
-        if ((msg.type & pcan_msg_errframe) != 0)
+        if ((msg.type & kPcanMsgErrframe) != 0)
         {
             ++p.rx_errors;
             continue;
@@ -624,45 +624,45 @@ int pcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
         // left over from before the open (libPCBUSB hands one over at times) sets it too far back:
         // within the first second a frame that arrives sooner than that allows takes over. Only
         // then: later the device clock's drift would re-anchor and step every timestamp back.
-        const int64_t now = now_ns();
+        const int64_t now = NowNs();
         if (const int64_t offset = now - device_ns;
             p.offset_ns == 0 || (now - p.opened_ns < 1'000'000'000 && offset < p.offset_ns - 100'000'000))
         {
             p.offset_ns = offset;
         }
         BusMessage& m = out[n++];
-        m = BusMessage{.id = msg.id & can_id_mask_extended, .iface = iface.index};
-        if ((msg.type & pcan_msg_extended) != 0)
+        m = BusMessage{.id = msg.id & kCanIdMaskExtended, .iface = iface.index};
+        if ((msg.type & kPcanMsgExtended) != 0)
         {
-            m.flags |= bus_flag::extended;
+            m.flags |= bus_flag::kExtended;
         }
-        if ((msg.type & pcan_msg_rtr) != 0)
+        if ((msg.type & kPcanMsgRtr) != 0)
         {
-            m.flags |= bus_flag::rtr;
+            m.flags |= bus_flag::kRtr;
         }
-        const bool fd = (msg.type & pcan_msg_fd) != 0;
+        const bool fd = (msg.type & kPcanMsgFd) != 0;
         if (fd)
         {
-            m.flags |= bus_flag::fd | ((msg.type & pcan_msg_brs) != 0 ? bus_flag::brs : 0);
+            m.flags |= bus_flag::kFd | ((msg.type & kPcanMsgBrs) != 0 ? bus_flag::kBrs : 0);
         }
         m.ts_ns = device_ns + p.offset_ns;
-        set_length(m, fd ? bus_dlc_lengths[msg.dlc & 0xF] : std::min<int>(msg.dlc, 8));
+        SetLength(m, fd ? kBusDlcLengths[msg.dlc & 0xF] : std::min<int>(msg.dlc, 8));
         std::copy_n(msg.data, m.len, m.data.begin());
         ++p.rx_frames;
     }
     if (n == max)
     {
-        rx_event_set(p.event); // more may be queued: the event is only set when the queue goes non-empty
+        RxEventSet(p.event); // more may be queued: the event is only set when the queue goes non-empty
     }
     return n;
 }
 
-void pcan_stats(Iface& iface, IfaceStats& out)
+void PcanStats(Iface& iface, IfaceStats& out)
 {
-    const PcanBasic& pb = *pcan_load();
-    auto& p = iface_impl<Pcan>(iface);
+    const PcanBasic& pb = *PcanLoad();
+    auto& p = IfaceImpl<Pcan>(iface);
     out = {
-        .state = IfaceState::Ok,
+        .state = IfaceState::kOk,
         .rx_frames = p.rx_frames,
         .rx_errors = p.rx_errors,
         .tx_frames = p.tx_frames,
@@ -670,29 +670,29 @@ void pcan_stats(Iface& iface, IfaceStats& out)
         .bitrate = p.bitrate,
         .data_bitrate = p.data_bitrate,
     };
-    const PcanStatus st = pb.CAN_GetStatus(p.handle);
-    if ((st & pcan_bus_off) != 0)
+    const PcanStatus st = pb.can_get_status(p.handle);
+    if ((st & kPcanBusOff) != 0)
     {
-        out.state = IfaceState::BusOff;
+        out.state = IfaceState::kBusOff;
     }
-    else if ((st & pcan_bus_passive) != 0)
+    else if ((st & kPcanBusPassive) != 0)
     {
-        out.state = IfaceState::Passive;
+        out.state = IfaceState::kPassive;
     }
-    else if ((st & (pcan_bus_heavy | pcan_bus_light)) != 0)
+    else if ((st & (kPcanBusHeavy | kPcanBusLight)) != 0)
     {
-        out.state = IfaceState::Warning;
+        out.state = IfaceState::kWarning;
     }
 }
 
 } // namespace
 
-extern const DriverOps pcan_driver = {
+extern const DriverOps kPcanDriver = {
     .name = "PCAN",
-    .enumerate = pcan_enumerate,
-    .open = pcan_open,
-    .close = pcan_close,
-    .send = pcan_send,
-    .read = pcan_read,
-    .stats = pcan_stats,
+    .enumerate = PcanEnumerate,
+    .open = PcanOpen,
+    .close = PcanClose,
+    .send = PcanSend,
+    .read = PcanRead,
+    .stats = PcanStats,
 };

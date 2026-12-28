@@ -24,39 +24,39 @@
 namespace
 {
 
-constexpr uint32_t extended_bit = 0x80000000u;
-constexpr uint32_t no_selection = UINT32_MAX; // sel_id: bit 31 + every id bit, never a real message
-const std::vector<FileFilter> dbc_filters = {{"DBC", "*.dbc"}, {"All Files", "*"}};
+constexpr uint32_t kExtendedBit = 0x80000000u;
+constexpr uint32_t kNoSelection = UINT32_MAX; // sel_id: bit 31 + every id bit, never a real message
+const std::vector<FileFilter> kDbcFilters = {{"DBC", "*.dbc"}, {"All Files", "*"}};
 
-std::string file_name(const std::string& path)
+std::string FileName(const std::string& path)
 {
     return std::filesystem::path(path).filename().string();
 }
 
-std::string id_label(uint32_t raw_id)
+std::string IdLabel(uint32_t raw_id)
 {
-    const uint32_t id = raw_id & ~extended_bit;
-    return (raw_id & extended_bit) != 0 ? std::format("0x{:08X}", id) : std::format("0x{:03X}", id);
+    const uint32_t id = raw_id & ~kExtendedBit;
+    return (raw_id & kExtendedBit) != 0 ? std::format("0x{:08X}", id) : std::format("0x{:03X}", id);
 }
 
 // Best score of the query against the name and the id spelled "0x123", "123" (hex) and "291".
-int message_score(std::string_view query, const CanDbMessage& m)
+int MessageScore(std::string_view query, const CanDbMessage& m)
 {
-    const uint32_t id = m.raw_id & ~extended_bit;
-    int best = fuzzy_score(query, m.name);
+    const uint32_t id = m.raw_id & ~kExtendedBit;
+    int best = FuzzyScore(query, m.name);
     for (const std::string& text : {std::format("0x{:X}", id), std::format("{:X}", id), std::format("{}", id)})
     {
-        best = std::max(best, fuzzy_score(query, text));
+        best = std::max(best, FuzzyScore(query, text));
     }
     return best;
 }
 
-int row_count(const DbcEditorState& s)
+int RowCount(const DbcEditorState& s)
 {
     return static_cast<int>(s.rows.size());
 }
 
-void set_mux(CanDbMessage& m, int index, int mode) // 0 none, 1 multiplexer, 2 multiplexed
+void SetMux(CanDbMessage& m, int index, int mode) // 0 none, 1 multiplexer, 2 multiplexed
 {
     CanDbSignal& sig = m.signals[static_cast<std::size_t>(index)];
     sig.is_muxer = mode == 1;
@@ -75,11 +75,11 @@ void set_mux(CanDbMessage& m, int index, int mode) // 0 none, 1 multiplexer, 2 m
     }
 }
 
-void draw_toolbar(App& app, DbcEditorState& s)
+void DrawToolbar(App& app, DbcEditorState& s)
 {
     if (ImGui::Button("Open..."))
     {
-        file_dialog_open(s.dialog, FileDialogMode::Open, "Open DBC", s.path, dbc_filters);
+        FileDialogOpen(s.dialog, FileDialogMode::kOpen, "Open DBC", s.path, kDbcFilters);
     }
     ImGui::SameLine();
     if (ImGui::Button("From setup"))
@@ -95,9 +95,9 @@ void draw_toolbar(App& app, DbcEditorState& s)
             {
                 any = true;
                 ImGui::PushID(db.get());
-                if (ImGui::MenuItem(std::format("{}: {}", net.name, file_name(db->path)).c_str()))
+                if (ImGui::MenuItem(std::format("{}: {}", net.name, FileName(db->path)).c_str()))
                 {
-                    dbc_editor_load(s, *db, db->path); // a copy: the setup's database is never edited live
+                    DbcEditorLoad(s, *db, db->path); // a copy: the setup's database is never edited live
                 }
                 ImGui::PopID();
             }
@@ -112,61 +112,61 @@ void draw_toolbar(App& app, DbcEditorState& s)
     ImGui::BeginDisabled(s.path.empty());
     if (ImGui::Button("Save"))
     {
-        static_cast<void>(dbc_editor_save(app, s, s.path));
+        static_cast<void>(DbcEditorSave(app, s, s.path));
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Save As..."))
     {
-        file_dialog_open(s.dialog, FileDialogMode::Save, "Save DBC As", s.path.empty() ? "database.dbc" : s.path, dbc_filters);
+        FileDialogOpen(s.dialog, FileDialogMode::kSave, "Save DBC As", s.path.empty() ? "database.dbc" : s.path, kDbcFilters);
     }
     ImGui::SameLine();
     if (ImGui::Button("Check"))
     {
-        dbc_editor_check(s);
+        DbcEditorCheck(s);
     }
     ImGui::SameLine();
     if (ImGui::Button("Add message"))
     {
-        static_cast<void>(dbc_editor_add_message(s));
+        static_cast<void>(DbcEditorAddMessage(s));
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(dbc_editor_selected_message(s) == nullptr);
+    ImGui::BeginDisabled(DbcEditorSelectedMessage(s) == nullptr);
     if (ImGui::Button("Add signal"))
     {
-        static_cast<void>(dbc_editor_add_signal(s));
+        static_cast<void>(DbcEditorAddSignal(s));
     }
     ImGui::SameLine();
     if (ImGui::Button("Delete"))
     {
-        static_cast<void>(dbc_editor_delete_selected(s));
+        static_cast<void>(DbcEditorDeleteSelected(s));
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextDisabled("%s%s", s.path.empty() ? "unsaved" : file_name(s.path).c_str(), s.dirty ? " *" : "");
+    ImGui::TextDisabled("%s%s", s.path.empty() ? "unsaved" : FileName(s.path).c_str(), s.dirty ? " *" : "");
 
-    for (const auto& path : file_dialog_draw(s.dialog))
+    for (const auto& path : FileDialogDraw(s.dialog))
     {
-        if (s.dialog.mode == FileDialogMode::Save)
+        if (s.dialog.mode == FileDialogMode::kSave)
         {
-            static_cast<void>(dbc_editor_save(app, s, path));
+            static_cast<void>(DbcEditorSave(app, s, path));
         }
         else
         {
-            static_cast<void>(dbc_editor_open_file(s, path));
+            static_cast<void>(DbcEditorOpenFile(s, path));
         }
     }
 }
 
-void draw_list(DbcEditorState& s)
+void DrawList(DbcEditorState& s)
 {
     const float row_h = ImGui::GetTextLineHeightWithSpacing();
-    const int n = row_count(s);
+    const int n = RowCount(s);
     int sel = s.selected;
     int h_delta = 0;
-    if (vim_nav(s.vim, sel, n, static_cast<int>(ImGui::GetWindowHeight() / row_h), s.focus_search, h_delta))
+    if (HandleVimNav(s.vim, sel, n, static_cast<int>(ImGui::GetWindowHeight() / row_h), s.focus_search, h_delta))
     {
-        dbc_editor_select(s, sel);
+        DbcEditorSelect(s, sel);
         s.scroll_to_selected = true;
     }
     if (n == 0)
@@ -191,7 +191,7 @@ void draw_list(DbcEditorState& s)
             ImGui::PushID(row);
             if (ImGui::Selectable(s.rows[static_cast<std::size_t>(row)].label.c_str(), row == s.selected))
             {
-                dbc_editor_select(s, row);
+                DbcEditorSelect(s, row);
             }
             ImGui::PopID();
             if (row == s.selected && std::exchange(s.scroll_to_selected, false))
@@ -202,7 +202,7 @@ void draw_list(DbcEditorState& s)
     }
 }
 
-void draw_message_form(DbcEditorState& s, CanDbMessage& m)
+void DrawMessageForm(DbcEditorState& s, CanDbMessage& m)
 {
     const float fs = ImGui::GetFontSize();
     bool changed = false;
@@ -211,19 +211,19 @@ void draw_message_form(DbcEditorState& s, CanDbMessage& m)
     changed |= ImGui::InputText("Name", &m.name);
     if (s.id_text_for != m.raw_id)
     {
-        s.id_text = std::format("{:X}", m.raw_id & ~extended_bit);
+        s.id_text = std::format("{:X}", m.raw_id & ~kExtendedBit);
         s.id_text_for = m.raw_id;
         s.id_conflict = false;
     }
-    bool extended = (m.raw_id & extended_bit) != 0;
+    bool extended = (m.raw_id & kExtendedBit) != 0;
     ImGui::InputText("Id (hex)", &s.id_text, ImGuiInputTextFlags_CharsHexadecimal);
     if (ImGui::IsItemDeactivatedAfterEdit()) // Enter or leaving the field; not on every prefix typed
     {
         uint32_t id = 0;
-        const bool valid = parse_number(s.id_text, id, 16) && id <= (extended ? 0x1FFFFFFFu : 0x7FFu);
-        const uint32_t raw = id | (extended ? extended_bit : 0u);
+        const bool valid = ParseNumber(s.id_text, id, 16) && id <= (extended ? 0x1FFFFFFFu : 0x7FFu);
+        const uint32_t raw = id | (extended ? kExtendedBit : 0u);
         // The message object keeps its address across the re-key (map node handle), so `m` stays valid.
-        s.id_conflict = !valid || !dbc_editor_set_message_id(s, m.raw_id, raw);
+        s.id_conflict = !valid || !DbcEditorSetMessageId(s, m.raw_id, raw);
         if (!s.id_conflict)
         {
             s.id_text_for = raw;
@@ -236,9 +236,9 @@ void draw_message_form(DbcEditorState& s, CanDbMessage& m)
     }
     if (ImGui::Checkbox("Extended", &extended))
     {
-        const uint32_t raw = (m.raw_id & ~extended_bit) | (extended ? extended_bit : 0u);
-        s.id_conflict = !dbc_editor_set_message_id(s, m.raw_id, raw);
-        s.id_text_for = no_selection; // re-derive the text (also on a conflict: nothing changed)
+        const uint32_t raw = (m.raw_id & ~kExtendedBit) | (extended ? kExtendedBit : 0u);
+        s.id_conflict = !DbcEditorSetMessageId(s, m.raw_id, raw);
+        s.id_text_for = kNoSelection; // re-derive the text (also on a conflict: nothing changed)
     }
     int dlc = m.dlc;
     if (ImGui::InputInt("DLC", &dlc))
@@ -252,11 +252,11 @@ void draw_message_form(DbcEditorState& s, CanDbMessage& m)
     ImGui::TextDisabled("%zu signals", m.signals.size());
     if (changed)
     {
-        dbc_editor_mark(s);
+        DbcEditorMark(s);
     }
 }
 
-void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
+void DrawSignalForm(DbcEditorState& s, CanDbMessage& m, int index)
 {
     CanDbSignal& sig = m.signals[static_cast<std::size_t>(index)];
     const float fs = ImGui::GetFontSize();
@@ -264,10 +264,10 @@ void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
     ImGui::SeparatorText(std::format("Signal of {}", m.name).c_str());
     ImGui::PushItemWidth(fs * 16.0f);
     changed |= ImGui::InputText("Name", &sig.name);
-    int start = static_cast<int>(dbc_start_bit(sig)); // DBC numbering, not the parser's Motorola index
+    int start = static_cast<int>(DbcStartBit(sig)); // DBC numbering, not the parser's Motorola index
     if (ImGui::InputInt("Start bit", &start))
     {
-        dbc_set_start_bit(sig, static_cast<unsigned>(std::clamp(start, 0, 511)));
+        DbcSetStartBit(sig, static_cast<unsigned>(std::clamp(start, 0, 511)));
         changed = true;
     }
     int length = sig.length;
@@ -279,9 +279,9 @@ void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
     int order = sig.big_endian ? 1 : 0;
     if (ImGui::Combo("Byte order", &order, "Intel (little endian)\0Motorola (big endian)\0"))
     {
-        const unsigned dbc_bit = dbc_start_bit(sig);
+        const unsigned dbc_bit = DbcStartBit(sig);
         sig.big_endian = order == 1;
-        dbc_set_start_bit(sig, dbc_bit); // the shown start bit stays
+        DbcSetStartBit(sig, dbc_bit); // the shown start bit stays
         changed = true;
     }
     bool is_signed = !sig.is_unsigned;
@@ -304,7 +304,7 @@ void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
     int mux = sig.is_muxer ? 1 : (sig.is_muxed ? 2 : 0);
     if (ImGui::Combo("Multiplex", &mux, "None\0Multiplexer\0Multiplexed\0"))
     {
-        set_mux(m, index, mux);
+        SetMux(m, index, mux);
         changed = true;
     }
     if (sig.is_muxed)
@@ -343,7 +343,7 @@ void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
                 has_remove = true;
                 remove_value = value;
             }
-            vim_yank_table_row({{.label = "Value", .text = std::format("{}", value)}, {.label = "Name", .text = name}});
+            VimYankTableRow({{.label = "Value", .text = std::format("{}", value)}, {.label = "Name", .text = name}});
             ImGui::PopID();
         }
         ImGui::TableNextRow();
@@ -361,7 +361,7 @@ void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
             ++s.vt_value;
             changed = true;
         }
-        vim_yank_end_table();
+        VimYankEndTable();
         if (has_remove)
         {
             sig.value_table.erase(remove_value);
@@ -370,29 +370,29 @@ void draw_signal_form(DbcEditorState& s, CanDbMessage& m, int index)
     }
     if (changed)
     {
-        dbc_editor_mark(s);
+        DbcEditorMark(s);
     }
 }
 
-void draw_form(DbcEditorState& s)
+void DrawForm(DbcEditorState& s)
 {
-    CanDbMessage* m = dbc_editor_selected_message(s);
+    CanDbMessage* m = DbcEditorSelectedMessage(s);
     if (m == nullptr)
     {
         ImGui::TextDisabled("Select a message or a signal");
         return;
     }
-    if (dbc_editor_selected_signal(s) != nullptr)
+    if (DbcEditorSelectedSignal(s) != nullptr)
     {
-        draw_signal_form(s, *m, s.rows[static_cast<std::size_t>(s.selected)].signal);
+        DrawSignalForm(s, *m, s.rows[static_cast<std::size_t>(s.selected)].signal);
     }
     else
     {
-        draw_message_form(s, *m);
+        DrawMessageForm(s, *m);
     }
 }
 
-void draw_problems(const DbcEditorState& s)
+void DrawProblems(const DbcEditorState& s)
 {
     const int parse = static_cast<int>(s.parse_errors.size());
     const int n = parse + static_cast<int>(s.check_errors.size());
@@ -424,53 +424,53 @@ void draw_problems(const DbcEditorState& s)
 
 } // namespace
 
-void dbc_editor_load(DbcEditorState& s, const CanDb& db, std::string path)
+void DbcEditorLoad(DbcEditorState& s, const CanDb& db, std::string path)
 {
     s.db = db;
     s.db.path = path;
     s.path = std::move(path);
     s.dirty = false;
     s.parse_errors.clear();
-    s.check_errors = dbc_check(s.db);
-    s.sel_id = no_selection;
+    s.check_errors = DbcCheck(s.db);
+    s.sel_id = kNoSelection;
     s.sel_signal = -1;
-    s.id_text_for = no_selection;
-    dbc_editor_rebuild_rows(s);
+    s.id_text_for = kNoSelection;
+    DbcEditorRebuildRows(s);
 }
 
-bool dbc_editor_open_file(DbcEditorState& s, const std::filesystem::path& path)
+bool DbcEditorOpenFile(DbcEditorState& s, const std::filesystem::path& path)
 {
     CanDb fresh;
     std::vector<DbcError> errors;
-    const bool ok = dbc_parse_file(path, fresh, &errors);
-    dbc_editor_load(s, fresh, path.string()); // whatever parsed, so a broken file can still be fixed here
+    const bool ok = DbcParseFile(path, fresh, &errors);
+    DbcEditorLoad(s, fresh, path.string()); // whatever parsed, so a broken file can still be fixed here
     s.parse_errors = std::move(errors);
     if (!ok)
     {
-        log_warning(std::format("DBC Editor: {} has {} syntax problem(s)", path.string(), s.parse_errors.size()));
+        LogWarning(std::format("DBC Editor: {} has {} syntax problem(s)", path.string(), s.parse_errors.size()));
     }
     return ok;
 }
 
-void dbc_editor_check(DbcEditorState& s)
+void DbcEditorCheck(DbcEditorState& s)
 {
     s.parse_errors.clear();
     if (!s.path.empty())
     {
         CanDb scratch;
-        static_cast<void>(dbc_parse_file(s.path, scratch, &s.parse_errors));
+        static_cast<void>(DbcParseFile(s.path, scratch, &s.parse_errors));
     }
-    s.check_errors = dbc_check(s.db);
+    s.check_errors = DbcCheck(s.db);
 }
 
-void dbc_editor_mark(DbcEditorState& s)
+void DbcEditorMark(DbcEditorState& s)
 {
     s.dirty = true;
-    s.check_errors = dbc_check(s.db);
-    dbc_editor_rebuild_rows(s); // names / ids in the labels may have changed
+    s.check_errors = DbcCheck(s.db);
+    DbcEditorRebuildRows(s); // names / ids in the labels may have changed
 }
 
-void dbc_editor_rebuild_rows(DbcEditorState& s)
+void DbcEditorRebuildRows(DbcEditorState& s)
 {
     struct Group
     {
@@ -482,16 +482,16 @@ void dbc_editor_rebuild_rows(DbcEditorState& s)
     std::vector<Group> groups;
     for (const auto& [raw_id, m] : s.db.messages)
     {
-        Group g{.score = all ? 0 : message_score(s.query, m)};
+        Group g{.score = all ? 0 : MessageScore(s.query, m)};
         g.rows.push_back({.raw_id = raw_id, .signal = -1, .score = g.score,
-                          .label = std::format("{}  {}  [{}]", id_label(raw_id), m.name, m.dlc)});
+                          .label = std::format("{}  {}  [{}]", IdLabel(raw_id), m.name, m.dlc)});
         for (int i = 0; i < static_cast<int>(m.signals.size()); ++i)
         {
             const CanDbSignal& sig = m.signals[static_cast<std::size_t>(i)];
             int score = 0;
             if (!all)
             {
-                score = fuzzy_score(s.query, m.name + '.' + sig.name);
+                score = FuzzyScore(s.query, m.name + '.' + sig.name);
                 if (score < 0)
                 {
                     continue;
@@ -522,7 +522,7 @@ void dbc_editor_rebuild_rows(DbcEditorState& s)
     }
     s.applied_query = s.query;
     s.selected = -1;
-    for (int i = 0; i < row_count(s); ++i)
+    for (int i = 0; i < RowCount(s); ++i)
     {
         const DbcEditorRow& r = s.rows[static_cast<std::size_t>(i)];
         if (r.raw_id == s.sel_id && r.signal == s.sel_signal)
@@ -533,12 +533,12 @@ void dbc_editor_rebuild_rows(DbcEditorState& s)
     }
 }
 
-void dbc_editor_select(DbcEditorState& s, int row)
+void DbcEditorSelect(DbcEditorState& s, int row)
 {
-    if (row < 0 || row >= row_count(s))
+    if (row < 0 || row >= RowCount(s))
     {
         s.selected = -1;
-        s.sel_id = no_selection;
+        s.sel_id = kNoSelection;
         s.sel_signal = -1;
         return;
     }
@@ -547,18 +547,18 @@ void dbc_editor_select(DbcEditorState& s, int row)
     s.sel_signal = s.rows[static_cast<std::size_t>(row)].signal;
 }
 
-CanDbMessage* dbc_editor_selected_message(DbcEditorState& s)
+CanDbMessage* DbcEditorSelectedMessage(DbcEditorState& s)
 {
-    if (s.selected < 0 || s.selected >= row_count(s))
+    if (s.selected < 0 || s.selected >= RowCount(s))
     {
         return nullptr;
     }
-    return can_db_find_message(s.db, s.rows[static_cast<std::size_t>(s.selected)].raw_id);
+    return CanDbFindMessage(s.db, s.rows[static_cast<std::size_t>(s.selected)].raw_id);
 }
 
-CanDbSignal* dbc_editor_selected_signal(DbcEditorState& s)
+CanDbSignal* DbcEditorSelectedSignal(DbcEditorState& s)
 {
-    CanDbMessage* m = dbc_editor_selected_message(s);
+    CanDbMessage* m = DbcEditorSelectedMessage(s);
     if (m == nullptr)
     {
         return nullptr;
@@ -567,7 +567,7 @@ CanDbSignal* dbc_editor_selected_signal(DbcEditorState& s)
     return i >= 0 && i < static_cast<int>(m->signals.size()) ? &m->signals[static_cast<std::size_t>(i)] : nullptr;
 }
 
-bool dbc_editor_set_message_id(DbcEditorState& s, uint32_t old_raw, uint32_t new_raw)
+bool DbcEditorSetMessageId(DbcEditorState& s, uint32_t old_raw, uint32_t new_raw)
 {
     if (old_raw == new_raw)
     {
@@ -586,11 +586,11 @@ bool dbc_editor_set_message_id(DbcEditorState& s, uint32_t old_raw, uint32_t new
     {
         s.sel_id = new_raw;
     }
-    dbc_editor_mark(s);
+    DbcEditorMark(s);
     return true;
 }
 
-uint32_t dbc_editor_add_message(DbcEditorState& s)
+uint32_t DbcEditorAddMessage(DbcEditorState& s)
 {
     uint32_t id = 0;
     while (s.db.messages.contains(id))
@@ -602,13 +602,13 @@ uint32_t dbc_editor_add_message(DbcEditorState& s)
     s.sel_id = id;
     s.sel_signal = -1;
     s.scroll_to_selected = true;
-    dbc_editor_mark(s);
+    DbcEditorMark(s);
     return id;
 }
 
-bool dbc_editor_add_signal(DbcEditorState& s)
+bool DbcEditorAddSignal(DbcEditorState& s)
 {
-    CanDbMessage* m = dbc_editor_selected_message(s);
+    CanDbMessage* m = DbcEditorSelectedMessage(s);
     if (m == nullptr)
     {
         return false;
@@ -618,13 +618,13 @@ bool dbc_editor_add_signal(DbcEditorState& s)
     s.sel_id = m->raw_id;
     s.sel_signal = static_cast<int>(m->signals.size()) - 1;
     s.scroll_to_selected = true;
-    dbc_editor_mark(s);
+    DbcEditorMark(s);
     return true;
 }
 
-bool dbc_editor_delete_selected(DbcEditorState& s)
+bool DbcEditorDeleteSelected(DbcEditorState& s)
 {
-    CanDbMessage* m = dbc_editor_selected_message(s);
+    CanDbMessage* m = DbcEditorSelectedMessage(s);
     if (m == nullptr)
     {
         return false;
@@ -646,18 +646,18 @@ bool dbc_editor_delete_selected(DbcEditorState& s)
     else
     {
         s.db.messages.erase(m->raw_id);
-        s.sel_id = no_selection;
+        s.sel_id = kNoSelection;
     }
-    dbc_editor_mark(s);
+    DbcEditorMark(s);
     return true;
 }
 
-bool dbc_editor_save(App& app, DbcEditorState& s, const std::filesystem::path& path)
+bool DbcEditorSave(App& app, DbcEditorState& s, const std::filesystem::path& path)
 {
     std::string error;
-    if (!dbc_write_file(s.db, path, &error))
+    if (!DbcWriteFile(s.db, path, &error))
     {
-        log_error(std::format("DBC Editor: cannot write {}: {}", path.string(), error));
+        LogError(std::format("DBC Editor: cannot write {}: {}", path.string(), error));
         return false;
     }
     s.path = path.string();
@@ -672,32 +672,32 @@ bool dbc_editor_save(App& app, DbcEditorState& s, const std::filesystem::path& p
     if (referenced)
     {
         std::vector<std::string> errors;
-        if (!setup_reload_databases(app.setup, &errors))
+        if (!SetupReloadDatabases(app.setup, &errors))
         {
             for (const std::string& e : errors)
             {
-                log_error(std::format("DBC Editor: reload after save: {}", e));
+                LogError(std::format("DBC Editor: reload after save: {}", e));
             }
         }
     }
-    log_info(std::format("DBC Editor: saved {}", s.path));
+    LogInfo(std::format("DBC Editor: saved {}", s.path));
     return true;
 }
 
-void draw_dbc_editor(App& app, DbcEditorState& s, const WorkspaceTab& tab)
+void DrawDbcEditor(App& app, DbcEditorState& s, const WorkspaceTab& tab)
 {
     if (!s.open)
     {
         return;
     }
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 60.0f, ImGui::GetFontSize() * 40.0f}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(workspace_window_name(tab, "DBC Editor").c_str(), &s.open))
+    if (!ImGui::Begin(WorkspaceWindowName(tab, "DBC Editor").c_str(), &s.open))
     {
         ImGui::End();
         return;
     }
     const float fs = ImGui::GetFontSize();
-    draw_toolbar(app, s);
+    DrawToolbar(app, s);
     if (s.focus_search)
     {
         ImGui::SetKeyboardFocusHere();
@@ -707,24 +707,24 @@ void draw_dbc_editor(App& app, DbcEditorState& s, const WorkspaceTab& tab)
     ImGui::InputTextWithHint("##search", "Search messages / signals: name, 0x123, 291, Message.Signal (/)", &s.query);
     if (s.query != s.applied_query)
     {
-        dbc_editor_rebuild_rows(s);
+        DbcEditorRebuildRows(s);
         s.scroll_to_selected = true;
     }
     const float problems_h = fs * 8.0f;
     if (ImGui::BeginChild("list", {fs * 24.0f, -problems_h}, ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX))
     {
-        draw_list(s);
+        DrawList(s);
     }
     ImGui::EndChild();
     ImGui::SameLine();
     if (ImGui::BeginChild("form", {0.0f, -problems_h}, ImGuiChildFlags_Borders))
     {
-        draw_form(s);
+        DrawForm(s);
     }
     ImGui::EndChild();
     if (ImGui::BeginChild("problems", {0.0f, 0.0f}, ImGuiChildFlags_Borders))
     {
-        draw_problems(s);
+        DrawProblems(s);
     }
     ImGui::EndChild();
     ImGui::End();

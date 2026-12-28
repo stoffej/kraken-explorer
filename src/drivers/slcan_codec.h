@@ -23,7 +23,7 @@
 
 // Pure SLCAN (Lawicel) ASCII frame decoding, kept apart from the serial driver so
 // it can be exercised without a port. A line of ASCII goes in, frame fields come
-// out. The DLC table is bus_dlc_lengths / bus_length_to_dlc() from bus_message.h.
+// out. The DLC table is kBusDlcLengths / BusLengthToDlc() from bus_message.h.
 
 #include <cstdint>
 #include <string_view>
@@ -33,15 +33,15 @@
 namespace slcan
 {
 
-inline constexpr int std_id_len = 3;
-inline constexpr int ext_id_len = 8;
+inline constexpr int kStdIdLen = 3;
+inline constexpr int kExtIdLen = 8;
 
-[[nodiscard]] constexpr char hex_nibble(uint8_t v) noexcept
+[[nodiscard]] constexpr char HexNibble(uint8_t v) noexcept
 {
     return v < 10 ? static_cast<char>('0' + v) : static_cast<char>('A' + v - 10);
 }
 
-[[nodiscard]] constexpr int from_hex_nibble(char c) noexcept
+[[nodiscard]] constexpr int FromHexNibble(char c) noexcept
 {
     if (c >= '0' && c <= '9') { return c - '0'; }
     if (c >= 'A' && c <= 'F') { return c - 'A' + 10; }
@@ -58,7 +58,7 @@ inline constexpr int ext_id_len = 8;
 // A standard id spelled above 0x7FF is masked to 11 bits.
 //
 // Remote frames ('r'/'R') carry a DLC but no payload.
-[[nodiscard]] constexpr bool parse_frame_line(std::string_view line, BusMessage& msg) noexcept
+[[nodiscard]] constexpr bool ParseFrameLine(std::string_view line, BusMessage& msg) noexcept
 {
     if (line.empty()) { return false; }
 
@@ -66,20 +66,20 @@ inline constexpr int ext_id_len = 8;
     switch (line[0])
     {
         case 't':                                                                 break;
-        case 'T': flags = bus_flag::extended;                                     break;
-        case 'r': flags = bus_flag::rtr;                                          break;
-        case 'R': flags = bus_flag::extended | bus_flag::rtr;                     break;
-        case 'd': flags = bus_flag::fd;                                           break;
-        case 'D': flags = bus_flag::extended | bus_flag::fd;                      break;
-        case 'b': flags = bus_flag::fd | bus_flag::brs;                           break;
-        case 'B': flags = bus_flag::extended | bus_flag::fd | bus_flag::brs;      break;
+        case 'T': flags = bus_flag::kExtended;                                     break;
+        case 'r': flags = bus_flag::kRtr;                                          break;
+        case 'R': flags = bus_flag::kExtended | bus_flag::kRtr;                     break;
+        case 'd': flags = bus_flag::kFd;                                           break;
+        case 'D': flags = bus_flag::kExtended | bus_flag::kFd;                      break;
+        case 'b': flags = bus_flag::kFd | bus_flag::kBrs;                           break;
+        case 'B': flags = bus_flag::kExtended | bus_flag::kFd | bus_flag::kBrs;      break;
         default:
             return false;
     }
 
-    const bool extended = (flags & bus_flag::extended) != 0;
-    const bool fd = (flags & bus_flag::fd) != 0;
-    const int id_len = extended ? ext_id_len : std_id_len;
+    const bool extended = (flags & bus_flag::kExtended) != 0;
+    const bool fd = (flags & bus_flag::kFd) != 0;
+    const int id_len = extended ? kExtIdLen : kStdIdLen;
     const size_t min_len = 1 + id_len + 1; // type + id + DLC
 
     if (line.size() < min_len) { return false; }
@@ -87,12 +87,12 @@ inline constexpr int ext_id_len = 8;
     uint32_t id = 0;
     for (int i = 1; i <= id_len; ++i)
     {
-        const int nibble = from_hex_nibble(line[i]);
+        const int nibble = FromHexNibble(line[i]);
         if (nibble < 0) { return false; }
         id = (id << 4) | static_cast<uint32_t>(nibble);
     }
 
-    const int dlc = from_hex_nibble(line[1 + id_len]);
+    const int dlc = FromHexNibble(line[1 + id_len]);
     if (dlc < 0 || (!fd && dlc > 8))
     {
         return false;
@@ -100,22 +100,22 @@ inline constexpr int ext_id_len = 8;
 
     // A remote frame requests data instead of carrying it: its DLC states how
     // many bytes are being asked for, and no payload digits follow it.
-    const int data_len = bus_dlc_lengths[dlc];
-    const int payload_bytes = (flags & bus_flag::rtr) ? 0 : data_len;
+    const int data_len = kBusDlcLengths[dlc];
+    const int payload_bytes = (flags & bus_flag::kRtr) ? 0 : data_len;
 
     if (line.size() < min_len + static_cast<size_t>(payload_bytes) * 2) { return false; }
 
-    msg.id = id & (extended ? can_id_mask_extended : can_id_mask_standard);
+    msg.id = id & (extended ? kCanIdMaskExtended : kCanIdMaskStandard);
     msg.flags = flags;
     msg.errors = 0;
-    msg.type = BusType::CAN;
-    set_length(msg, data_len);
+    msg.type = BusType::kCan;
+    SetLength(msg, data_len);
     msg.data = {};
 
     for (int i = 0; i < payload_bytes; ++i)
     {
-        const int hi = from_hex_nibble(line[min_len + 2 * i]);
-        const int lo = from_hex_nibble(line[min_len + 2 * i + 1]);
+        const int hi = FromHexNibble(line[min_len + 2 * i]);
+        const int lo = FromHexNibble(line[min_len + 2 * i + 1]);
         if (hi < 0 || lo < 0) { return false; }
         msg.data[i] = static_cast<uint8_t>((hi << 4) | lo);
     }

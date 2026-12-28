@@ -31,25 +31,25 @@
 
 // The window's field parsers, so a hint judges exactly what is sent.
 // Hex, optional 0x and leading spaces, at most 29 bits.
-[[nodiscard]] std::optional<uint32_t> uds_parse_hex_id(std::string_view s);
-[[nodiscard]] std::optional<uint8_t> uds_parse_u8_hex(std::string_view s);
+[[nodiscard]] std::optional<uint32_t> UdsParseHexId(std::string_view s);
+[[nodiscard]] std::optional<uint8_t> UdsParseU8Hex(std::string_view s);
 // Decimal >= 0, else `fallback`.
-[[nodiscard]] int uds_parse_int(std::string_view s, int fallback);
+[[nodiscard]] int UdsParseInt(std::string_view s, int fallback);
 
 // Request / response id pair of the manual target (ids already parsed).
-[[nodiscard]] std::string uds_hint_ids(uint32_t tx, uint32_t rx, bool extended);
+[[nodiscard]] std::string UdsHintIds(uint32_t tx, uint32_t rx, bool extended);
 // A one-byte hex field whose unparsable text silently becomes `fallback`; `empty_ok`: empty = off.
-[[nodiscard]] std::string uds_hint_byte(std::string_view text, uint8_t fallback, bool empty_ok = false);
+[[nodiscard]] std::string UdsHintByte(std::string_view text, uint8_t fallback, bool empty_ok = false);
 // A hex id field (sweep range, DID scan range) whose unparsable text becomes `fallback`; above
 // `max` it is out of range.
-[[nodiscard]] std::string uds_hint_hex_id(std::string_view text, uint32_t fallback, uint32_t max);
+[[nodiscard]] std::string UdsHintHexId(std::string_view text, uint32_t fallback, uint32_t max);
 // A millisecond field whose unparsable text becomes `fallback`. `iso` > 0: the ISO value, and
 // `iso_is_min`: lower values are below it (P2 / P2*), else any other value differs (N_Bs / N_Cr).
-[[nodiscard]] std::string uds_hint_ms(std::string_view text, int fallback, int iso, bool iso_is_min, std::string_view what);
-[[nodiscard]] std::string uds_hint_dtc_mask(std::string_view text);
-[[nodiscard]] std::string uds_hint_did(uint16_t did, bool write);
-[[nodiscard]] std::string uds_hint_rid(uint16_t rid);
+[[nodiscard]] std::string UdsHintMs(std::string_view text, int fallback, int iso, bool iso_is_min, std::string_view what);
+[[nodiscard]] std::string UdsHintDtcMask(std::string_view text);
+[[nodiscard]] std::string UdsHintDid(uint16_t did, bool write);
+[[nodiscard]] std::string UdsHintRid(uint16_t rid);
 // SecurityAccess level as typed (hex): the seed request sends level | 1.
-[[nodiscard]] std::string uds_hint_security_level(std::string_view text);
+[[nodiscard]] std::string UdsHintSecurityLevel(std::string_view text);
 // A hand-written request (Raw tab).
-[[nodiscard]] std::string uds_hint_raw(std::span<const uint8_t> req);
+[[nodiscard]] std::string UdsHintRaw(std::span<const uint8_t> req);

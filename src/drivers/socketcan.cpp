@@ -77,7 +77,7 @@ struct NlLinks
     nl_cache* cache = nullptr;
 };
 
-bool nl_links_open(NlLinks& nl)
+bool NlLinksOpen(NlLinks& nl)
 {
     nl.sock = nl_socket_alloc();
     if (!nl.sock || nl_connect(nl.sock, NETLINK_ROUTE) < 0)
@@ -87,13 +87,13 @@ bool nl_links_open(NlLinks& nl)
     const int rc = rtnl_link_alloc_cache(nl.sock, AF_UNSPEC, &nl.cache);
     if (rc < 0)
     {
-        log_error(std::format("Could not access netlink device list: {}", rc));
+        LogError(std::format("Could not access netlink device list: {}", rc));
         return false;
     }
     return true;
 }
 
-void nl_links_close(NlLinks& nl)
+void NlLinksClose(NlLinks& nl)
 {
     if (nl.cache)
     {
@@ -106,31 +106,31 @@ void nl_links_close(NlLinks& nl)
     }
 }
 
-bool link_is_vcan(rtnl_link* link)
+bool LinkIsVcan(rtnl_link* link)
 {
     const char* type = rtnl_link_get_type(link);
     return type && std::strcmp(type, "vcan") == 0;
 }
 
-constexpr unsigned classic_bitrates[] = {10000, 20000, 50000, 83333, 100000, 125000, 250000, 500000, 800000, 1000000};
+constexpr unsigned kClassicBitrates[] = {10000, 20000, 50000, 83333, 100000, 125000, 250000, 500000, 800000, 1000000};
 
-std::vector<CanTiming> socketcan_bitrates(bool canfd)
+std::vector<CanTiming> SocketcanBitrates(bool canfd)
 {
-    constexpr unsigned sample_points[] = {500, 625, 750, 875};
-    constexpr unsigned fd_bitrates[] = {500000, 1000000, 2000000, 4000000, 5000000, 8000000};
+    constexpr unsigned kSamplePoints[] = {500, 625, 750, 875};
+    constexpr unsigned kFdBitrates[] = {500000, 1000000, 2000000, 4000000, 5000000, 8000000};
     std::vector<CanTiming> out;
-    for (unsigned br : classic_bitrates)
+    for (unsigned br : kClassicBitrates)
     {
-        for (unsigned sp : sample_points)
+        for (unsigned sp : kSamplePoints)
         {
             out.push_back({.bitrate = br, .sample_point = sp});
         }
     }
     if (canfd)
     {
-        for (unsigned br : classic_bitrates)
+        for (unsigned br : kClassicBitrates)
         {
-            for (unsigned fdbr : fd_bitrates)
+            for (unsigned fdbr : kFdBitrates)
             {
                 out.push_back({.bitrate = br, .bitrate_fd = fdbr, .sample_point = 800, .sample_point_fd = 800});
             }
@@ -139,13 +139,13 @@ std::vector<CanTiming> socketcan_bitrates(bool canfd)
     return out;
 }
 
-void socketcan_enumerate(std::vector<IfaceInfo>& out)
+void SocketcanEnumerate(std::vector<IfaceInfo>& out)
 {
     utsname uts{};
     const std::string version = uname(&uts) == 0 ? uts.release : "";
 
     NlLinks nl;
-    if (nl_links_open(nl))
+    if (NlLinksOpen(nl))
     {
         for (nl_object* obj = nl_cache_get_first(nl.cache); obj; obj = nl_cache_get_next(obj))
         {
@@ -154,12 +154,12 @@ void socketcan_enumerate(std::vector<IfaceInfo>& out)
             {
                 continue;
             }
-            const bool vcan = link_is_vcan(link);
+            const bool vcan = LinkIsVcan(link);
             const bool canfd = vcan || rtnl_link_get_mtu(link) >= CANFD_MTU; // CAN XL links (mtu 2060) do FD too
-            uint32_t caps = iface_cap::config_os | iface_cap::listen_only | iface_cap::auto_restart;
+            uint32_t caps = iface_cap::kConfigOs | iface_cap::kListenOnly | iface_cap::kAutoRestart;
             if (canfd)
             {
-                caps |= iface_cap::canfd;
+                caps |= iface_cap::kCanfd;
             }
             const char* type = rtnl_link_get_type(link);
             out.push_back({
@@ -167,21 +167,21 @@ void socketcan_enumerate(std::vector<IfaceInfo>& out)
                 .details = type ? type : "can",
                 .version = version,
                 .capabilities = caps,
-                .bitrates = socketcan_bitrates(canfd),
+                .bitrates = SocketcanBitrates(canfd),
                 .up = (rtnl_link_get_flags(link) & IFF_UP) != 0,
             });
         }
     }
-    nl_links_close(nl);
+    NlLinksClose(nl);
 }
 
 } // namespace
 
-// ponytail: at Start (socketcan_configure) this blocks the main thread while pkexec asks for
+// ponytail: at Start (SocketcanConfigure) this blocks the main thread while pkexec asks for
 // a password, as the Qt version did; the GUI link buttons run it on a worker thread. Run Start on link_worker too if the freeze matters.
-IpResult socketcan_run_ip(const std::vector<std::string>& args)
+IpResult SocketcanRunIp(const std::vector<std::string>& args)
 {
-    std::vector<std::string> cmd = ip_command(args, geteuid() == 0);
+    std::vector<std::string> cmd = IpCommand(args, geteuid() == 0);
 
     std::string line;
     std::vector<char*> argv;
@@ -191,13 +191,13 @@ IpResult socketcan_run_ip(const std::vector<std::string>& args)
         line += (line.empty() ? "" : " ") + s;
     }
     argv.push_back(nullptr);
-    log_info(line);
+    LogInfo(line);
 
     int err_pipe[2];
     if (pipe2(err_pipe, O_CLOEXEC) != 0)
     {
-        log_error(std::format("ip command failed: pipe: {}", std::strerror(errno)));
-        return IpResult::failed;
+        LogError(std::format("ip command failed: pipe: {}", std::strerror(errno)));
+        return IpResult::kFailed;
     }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -209,8 +209,8 @@ IpResult socketcan_run_ip(const std::vector<std::string>& args)
     if (rc != 0)
     {
         close(err_pipe[0]);
-        log_error(std::format("ip command failed: cannot start {}: {}", argv[0], std::strerror(rc)));
-        return IpResult::failed;
+        LogError(std::format("ip command failed: cannot start {}: {}", argv[0], std::strerror(rc)));
+        return IpResult::kFailed;
     }
 
     std::string err;
@@ -233,14 +233,14 @@ IpResult socketcan_run_ip(const std::vector<std::string>& args)
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
     {
     }
-    const IpResult result = ip_result_classify(WIFEXITED(status) ? WEXITSTATUS(status) : -1, err);
-    if (result != IpResult::ok)
+    const IpResult result = IpResultClassify(WIFEXITED(status) ? WEXITSTATUS(status) : -1, err);
+    if (result != IpResult::kOk)
     {
         while (!err.empty() && std::isspace(static_cast<unsigned char>(err.back())))
         {
             err.pop_back();
         }
-        log_error(std::format("ip command failed: {}", err));
+        LogError(std::format("ip command failed: {}", err));
     }
     return result;
 }
@@ -249,30 +249,30 @@ namespace
 {
 
 // `ip link set down`, then up with the bit timing of c.
-void socketcan_set_timing(const std::string& name, const IfaceConfig& c)
+void SocketcanSetTiming(const std::string& name, const IfaceConfig& c)
 {
-    socketcan_run_ip({"link", "set", name, "down"});
-    socketcan_run_ip(ip_link_args(LinkOp::Up, name, &c));
+    SocketcanRunIp({"link", "set", name, "down"});
+    SocketcanRunIp(IpLinkArgs(LinkOp::kUp, name, &c));
 }
 
-void socketcan_configure(const std::string& name, const IfaceConfig& c)
+void SocketcanConfigure(const std::string& name, const IfaceConfig& c)
 {
     if (!c.configure)
     {
-        log_info(std::format("interface {} not managed by Kraken Explorer, not touching configuration", name));
+        LogInfo(std::format("interface {} not managed by Kraken Explorer, not touching configuration", name));
         return;
     }
-    log_info(std::format("reconfiguring interface {}", name));
-    socketcan_set_timing(name, c);
+    LogInfo(std::format("reconfiguring interface {}", name));
+    SocketcanSetTiming(name, c);
 }
 
 // Raw CAN socket bound to ifindex with error frames enabled; -1 (logged) when that fails.
-int open_raw(const std::string& name, int ifindex)
+int OpenRaw(const std::string& name, int ifindex)
 {
     const int fd = socket(PF_CAN, SOCK_RAW | SOCK_CLOEXEC, CAN_RAW);
     if (fd < 0)
     {
-        log_error(std::format("SocketCAN: error while opening socket: {}", std::strerror(errno)));
+        LogError(std::format("SocketCAN: error while opening socket: {}", std::strerror(errno)));
         return -1;
     }
     sockaddr_can addr{};
@@ -280,7 +280,7 @@ int open_raw(const std::string& name, int ifindex)
     addr.can_ifindex = ifindex;
     if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0)
     {
-        log_error(std::format("SocketCAN: error in socket bind for {}: {}", name, std::strerror(errno)));
+        LogError(std::format("SocketCAN: error in socket bind for {}: {}", name, std::strerror(errno)));
         close(fd);
         return -1;
     }
@@ -288,22 +288,22 @@ int open_raw(const std::string& name, int ifindex)
     const can_err_mask_t err_mask = CAN_ERR_MASK;
     if (setsockopt(fd, SOL_CAN_RAW, CAN_RAW_ERR_FILTER, &err_mask, sizeof(err_mask)) != 0)
     {
-        log_warning(std::format("SocketCAN: could not enable error frames for {}: {}", name, std::strerror(errno)));
+        LogWarning(std::format("SocketCAN: could not enable error frames for {}: {}", name, std::strerror(errno)));
     }
     return fd;
 }
 
-bool socketcan_open(Iface& iface, const IfaceConfig& config)
+bool SocketcanOpen(Iface& iface, const IfaceConfig& config)
 {
     const std::string& name = iface.info.name;
     // vcan has no bit timing: `ip link ... type can` would only fail there.
     if (iface.info.details != "vcan")
     {
-        socketcan_configure(name, config);
+        SocketcanConfigure(name, config);
     }
     // A socket bound to a down link only reports ENETDOWN: not managing the link (or reopening
     // after it went down), stay closed until it is up. Quiet: the listener retries every second.
-    if (!config.configure && !socketcan_link_up(name))
+    if (!config.configure && !SocketcanLinkUp(name))
     {
         return false;
     }
@@ -311,10 +311,10 @@ bool socketcan_open(Iface& iface, const IfaceConfig& config)
     const int ifindex = static_cast<int>(if_nametoindex(name.c_str()));
     if (ifindex == 0)
     {
-        log_error(std::format("SocketCAN: no interface {}: {}", name, std::strerror(errno)));
+        LogError(std::format("SocketCAN: no interface {}: {}", name, std::strerror(errno)));
         return false;
     }
-    const int fd = open_raw(name, ifindex);
+    const int fd = OpenRaw(name, ifindex);
     if (fd < 0)
     {
         return false;
@@ -324,7 +324,7 @@ bool socketcan_open(Iface& iface, const IfaceConfig& config)
     const bool canfd = setsockopt(fd, SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &on, sizeof(on)) == 0;
     if (!canfd)
     {
-        log_warning(std::format("SocketCAN: could not enable CAN FD for {}: {}", name, std::strerror(errno)));
+        LogWarning(std::format("SocketCAN: could not enable CAN FD for {}: {}", name, std::strerror(errno)));
     }
     // Own frames come back flagged MSG_CONFIRM with the kernel TX timestamp: that is the
     // TX report, so send() needs no queue of its own.
@@ -343,12 +343,12 @@ bool socketcan_open(Iface& iface, const IfaceConfig& config)
     auto s = std::make_unique<SocketCan>();
     s->fd = fd;
     s->ifindex = ifindex;
-    s->canfd = canfd && (iface.info.capabilities & iface_cap::canfd);
-    iface_set_impl(iface, std::move(s));
+    s->canfd = canfd && (iface.info.capabilities & iface_cap::kCanfd);
+    IfaceSetImpl(iface, std::move(s));
     return true;
 }
 
-void socketcan_close(Iface& iface)
+void SocketcanClose(Iface& iface)
 {
     if (auto* s = static_cast<SocketCan*>(iface.impl.get()); s && s->fd >= 0)
     {
@@ -357,17 +357,17 @@ void socketcan_close(Iface& iface)
     }
 }
 
-bool socketcan_send(Iface& iface, const BusMessage& msg)
+bool SocketcanSend(Iface& iface, const BusMessage& msg)
 {
-    auto& s = iface_impl<SocketCan>(iface);
+    auto& s = IfaceImpl<SocketCan>(iface);
     canfd_frame frame{};
-    frame.can_id = socket_can::frame_id(msg);
+    frame.can_id = socket_can::FrameId(msg);
     std::size_t size = CAN_MTU;
-    if (has_flag(msg, bus_flag::fd) || (s.canfd && msg.len > CAN_MAX_DLEN))
+    if (HasFlag(msg, bus_flag::kFd) || (s.canfd && msg.len > CAN_MAX_DLEN))
     {
         size = CANFD_MTU;
         frame.len = msg.len;
-        if (has_flag(msg, bus_flag::brs))
+        if (HasFlag(msg, bus_flag::kBrs))
         {
             frame.flags |= CANFD_BRS;
         }
@@ -376,52 +376,52 @@ bool socketcan_send(Iface& iface, const BusMessage& msg)
     {
         frame.len = std::min<uint8_t>(msg.len, CAN_MAX_DLEN);
     }
-    if (is_error_frame(msg))
+    if (IsErrorFrame(msg))
     {
-        const auto e = socket_can::error_frame(msg);
-        frame.len = socket_can::err_dlc;
+        const auto e = socket_can::MakeErrorFrame(msg);
+        frame.len = socket_can::kErrDlc;
         std::copy(e.data.begin(), e.data.end(), frame.data);
     }
-    else if (!has_flag(msg, bus_flag::rtr))
+    else if (!HasFlag(msg, bus_flag::kRtr))
     {
         std::copy_n(msg.data.begin(), frame.len, frame.data);
     }
     if (write(s.fd, &frame, size) < 0)
     {
-        log_error(std::format("SocketCAN: error writing frame to {}: {}", iface.info.name, std::strerror(errno)));
+        LogError(std::format("SocketCAN: error writing frame to {}: {}", iface.info.name, std::strerror(errno)));
         return false;
     }
     return true;
 }
 
 // <linux/can/error.h> error classes + payload -> bus_error bits.
-uint16_t decode_error(uint32_t classes, const uint8_t* data)
+uint16_t DecodeError(uint32_t classes, const uint8_t* data)
 {
     uint16_t e = 0;
-    if (classes & CAN_ERR_TX_TIMEOUT) { e |= bus_error::tx_timeout; }
-    if (classes & CAN_ERR_ACK)        { e |= bus_error::ack; }
-    if (classes & CAN_ERR_BUSOFF)     { e |= bus_error::bus_off; }
-    if (classes & CAN_ERR_RESTARTED)  { e |= bus_error::restarted; }
+    if (classes & CAN_ERR_TX_TIMEOUT) { e |= bus_error::kTxTimeout; }
+    if (classes & CAN_ERR_ACK)        { e |= bus_error::kAck; }
+    if (classes & CAN_ERR_BUSOFF)     { e |= bus_error::kBusOff; }
+    if (classes & CAN_ERR_RESTARTED)  { e |= bus_error::kRestarted; }
     if (classes & CAN_ERR_CRTL)
     {
-        if (data[1] & 0x03) { e |= bus_error::overrun; }
-        if (data[1] & 0x0C) { e |= bus_error::error_warning; }
-        if (data[1] & 0x30) { e |= bus_error::error_passive; }
-        if (data[1] & 0x40) { e |= bus_error::error_active; }
+        if (data[1] & 0x03) { e |= bus_error::kOverrun; }
+        if (data[1] & 0x0C) { e |= bus_error::kErrorWarning; }
+        if (data[1] & 0x30) { e |= bus_error::kErrorPassive; }
+        if (data[1] & 0x40) { e |= bus_error::kErrorActive; }
     }
     if (classes & CAN_ERR_PROT)
     {
-        if (data[2] & 0x19) { e |= bus_error::bit; }
-        if (data[2] & 0x02) { e |= bus_error::form; }
-        if (data[2] & 0x04) { e |= bus_error::stuff; }
-        if (data[3] == 0x08) { e |= bus_error::crc; }
+        if (data[2] & 0x19) { e |= bus_error::kBit; }
+        if (data[2] & 0x02) { e |= bus_error::kForm; }
+        if (data[2] & 0x04) { e |= bus_error::kStuff; }
+        if (data[3] == 0x08) { e |= bus_error::kCrc; }
     }
-    return e ? e : bus_error::generic;
+    return e ? e : bus_error::kGeneric;
 }
 
-int socketcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
+int SocketcanRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
-    auto& s = iface_impl<SocketCan>(iface);
+    auto& s = IfaceImpl<SocketCan>(iface);
     pollfd pfd{.fd = s.fd, .events = POLLIN, .revents = 0};
     const int rv = poll(&pfd, 1, timeout_ms);
     if (rv < 0)
@@ -438,13 +438,13 @@ int socketcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
     }
 
     // One recvmmsg drains the whole batch: a syscall per frame was the RX thread's main cost.
-    constexpr int batch = 256;
-    constexpr size_t ctrl_len = CMSG_SPACE(sizeof(timespec)) + CMSG_SPACE(sizeof(uint32_t));
-    canfd_frame frames[batch];
-    iovec iovs[batch];
-    alignas(cmsghdr) char ctrls[batch][ctrl_len];
-    mmsghdr mhs[batch];
-    const int want = std::min(max, batch);
+    constexpr int kBatch = 256;
+    constexpr size_t kCtrlLen = CMSG_SPACE(sizeof(timespec)) + CMSG_SPACE(sizeof(uint32_t));
+    canfd_frame frames[kBatch];
+    iovec iovs[kBatch];
+    alignas(cmsghdr) char ctrls[kBatch][kCtrlLen];
+    mmsghdr mhs[kBatch];
+    const int want = std::min(max, kBatch);
     for (int k = 0; k < want; ++k)
     {
         iovs[k] = iovec{.iov_base = &frames[k], .iov_len = sizeof(canfd_frame)};
@@ -452,7 +452,7 @@ int socketcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
         mhs[k].msg_hdr.msg_iov = &iovs[k];
         mhs[k].msg_hdr.msg_iovlen = 1;
         mhs[k].msg_hdr.msg_control = ctrls[k];
-        mhs[k].msg_hdr.msg_controllen = ctrl_len;
+        mhs[k].msg_hdr.msg_controllen = kCtrlLen;
     }
     const int got = recvmmsg(s.fd, mhs, static_cast<unsigned>(want), MSG_DONTWAIT, nullptr);
     if (got < 0)
@@ -494,50 +494,50 @@ int socketcan_read(Iface& iface, BusMessage* out, int max, int timeout_ms)
         }
         if (m.ts_ns == 0)
         {
-            m.ts_ns = now_ns();
+            m.ts_ns = NowNs();
         }
         if (mh.msg_flags & MSG_CONFIRM)
         {
-            m.flags |= bus_flag::tx;
+            m.flags |= bus_flag::kTx;
         }
         const uint32_t can_id =
-            socket_can::decode_frame(reinterpret_cast<const uint8_t*>(&frame), static_cast<size_t>(nbytes), m);
+            socket_can::DecodeFrame(reinterpret_cast<const uint8_t*>(&frame), static_cast<size_t>(nbytes), m);
         if (can_id & CAN_ERR_FLAG)
         {
             // The id carries error classes, not a CAN id: don't show or decode it as one.
-            m.errors = decode_error(can_id & CAN_ERR_MASK, frame.data);
+            m.errors = DecodeError(can_id & CAN_ERR_MASK, frame.data);
         }
     }
     return n;
 }
 
-IfaceState state_from_can(uint32_t state)
+IfaceState StateFromCan(uint32_t state)
 {
     switch (state)
     {
     case CAN_STATE_ERROR_ACTIVE:
-        return IfaceState::Ok;
+        return IfaceState::kOk;
     case CAN_STATE_ERROR_WARNING:
-        return IfaceState::Warning;
+        return IfaceState::kWarning;
     case CAN_STATE_ERROR_PASSIVE:
-        return IfaceState::Passive;
+        return IfaceState::kPassive;
     case CAN_STATE_BUS_OFF:
-        return IfaceState::BusOff;
+        return IfaceState::kBusOff;
     case CAN_STATE_STOPPED:
-        return IfaceState::Stopped;
+        return IfaceState::kStopped;
     default:
-        return IfaceState::Unknown;
+        return IfaceState::kUnknown;
     }
 }
 
-void socketcan_stats(Iface& iface, IfaceStats& out)
+void SocketcanStats(Iface& iface, IfaceStats& out)
 {
-    auto& s = iface_impl<SocketCan>(iface);
+    auto& s = IfaceImpl<SocketCan>(iface);
     out = {};
     out.rx_overruns = s.socket_drops.load(std::memory_order_relaxed);
     NlLinks nl;
     rtnl_link* link = nullptr;
-    if (nl_links_open(nl) && rtnl_link_get_kernel(nl.sock, s.ifindex, nullptr, &link) == 0)
+    if (NlLinksOpen(nl) && rtnl_link_get_kernel(nl.sock, s.ifindex, nullptr, &link) == 0)
     {
         out.rx_frames = rtnl_link_get_stat(link, RTNL_LINK_RX_PACKETS);
         out.rx_overruns += rtnl_link_get_stat(link, RTNL_LINK_RX_OVER_ERR);
@@ -548,7 +548,7 @@ void socketcan_stats(Iface& iface, IfaceStats& out)
             uint32_t state = 0;
             if (rtnl_link_can_state(link, &state) == 0)
             {
-                out.state = state_from_can(state);
+                out.state = StateFromCan(state);
             }
             out.rx_errors = static_cast<uint64_t>(std::max(0, rtnl_link_can_berr_rx(link)));
             out.tx_errors = static_cast<uint64_t>(std::max(0, rtnl_link_can_berr_tx(link)));
@@ -566,41 +566,41 @@ void socketcan_stats(Iface& iface, IfaceStats& out)
             }
 #endif
         }
-        else if (link_is_vcan(link))
+        else if (LinkIsVcan(link))
         {
-            out.state = IfaceState::Ok;
+            out.state = IfaceState::kOk;
         }
         rtnl_link_put(link);
     }
-    nl_links_close(nl);
+    NlLinksClose(nl);
 }
 
 // ponytail: fixed listen window per rate; a bus slower than ~2 frames per 500 ms reads as
 // idle. Make it longer (or a setting) if sparse buses matter.
-constexpr auto autobaud_window = std::chrono::milliseconds(500);
+constexpr auto kAutobaudWindow = std::chrono::milliseconds(500);
 
 // ip: set when an `ip` call failed for a reason other than the controller refusing bitrate.
-BaudProbe autobaud_probe(const std::string& name, unsigned bitrate, IpResult& ip)
+BaudProbe AutobaudProbe(const std::string& name, unsigned bitrate, IpResult& ip)
 {
     BaudProbe p;
-    ip = socketcan_run_ip({"link", "set", name, "down"});
-    if (ip != IpResult::ok)
+    ip = SocketcanRunIp({"link", "set", name, "down"});
+    if (ip != IpResult::kOk)
     {
         return p;
     }
     // listen-only: never ACKs, never disturbs the bus
-    const IpResult up = socketcan_run_ip({"link", "set", name, "up", "type", "can", "bitrate", std::to_string(bitrate), "listen-only", "on"});
-    if (up != IpResult::ok)
+    const IpResult up = SocketcanRunIp({"link", "set", name, "up", "type", "can", "bitrate", std::to_string(bitrate), "listen-only", "on"});
+    if (up != IpResult::kOk)
     {
-        ip = up == IpResult::failed ? IpResult::ok : up; // plain failure: bitrate refused, a miss
+        ip = up == IpResult::kFailed ? IpResult::kOk : up; // plain failure: bitrate refused, a miss
         return p;
     }
-    const int fd = open_raw(name, static_cast<int>(if_nametoindex(name.c_str())));
+    const int fd = OpenRaw(name, static_cast<int>(if_nametoindex(name.c_str())));
     if (fd < 0)
     {
         return p;
     }
-    const auto end = std::chrono::steady_clock::now() + autobaud_window;
+    const auto end = std::chrono::steady_clock::now() + kAutobaudWindow;
     for (auto now = std::chrono::steady_clock::now(); now < end; now = std::chrono::steady_clock::now())
     {
         pollfd pfd{.fd = fd, .events = POLLIN, .revents = 0};
@@ -612,7 +612,7 @@ BaudProbe autobaud_probe(const std::string& name, unsigned bitrate, IpResult& ip
         }
     }
     close(fd);
-    log_info(std::format("auto-baud {} at {} bit/s: {} frames, {} error frames", name, bitrate, p.frames, p.errors));
+    LogInfo(std::format("auto-baud {} at {} bit/s: {} frames, {} error frames", name, bitrate, p.frames, p.errors));
     return p;
 }
 
@@ -620,54 +620,54 @@ BaudProbe autobaud_probe(const std::string& name, unsigned bitrate, IpResult& ip
 
 // every `ip` call goes through pkexec when not root; without the netdev polkit
 // rule (packaging/) that is a password prompt per call, up to ~2 per rate.
-AutobaudResult socketcan_autobaud(const std::string& name, IfaceConfig timing)
+AutobaudResult SocketcanAutobaud(const std::string& name, IfaceConfig timing)
 {
-    log_info(std::format("auto-baud {}: scanning", name));
-    for (auto it = std::rbegin(classic_bitrates); it != std::rend(classic_bitrates); ++it)
+    LogInfo(std::format("auto-baud {}: scanning", name));
+    for (auto it = std::rbegin(kClassicBitrates); it != std::rend(kClassicBitrates); ++it)
     {
-        IpResult ip = IpResult::ok;
-        const BaudProbe p = autobaud_probe(name, *it, ip);
-        if (ip != IpResult::ok)
+        IpResult ip = IpResult::kOk;
+        const BaudProbe p = AutobaudProbe(name, *it, ip);
+        if (ip != IpResult::kOk)
         {
-            log_error(std::format("auto-baud {}: stopped, ip failed", name));
+            LogError(std::format("auto-baud {}: stopped, ip failed", name));
             return {.ip = ip};
         }
-        if (autobaud_hit(p))
+        if (AutobaudHit(p))
         {
-            log_info(std::format("auto-baud {}: {} bit/s", name, *it));
+            LogInfo(std::format("auto-baud {}: {} bit/s", name, *it));
             timing.bitrate = *it;
             timing.listen_only = false; // readable traffic: the link comes up active at that rate
-            socketcan_set_timing(name, timing);
+            SocketcanSetTiming(name, timing);
             return {.bitrate = *it};
         }
     }
-    log_info(std::format("auto-baud {}: no traffic or no matching bitrate", name));
-    socketcan_run_ip({"link", "set", name, "down"});
-    std::vector<std::string> restore = ip_link_args(LinkOp::Up, name, &timing);
+    LogInfo(std::format("auto-baud {}: no traffic or no matching bitrate", name));
+    SocketcanRunIp({"link", "set", name, "down"});
+    std::vector<std::string> restore = IpLinkArgs(LinkOp::kUp, name, &timing);
     restore.erase(restore.begin() + 3); // drop "up": restore the timing, leave the link down
-    socketcan_run_ip(restore);
+    SocketcanRunIp(restore);
     return {};
 }
 
-bool socketcan_link_up(const std::string& name)
+bool SocketcanLinkUp(const std::string& name)
 {
     std::ifstream f("/sys/class/net/" + name + "/flags");
     unsigned flags = 0;
     return f >> std::hex >> flags && (flags & IFF_UP) != 0;
 }
 
-bool socketcan_link_exists(const std::string& name)
+bool SocketcanLinkExists(const std::string& name)
 {
     std::error_code ec;
     return std::filesystem::exists("/sys/class/net/" + name, ec);
 }
 
-extern const DriverOps socketcan_driver = {
+extern const DriverOps kSocketcanDriver = {
     .name = "SocketCAN",
-    .enumerate = socketcan_enumerate,
-    .open = socketcan_open,
-    .close = socketcan_close,
-    .send = socketcan_send,
-    .read = socketcan_read,
-    .stats = socketcan_stats,
+    .enumerate = SocketcanEnumerate,
+    .open = SocketcanOpen,
+    .close = SocketcanClose,
+    .send = SocketcanSend,
+    .read = SocketcanRead,
+    .stats = SocketcanStats,
 };

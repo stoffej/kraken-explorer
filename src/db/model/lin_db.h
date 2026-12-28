@@ -94,21 +94,21 @@ struct LinDb
 };
 
 // Replaces db's contents on success; on failure only db.last_error changes.
-[[nodiscard]] bool lin_db_load(LinDb& db, const std::string& path);
+[[nodiscard]] bool LinDbLoad(LinDb& db, const std::string& path);
 
-[[nodiscard]] const LinFrame* lin_db_find_frame(const LinDb& db, std::string_view name);
+[[nodiscard]] const LinFrame* LinDbFindFrame(const LinDb& db, std::string_view name);
 // Defaults for an unknown node.
 // Node the diagnostic timings/NAD come from: the first slave for a master, else the configured slave.
-[[nodiscard]] std::string lin_db_diag_node(const LinDb& db, bool master, std::string_view slave);
-[[nodiscard]] LinDiagTiming lin_db_diag_timing(const LinDb& db, std::string_view node);
+[[nodiscard]] std::string LinDbDiagNode(const LinDb& db, bool master, std::string_view slave);
+[[nodiscard]] LinDiagTiming LinDbDiagTiming(const LinDb& db, std::string_view node);
 // 0 for an unknown node.
-[[nodiscard]] uint8_t lin_db_node_nad(const LinDb& db, std::string_view node);
+[[nodiscard]] uint8_t LinDbNodeNad(const LinDb& db, std::string_view node);
 
-[[nodiscard]] const LinSignal* lin_frame_find_signal(const LinFrame& frame, std::string_view name);
+[[nodiscard]] const LinSignal* LinFrameFindSignal(const LinFrame& frame, std::string_view name);
 
 // LIN signals are little-endian (LSB first); bits past data.size() read as 0.
-[[nodiscard]] uint64_t lin_signal_extract_raw(const LinSignal& sig, std::span<const uint8_t> data) noexcept;
-[[nodiscard]] double lin_signal_raw_to_physical(const LinSignal& sig, uint64_t raw) noexcept;
-[[nodiscard]] double lin_signal_extract_physical(const LinSignal& sig, std::span<const uint8_t> data) noexcept;
+[[nodiscard]] uint64_t LinSignalExtractRaw(const LinSignal& sig, std::span<const uint8_t> data) noexcept;
+[[nodiscard]] double LinSignalRawToPhysical(const LinSignal& sig, uint64_t raw) noexcept;
+[[nodiscard]] double LinSignalExtractPhysical(const LinSignal& sig, std::span<const uint8_t> data) noexcept;
 // Empty when the value has no name.
-[[nodiscard]] std::string_view lin_signal_value_name(const LinSignal& sig, uint64_t value);
+[[nodiscard]] std::string_view LinSignalValueName(const LinSignal& sig, uint64_t value);

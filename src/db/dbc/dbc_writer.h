@@ -19,7 +19,7 @@
 
 */
 
-// CanDb -> DBC text, the inverse of db/dbc/dbc_parser: what dbc_write() emits, dbc_parse()
+// CanDb -> DBC text, the inverse of db/dbc/dbc_parser: what DbcWrite() emits, DbcParse()
 // reads back into an identical database (VERSION, NS_, BS_, BU_, BO_/SG_, CM_, VAL_,
 // SIG_VALTYPE_). Messages in raw-id order, Motorola start bits back in DBC numbering.
 
@@ -31,10 +31,10 @@
 
 #include "db/model/can_db.h"
 
-void dbc_write(const CanDb& db, std::ostream& out);
+void DbcWrite(const CanDb& db, std::ostream& out);
 // Start bit as the DBC writes it: Intel as stored, Motorola the MSB's position in sawtooth
-// numbering (the parser stores a sequential MSB-first index). dbc_set_start_bit is the inverse.
-[[nodiscard]] unsigned dbc_start_bit(const CanDbSignal& sig) noexcept;
-void dbc_set_start_bit(CanDbSignal& sig, unsigned dbc_bit) noexcept;
+// numbering (the parser stores a sequential MSB-first index). DbcSetStartBit is the inverse.
+[[nodiscard]] unsigned DbcStartBit(const CanDbSignal& sig) noexcept;
+void DbcSetStartBit(CanDbSignal& sig, unsigned dbc_bit) noexcept;
 // false with `*error` set (when non-null) if the file cannot be opened or written.
-[[nodiscard]] bool dbc_write_file(const CanDb& db, const std::filesystem::path& path, std::string* error);
+[[nodiscard]] bool DbcWriteFile(const CanDb& db, const std::filesystem::path& path, std::string* error);

@@ -15,27 +15,27 @@
 namespace
 {
 
-constexpr const char* popup = "Record Trace";
+constexpr const char* kPopup = "Record Trace";
 
 struct FormatItem
 {
     TraceFileFormat format;
     const char* label;
 };
-constexpr FormatItem formats[] = {
-    {TraceFileFormat::VectorAsc, "Vector ASC (*.asc)"},
-    {TraceFileFormat::CanDump, "Linux candump (*.candump)"},
-    {TraceFileFormat::PcapNg, "PCAPng (*.pcapng)"},
-    {TraceFileFormat::Trc, "PEAK PCAN trace (*.trc)"},
-    {TraceFileFormat::VectorMdf, "ASAM MDF4 (*.mf4)"},
+constexpr FormatItem kFormats[] = {
+    {TraceFileFormat::kVectorAsc, "Vector ASC (*.asc)"},
+    {TraceFileFormat::kCanDump, "Linux candump (*.candump)"},
+    {TraceFileFormat::kPcapNg, "PCAPng (*.pcapng)"},
+    {TraceFileFormat::kTrc, "PEAK PCAN trace (*.trc)"},
+    {TraceFileFormat::kVectorMdf, "ASAM MDF4 (*.mf4)"},
 };
 
-void draw_status(const Recorder& r)
+void DrawStatus(const Recorder& r)
 {
     ImGui::SeparatorText("Status");
     if (r.recording)
     {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::rec)), "Recording");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kRec)), "Recording");
         ImGui::TextWrapped("File: %s", r.file_path.c_str());
         ImGui::Text("%llu frames, %.1f MB, part %d", static_cast<unsigned long long>(r.frames_written),
                     static_cast<double>(r.total_bytes) / (1024.0 * 1024.0), r.file_index);
@@ -46,30 +46,30 @@ void draw_status(const Recorder& r)
     }
     if (r.dropped > 0)
     {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::warn)), "%llu frames dropped (queue full)",
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kWarn)), "%llu frames dropped (queue full)",
                            static_cast<unsigned long long>(r.dropped));
     }
     if (!r.last_error.empty())
     {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::error)), "%s", r.last_error.c_str());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", r.last_error.c_str());
     }
 }
 
 } // namespace
 
-void draw_recording_dialog(App& app, RecordingDialogState& s)
+void DrawRecordingDialog(App& app, RecordingDialogState& s)
 {
-    if (menu_take(app.menu, Command::RecordingOptions))
+    if (MenuTake(app.menu, Command::kRecordingOptions))
     {
         s.edit = app.recorder.config;
         s.split = s.edit.split_size_mb > 0;
         s.split_mb = s.split ? s.edit.split_size_mb : 100;
-        ImGui::OpenPopup(popup);
+        ImGui::OpenPopup(kPopup);
     }
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowSize(ImVec2(em * 34.0f, 0.0f), ImGuiCond_Appearing);
     bool open = true; // the title bar's X = Cancel
-    if (!ImGui::BeginPopupModal(popup, &open, ImGuiWindowFlags_AlwaysAutoResize))
+    if (!ImGui::BeginPopupModal(kPopup, &open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         return;
     }
@@ -79,9 +79,9 @@ void draw_recording_dialog(App& app, RecordingDialogState& s)
     ImGui::SameLine();
     if (ImGui::Button("Browse..."))
     {
-        file_dialog_open(s.folder_dialog, FileDialogMode::SelectFolder, "Recording Folder", s.edit.folder);
+        FileDialogOpen(s.folder_dialog, FileDialogMode::kSelectFolder, "Recording Folder", s.edit.folder);
     }
-    for (const auto& folder : file_dialog_draw(s.folder_dialog))
+    for (const auto& folder : FileDialogDraw(s.folder_dialog))
     {
         s.edit.folder = folder;
     }
@@ -90,11 +90,11 @@ void draw_recording_dialog(App& app, RecordingDialogState& s)
     ImGui::SetNextItemWidth(em * 22.0f);
     ImGui::InputText("File name", &s.edit.file_name_pattern);
     ImGui::SetItemTooltip("Placeholders: {date}, {time} (recording start) and {index} (file number when splitting)");
-    const auto* current = std::ranges::find(formats, s.edit.format, &FormatItem::format);
+    const auto* current = std::ranges::find(kFormats, s.edit.format, &FormatItem::format);
     ImGui::SetNextItemWidth(em * 22.0f);
-    if (ImGui::BeginCombo("Format", current != std::end(formats) ? current->label : formats[0].label))
+    if (ImGui::BeginCombo("Format", current != std::end(kFormats) ? current->label : kFormats[0].label))
     {
-        for (const auto& f : formats)
+        for (const auto& f : kFormats)
         {
             if (ImGui::Selectable(f.label, f.format == s.edit.format))
             {
@@ -103,10 +103,10 @@ void draw_recording_dialog(App& app, RecordingDialogState& s)
         }
         ImGui::EndCombo();
     }
-    const auto now = to_local_time(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+    const auto now = ToLocalTime(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
     RecordingConfig example = s.edit; // the split checkbox below only reaches s.edit on OK
     example.split_size_mb = s.split ? s.split_mb : 0;
-    ImGui::TextDisabled("Example: %s", recorder_file_name(example, now, 1).c_str());
+    ImGui::TextDisabled("Example: %s", RecorderFileName(example, now, 1).c_str());
 
     ImGui::SeparatorText("Split Files");
     ImGui::Checkbox("Start a new file every", &s.split);
@@ -124,7 +124,7 @@ void draw_recording_dialog(App& app, RecordingDialogState& s)
                         "Changed options apply from the next recording.");
     ImGui::PopTextWrapPos();
 
-    draw_status(app.recorder);
+    DrawStatus(app.recorder);
 
     ImGui::Separator();
     ImGui::BeginDisabled(s.edit.folder.empty());

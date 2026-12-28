@@ -11,25 +11,25 @@
 namespace
 {
 
-void put32(std::vector<uint8_t>& out, uint32_t v)
+void Put32(std::vector<uint8_t>& out, uint32_t v)
 {
     out.insert(out.end(), {static_cast<uint8_t>(v >> 24), static_cast<uint8_t>(v >> 16), static_cast<uint8_t>(v >> 8),
                            static_cast<uint8_t>(v)});
 }
 
-void chunk(std::vector<uint8_t>& out, std::string_view type, std::span<const uint8_t> data)
+void Chunk(std::vector<uint8_t>& out, std::string_view type, std::span<const uint8_t> data)
 {
-    put32(out, static_cast<uint32_t>(data.size()));
+    Put32(out, static_cast<uint32_t>(data.size()));
     const std::size_t start = out.size();
     out.insert(out.end(), type.begin(), type.end());
     out.insert(out.end(), data.begin(), data.end());
     const std::span<const uint8_t> typed = std::span(out).subspan(start); // CRC over type + data
-    put32(out, static_cast<uint32_t>(crc32(0, typed.data(), static_cast<uInt>(typed.size()))));
+    Put32(out, static_cast<uint32_t>(crc32(0, typed.data(), static_cast<uInt>(typed.size()))));
 }
 
 } // namespace
 
-std::vector<uint8_t> png_encode(int w, int h, std::span<const uint8_t> rgba)
+std::vector<uint8_t> PngEncode(int w, int h, std::span<const uint8_t> rgba)
 {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     // Filter Up (2) on every row but the first (None): a plot is mostly flat areas and horizontal
@@ -54,18 +54,18 @@ std::vector<uint8_t> png_encode(int w, int h, std::span<const uint8_t> rgba)
     z.resize(size);
     std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     std::vector<uint8_t> ihdr;
-    put32(ihdr, static_cast<uint32_t>(w));
-    put32(ihdr, static_cast<uint32_t>(h));
+    Put32(ihdr, static_cast<uint32_t>(w));
+    Put32(ihdr, static_cast<uint32_t>(h));
     ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0}); // 8 bit, RGBA, deflate, no filter method, no interlace
-    chunk(out, "IHDR", ihdr);
-    chunk(out, "IDAT", z);
-    chunk(out, "IEND", {});
+    Chunk(out, "IHDR", ihdr);
+    Chunk(out, "IDAT", z);
+    Chunk(out, "IEND", {});
     return out;
 }
 
-bool png_write_file(const std::filesystem::path& path, int w, int h, std::span<const uint8_t> rgba, std::string* error)
+bool PngWriteFile(const std::filesystem::path& path, int w, int h, std::span<const uint8_t> rgba, std::string* error)
 {
-    const std::vector<uint8_t> bytes = png_encode(w, h, rgba);
+    const std::vector<uint8_t> bytes = PngEncode(w, h, rgba);
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!out)

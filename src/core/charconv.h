@@ -38,7 +38,7 @@
 // rules: no leading whitespace or '+', and "0x1p3" parses as the 0 in front of the x.
 template <typename T>
     requires std::is_floating_point_v<T>
-std::from_chars_result float_from_chars(const char* first, const char* last, T& value)
+std::from_chars_result FloatFromChars(const char* first, const char* last, T& value)
 {
 #if __cpp_lib_to_chars >= 201611L
     return std::from_chars(first, last, value);

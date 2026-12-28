@@ -11,44 +11,44 @@
 #include "ui_test.h"
 #include "ui/workspace_tabs.h"
 
-static void frame(App& app)
+static void Frame(App& app)
 {
     ImGui::NewFrame();
-    if (WorkspaceTab* tab = draw_workspace(app))
+    if (WorkspaceTab* tab = DrawWorkspace(app))
     {
-        draw_trace_window(app, app.trace_windows[tab->uid], *tab);
-        draw_tx_generator(app, *tab, app.tx_generators[tab->uid]); // Generator View + Message View
-        draw_log_window(app.log_window, *tab);
-        draw_can_status(app, app.can_status, *tab);
-        draw_graph_windows(app, tab);
-        draw_script_window(app, app.script, *tab);
+        DrawTraceWindow(app, app.trace_windows[tab->uid], *tab);
+        DrawTxGenerator(app, *tab, app.tx_generators[tab->uid]); // Generator View + Message View
+        DrawLogWindow(app.log_window, *tab);
+        DrawCanStatus(app, app.can_status, *tab);
+        DrawGraphWindows(app, tab);
+        DrawScriptWindow(app, app.script, *tab);
     }
     ImGui::EndFrame();
     app.menu.pending.reset();
 }
 
-static ImGuiWindow* window(const WorkspaceTab& tab, const char* title)
+static ImGuiWindow* Window(const WorkspaceTab& tab, const char* title)
 {
-    return ImGui::FindWindowByName(workspace_window_name(tab, title).c_str());
+    return ImGui::FindWindowByName(WorkspaceWindowName(tab, title).c_str());
 }
 
 TEST_CASE("default layout of createTraceWindow, one dockspace per tab")
 {
-    const UiTest ui({1280, 800}, true, true); // ImPlot: Graph window (draw_graph_windows)
+    const UiTest ui({1280, 800}, true, true); // ImPlot: Graph window (DrawGraphWindows)
 
     App app;
     for (int i = 0; i < 4; ++i)
     {
-        frame(app);
+        Frame(app);
     }
     REQUIRE(app.workspace.tabs.size() == 1);
     const WorkspaceTab first = app.workspace.tabs[0]; // copy: the vector grows below
-    ImGuiWindow* trace = window(first, "Trace");
-    ImGuiWindow* status = window(first, "CAN Status");
-    ImGuiWindow* log = window(first, "Log");
-    ImGuiWindow* gen = window(first, "Generator View");
-    ImGuiWindow* script = window(first, "Python Script");
-    ImGuiWindow* graph = window(first, "Graph");
+    ImGuiWindow* trace = Window(first, "Trace");
+    ImGuiWindow* status = Window(first, "CAN Status");
+    ImGuiWindow* log = Window(first, "Log");
+    ImGuiWindow* gen = Window(first, "Generator View");
+    ImGuiWindow* script = Window(first, "Python Script");
+    ImGuiWindow* graph = Window(first, "Graph");
     REQUIRE(trace != nullptr);
     REQUIRE(trace->DockNode != nullptr);
     REQUIRE(graph != nullptr);
@@ -73,17 +73,17 @@ TEST_CASE("default layout of createTraceWindow, one dockspace per tab")
     CHECK(gen->DockNode->TabBar->SelectedTabId == gen->TabId);
 
     // Window > New Trace View opens a second tab with its own dockspace and makes it current.
-    app.menu.pending.set(static_cast<std::size_t>(Command::NewTraceView));
+    app.menu.pending.set(static_cast<std::size_t>(Command::kNewTraceView));
     for (int i = 0; i < 4; ++i)
     {
-        frame(app);
+        Frame(app);
     }
     REQUIRE(app.workspace.tabs.size() == 2);
     CHECK(app.workspace.current == 1);
     const WorkspaceTab& second = app.workspace.tabs[1];
     CHECK(second.dockspace != first.dockspace);
-    REQUIRE(window(second, "Trace") != nullptr);
-    CHECK(window(second, "Trace")->DockNode != nullptr);
+    REQUIRE(Window(second, "Trace") != nullptr);
+    CHECK(Window(second, "Trace")->DockNode != nullptr);
     // The first tab's windows are not drawn but stay docked (kept alive).
     CHECK_FALSE(trace->Active);
     CHECK(trace->DockId != 0);
@@ -95,13 +95,13 @@ TEST_CASE("new tabs get unique names; closing drops the tab's window state; the 
     const UiTest ui({1280, 800}, true, true);
     {
         App app;
-        frame(app);
+        Frame(app);
         for (int n = 0; n < 2; ++n)
         {
-            app.menu.pending.set(static_cast<std::size_t>(Command::NewTraceView));
+            app.menu.pending.set(static_cast<std::size_t>(Command::kNewTraceView));
             for (int i = 0; i < 3; ++i)
             {
-                frame(app);
+                Frame(app);
             }
         }
         REQUIRE(app.workspace.tabs.size() == 3);
@@ -114,7 +114,7 @@ TEST_CASE("new tabs get unique names; closing drops the tab's window state; the 
         REQUIRE(app.trace_windows.contains(uid));
         REQUIRE(app.tx_generators.contains(uid));
         app.lin_controls[uid].open = true;
-        workspace_close_tab(app, uid);
+        WorkspaceCloseTab(app, uid);
         REQUIRE(app.workspace.tabs.size() == 2);
         CHECK(app.workspace.tabs[1].title == "Tab 3");
         CHECK(app.workspace.current == 1); // still on "Tab 3"
@@ -123,27 +123,27 @@ TEST_CASE("new tabs get unique names; closing drops the tab's window state; the 
         CHECK_FALSE(app.lin_controls.contains(uid));
         for (int i = 0; i < 3; ++i)
         {
-            frame(app);
+            Frame(app);
         }
         // A name taken by a renamed tab is skipped.
         app.workspace.tabs[0].title = "Tab 3";
-        CHECK(workspace_unique_title(app.workspace) == "Tab 4");
+        CHECK(WorkspaceUniqueTitle(app.workspace) == "Tab 4");
 
-        workspace_close_tab(app, app.workspace.tabs[1].uid); // the current one
+        WorkspaceCloseTab(app, app.workspace.tabs[1].uid); // the current one
         REQUIRE(app.workspace.tabs.size() == 1);
         CHECK(app.workspace.current == 0);
-        workspace_close_tab(app, app.workspace.tabs[0].uid); // the last tab is not closable
+        WorkspaceCloseTab(app, app.workspace.tabs[0].uid); // the last tab is not closable
         CHECK(app.workspace.tabs.size() == 1);
         for (int i = 0; i < 3; ++i)
         {
-            frame(app);
+            Frame(app);
         }
-        CHECK(window(app.workspace.tabs[0], "Trace")->Active);
+        CHECK(Window(app.workspace.tabs[0], "Trace")->Active);
     }
 }
 
 // The workspace tab bar: the one with the trailing "+" (dock nodes have tab bars too).
-static ImGuiTabBar* workspace_bar()
+static ImGuiTabBar* WorkspaceBar()
 {
     ImGuiContext& g = *ImGui::GetCurrentContext();
     for (int n = 0; n < g.TabBars.GetMapSize(); ++n)
@@ -157,15 +157,15 @@ static ImGuiTabBar* workspace_bar()
     return nullptr;
 }
 
-static ImVec2 tab_center(const ImGuiTabBar& bar, const ImGuiTabItem& t)
+static ImVec2 TabCenter(const ImGuiTabBar& bar, const ImGuiTabItem& t)
 {
     return {bar.BarRect.Min.x + t.Offset + t.Width * 0.5f, (bar.BarRect.Min.y + bar.BarRect.Max.y) * 0.5f};
 }
 
-static void mouse_button(App& app, bool down)
+static void MouseButton(App& app, bool down)
 {
     ImGui::GetIO().AddMouseButtonEvent(0, down);
-    frame(app);
+    Frame(app);
 }
 
 TEST_CASE("a double click on + adds one tab and closes none (the first tab's X appears under it)")
@@ -174,28 +174,28 @@ TEST_CASE("a double click on + adds one tab and closes none (the first tab's X a
     App app;
     for (int i = 0; i < 3; ++i)
     {
-        frame(app);
+        Frame(app);
     }
-    ImGuiTabBar* bar = workspace_bar();
+    ImGuiTabBar* bar = WorkspaceBar();
     REQUIRE(bar != nullptr);
     const auto plus = std::ranges::find_if(bar->Tabs, [](const ImGuiTabItem& t) { return (t.Flags & ImGuiTabItemFlags_Trailing) != 0; });
-    const ImVec2 at = tab_center(*bar, *plus);
+    const ImVec2 at = TabCenter(*bar, *plus);
     ImGui::GetIO().AddMousePosEvent(at.x, at.y);
-    frame(app);
+    Frame(app);
     for (int click = 0; click < 2; ++click)
     {
-        mouse_button(app, true);
-        mouse_button(app, false);
+        MouseButton(app, true);
+        MouseButton(app, false);
         for (int i = 0; i < 5; ++i) // the layout settles; still within the double-click time
         {
-            frame(app);
+            Frame(app);
         }
     }
     REQUIRE(app.workspace.tabs.size() == 2);
     CHECK(app.workspace.tabs[0].title == "Trace");
     CHECK(app.workspace.hold_close);
     ImGui::GetIO().AddMousePosEvent(at.x, 400.0f); // off the bar: close buttons come back
-    frame(app);
+    Frame(app);
     CHECK_FALSE(app.workspace.hold_close);
 }
 
@@ -203,43 +203,43 @@ TEST_CASE("dragging a tab reorders the workspace tabs: numbers and digit keys fo
 {
     const UiTest ui({1280, 800}, true, true);
     App app;
-    frame(app);
-    app.menu.pending.set(static_cast<std::size_t>(Command::NewTraceView));
+    Frame(app);
+    app.menu.pending.set(static_cast<std::size_t>(Command::kNewTraceView));
     for (int i = 0; i < 3; ++i)
     {
-        frame(app);
+        Frame(app);
     }
     REQUIRE(app.workspace.tabs.size() == 2);
-    ImGuiTabBar* bar = workspace_bar();
+    ImGuiTabBar* bar = WorkspaceBar();
     REQUIRE(bar != nullptr);
     std::vector<ImVec2> centers;
     for (const ImGuiTabItem& t : bar->Tabs)
     {
         if ((t.Flags & ImGuiTabItemFlags_Trailing) == 0)
         {
-            centers.push_back(tab_center(*bar, t));
+            centers.push_back(TabCenter(*bar, t));
         }
     }
     REQUIRE(centers.size() == 2);
     std::ranges::sort(centers, {}, &ImVec2::x);
     ImGuiIO& io = ImGui::GetIO();
     io.AddMousePosEvent(centers[1].x, centers[1].y); // "2 Tab 2"
-    frame(app);
-    mouse_button(app, true);
+    Frame(app);
+    MouseButton(app, true);
     for (float x = centers[1].x; x > centers[0].x - 30.0f; x -= 10.0f)
     {
         io.AddMousePosEvent(x, centers[1].y);
-        frame(app);
+        Frame(app);
     }
-    mouse_button(app, false);
-    frame(app);
+    MouseButton(app, false);
+    Frame(app);
     REQUIRE(app.workspace.tabs.size() == 2);
     CHECK(app.workspace.tabs[0].title == "Tab 2");
     CHECK(app.workspace.tabs[1].title == "Trace");
     CHECK(app.workspace.tabs[static_cast<std::size_t>(app.workspace.current)].title == "Tab 2");
 
     io.AddInputCharacter('2'); // the second tab shown is "Trace" now
-    frame(app);
-    frame(app);
+    Frame(app);
+    Frame(app);
     CHECK(app.workspace.tabs[static_cast<std::size_t>(app.workspace.current)].title == "Trace");
 }

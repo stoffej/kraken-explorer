@@ -40,7 +40,7 @@ struct CallbackData
     void* chained_user_data;
 };
 
-int resize_callback(ImGuiInputTextCallbackData* data)
+int ResizeCallback(ImGuiInputTextCallbackData* data)
 {
     auto* user = static_cast<CallbackData*>(data->UserData);
     if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
@@ -63,7 +63,7 @@ ImGuiID g_select_all = 0; // field to select all of once it is active again (Act
 // The menu of the field drawn just before (id = its item id). While the field is being edited
 // (or was, until the right-click took the focus) the selection is used, else the whole text.
 // Returns true when the text changed, so the field's caller sees an edit.
-bool text_context_menu(ImGuiID id, std::string& text, bool read_only)
+bool TextContextMenu(ImGuiID id, std::string& text, bool read_only)
 {
     ImGuiInputTextState* state = ImGui::GetInputTextState(id);
     if (g_select_all == id && state != nullptr && ImGui::IsItemActive())
@@ -122,8 +122,8 @@ bool ImGui::InputText(const char* label, std::string* str, ImGuiInputTextFlags f
 {
     IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
     CallbackData cb{str, callback, user_data};
-    const bool edited = InputText(label, str->data(), str->capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, resize_callback, &cb);
-    return text_context_menu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
+    const bool edited = InputText(label, str->data(), str->capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, ResizeCallback, &cb);
+    return TextContextMenu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
 }
 
 bool ImGui::InputTextMultiline(const char* label, std::string* str, const ImVec2& size, ImGuiInputTextFlags flags,
@@ -132,8 +132,8 @@ bool ImGui::InputTextMultiline(const char* label, std::string* str, const ImVec2
     IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
     CallbackData cb{str, callback, user_data};
     const bool edited = InputTextMultiline(label, str->data(), str->capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize,
-                                           resize_callback, &cb);
-    return text_context_menu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
+                                           ResizeCallback, &cb);
+    return TextContextMenu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
 }
 
 bool ImGui::InputTextWithHint(const char* label, const char* hint, std::string* str, ImGuiInputTextFlags flags,
@@ -142,6 +142,6 @@ bool ImGui::InputTextWithHint(const char* label, const char* hint, std::string* 
     IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
     CallbackData cb{str, callback, user_data};
     const bool edited = InputTextWithHint(label, hint, str->data(), str->capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize,
-                                          resize_callback, &cb);
-    return text_context_menu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
+                                          ResizeCallback, &cb);
+    return TextContextMenu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
 }

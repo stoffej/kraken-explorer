@@ -41,7 +41,7 @@ struct ConvertState
     // Log
     std::string log_in;
     std::string log_out;
-    int log_format = 1; // index in trace_file_formats (VectorAsc)
+    int log_format = 1; // index in kTraceFileFormats (VectorAsc)
     FileDialog log_in_dialog;
     FileDialog log_out_dialog;
     std::atomic<float> read_fraction{0.0f};  // parsing a log without a cache
@@ -53,7 +53,7 @@ struct ConvertState
     // Database
     std::string db_in;
     std::string db_out;
-    int db_format = 0; // index in convert_db_formats
+    int db_format = 0; // index in kConvertDbFormats
     FileDialog db_in_dialog;
     FileDialog db_out_dialog;
     std::string db_status;
@@ -63,11 +63,11 @@ struct ConvertState
 // Converts src to dst in `format` through src's frame cache (built when missing). Progress in
 // s.read_* while parsing, s.written / s.total while writing; a stop request deletes the partial
 // output. Returns the status line. Blocking (the window runs it on s.worker).
-[[nodiscard]] std::string convert_log(const std::string& src, const std::string& dst, int format_index, ConvertState& s,
+[[nodiscard]] std::string ConvertLog(const std::string& src, const std::string& dst, int format_index, ConvertState& s,
                                       const std::stop_token& stop = {});
 // Reads a .dbc / .sym / .dbf and writes it as .dbc or .dbf (by dst's extension). Returns the status line.
-[[nodiscard]] std::string convert_database(const std::string& src, const std::string& dst);
+[[nodiscard]] std::string ConvertDatabase(const std::string& src, const std::string& dst);
 
 // The "Convert" window, opened by the toolbar button (right of DBC Editor) or File > Convert...;
 // a conversion keeps running while it is closed.
-void draw_convert(App& app, ConvertState& s);
+void DrawConvert(App& app, ConvertState& s);

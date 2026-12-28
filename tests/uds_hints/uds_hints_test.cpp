@@ -9,68 +9,68 @@
 
 TEST_CASE("ids")
 {
-    CHECK(uds_hint_ids(0x7E0, 0x7E8, false).empty());
-    CHECK(uds_hint_ids(0x700, 0x708, false).empty()); // not OBD: any pair
-    CHECK(!uds_hint_ids(0x7E0, 0x7E0, false).empty());
-    CHECK(uds_hint_ids(0x7E1, 0x7E8, false).find("7E9") != std::string::npos);
-    CHECK(!uds_hint_ids(0x7DF, 0x7E8, false).empty());
-    CHECK(uds_hint_ids(0x18DA10F1, 0x18DAF110, true).empty());
-    CHECK(uds_hint_ids(0x14DA10F1, 0x14DAF110, true).empty()); // other priority
-    CHECK(uds_hint_ids(0x18DA10F1, 0x18DAF111, true).find("18DAF110") != std::string::npos);
-    CHECK(!uds_hint_ids(0x18DB33F1, 0x18DAF110, true).empty());
-    CHECK(!uds_hint_ids(0x18EF10F1, 0x18EFF110, true).empty());
+    CHECK(UdsHintIds(0x7E0, 0x7E8, false).empty());
+    CHECK(UdsHintIds(0x700, 0x708, false).empty()); // not OBD: any pair
+    CHECK(!UdsHintIds(0x7E0, 0x7E0, false).empty());
+    CHECK(UdsHintIds(0x7E1, 0x7E8, false).find("7E9") != std::string::npos);
+    CHECK(!UdsHintIds(0x7DF, 0x7E8, false).empty());
+    CHECK(UdsHintIds(0x18DA10F1, 0x18DAF110, true).empty());
+    CHECK(UdsHintIds(0x14DA10F1, 0x14DAF110, true).empty()); // other priority
+    CHECK(UdsHintIds(0x18DA10F1, 0x18DAF111, true).find("18DAF110") != std::string::npos);
+    CHECK(!UdsHintIds(0x18DB33F1, 0x18DAF110, true).empty());
+    CHECK(!UdsHintIds(0x18EF10F1, 0x18EFF110, true).empty());
 }
 
 TEST_CASE("fallback fields")
 {
-    CHECK(uds_hint_byte("CC", 0xCC).empty());
-    CHECK(uds_hint_byte("1CC", 0xCC).find("CC is sent") != std::string::npos);
-    CHECK(uds_hint_byte("", 0xCC).find("CC is sent") != std::string::npos);
-    CHECK(uds_hint_byte("", 0, true).empty());
-    CHECK(!uds_hint_byte("ZZ", 0, true).empty());
-    CHECK(uds_hint_hex_id("7FF", 0x7FF, 0x7FF).empty());
-    CHECK(!uds_hint_hex_id("800", 0x7FF, 0x7FF).empty());
-    CHECK(uds_hint_hex_id("", 0x700, 0x7FF).find("700 is used") != std::string::npos);
-    CHECK(uds_hint_dtc_mask("FF").empty());
-    CHECK(!uds_hint_dtc_mask("00").empty());
-    CHECK(!uds_hint_dtc_mask("").empty());
+    CHECK(UdsHintByte("CC", 0xCC).empty());
+    CHECK(UdsHintByte("1CC", 0xCC).find("CC is sent") != std::string::npos);
+    CHECK(UdsHintByte("", 0xCC).find("CC is sent") != std::string::npos);
+    CHECK(UdsHintByte("", 0, true).empty());
+    CHECK(!UdsHintByte("ZZ", 0, true).empty());
+    CHECK(UdsHintHexId("7FF", 0x7FF, 0x7FF).empty());
+    CHECK(!UdsHintHexId("800", 0x7FF, 0x7FF).empty());
+    CHECK(UdsHintHexId("", 0x700, 0x7FF).find("700 is used") != std::string::npos);
+    CHECK(UdsHintDtcMask("FF").empty());
+    CHECK(!UdsHintDtcMask("00").empty());
+    CHECK(!UdsHintDtcMask("").empty());
 }
 
 TEST_CASE("timing")
 {
-    CHECK(uds_hint_ms("1000", 1000, 50, true, "P2server_max").empty());
-    CHECK(uds_hint_ms("50", 1000, 50, true, "P2server_max").empty());
-    CHECK(!uds_hint_ms("20", 1000, 50, true, "P2server_max").empty());
-    CHECK(uds_hint_ms("x", 1000, 50, true, "P2").find("1000 ms is used") != std::string::npos);
-    CHECK(uds_hint_ms("1000", 1000, 1000, false, "N_Bs").empty());
-    CHECK(!uds_hint_ms("1500", 1000, 1000, false, "N_Bs").empty());
-    CHECK(uds_hint_ms("40", 40, 0, false, "").empty());
+    CHECK(UdsHintMs("1000", 1000, 50, true, "P2server_max").empty());
+    CHECK(UdsHintMs("50", 1000, 50, true, "P2server_max").empty());
+    CHECK(!UdsHintMs("20", 1000, 50, true, "P2server_max").empty());
+    CHECK(UdsHintMs("x", 1000, 50, true, "P2").find("1000 ms is used") != std::string::npos);
+    CHECK(UdsHintMs("1000", 1000, 1000, false, "N_Bs").empty());
+    CHECK(!UdsHintMs("1500", 1000, 1000, false, "N_Bs").empty());
+    CHECK(UdsHintMs("40", 40, 0, false, "").empty());
 }
 
 TEST_CASE("DID, routine, security")
 {
-    CHECK(uds_hint_did(0xF190, false).empty());
-    CHECK(!uds_hint_did(0x0010, false).empty());
-    CHECK(!uds_hint_did(0xF210, false).empty());
-    CHECK(!uds_hint_did(0xF310, true).empty());
-    CHECK(uds_hint_did(0xF186, false).empty());
-    CHECK(!uds_hint_did(0xF186, true).empty());
-    CHECK(uds_hint_rid(0x0203).empty());
-    CHECK(!uds_hint_rid(0x0001).empty());
-    CHECK(!uds_hint_rid(0xFF00).empty());
-    CHECK(uds_hint_security_level("01").empty());
-    CHECK(uds_hint_security_level("11").empty());
-    CHECK(uds_hint_security_level("02").find("03 is sent") != std::string::npos);
-    CHECK(!uds_hint_security_level("00").empty());
-    CHECK(!uds_hint_security_level("7F").empty());
-    CHECK(!uds_hint_security_level("81").empty());
-    CHECK(!uds_hint_security_level("43").empty());
-    CHECK(!uds_hint_security_level("").empty());
+    CHECK(UdsHintDid(0xF190, false).empty());
+    CHECK(!UdsHintDid(0x0010, false).empty());
+    CHECK(!UdsHintDid(0xF210, false).empty());
+    CHECK(!UdsHintDid(0xF310, true).empty());
+    CHECK(UdsHintDid(0xF186, false).empty());
+    CHECK(!UdsHintDid(0xF186, true).empty());
+    CHECK(UdsHintRid(0x0203).empty());
+    CHECK(!UdsHintRid(0x0001).empty());
+    CHECK(!UdsHintRid(0xFF00).empty());
+    CHECK(UdsHintSecurityLevel("01").empty());
+    CHECK(UdsHintSecurityLevel("11").empty());
+    CHECK(UdsHintSecurityLevel("02").find("03 is sent") != std::string::npos);
+    CHECK(!UdsHintSecurityLevel("00").empty());
+    CHECK(!UdsHintSecurityLevel("7F").empty());
+    CHECK(!UdsHintSecurityLevel("81").empty());
+    CHECK(!UdsHintSecurityLevel("43").empty());
+    CHECK(!UdsHintSecurityLevel("").empty());
 }
 
 TEST_CASE("raw")
 {
-    const auto h = [](std::initializer_list<uint8_t> b) { return uds_hint_raw(std::vector<uint8_t>(b)); };
+    const auto h = [](std::initializer_list<uint8_t> b) { return UdsHintRaw(std::vector<uint8_t>(b)); };
     CHECK(h({0x22, 0xF1, 0x90}).empty());
     CHECK(h({0x22, 0xF1, 0x90, 0xF1, 0x8C}).empty());
     CHECK(!h({0x22, 0xF1}).empty());

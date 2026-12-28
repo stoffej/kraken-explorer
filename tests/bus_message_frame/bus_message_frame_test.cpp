@@ -41,9 +41,9 @@ TEST_CASE("default constructed frame is an empty classic CAN RX frame")
     CHECK(m.errors == 0);
     CHECK(m.len == 0);
     CHECK(m.dlc == 0);
-    CHECK(m.type == BusType::CAN);
-    CHECK(!is_error_frame(m));
-    CHECK(!has_flag(m, bus_flag::tx));
+    CHECK(m.type == BusType::kCan);
+    CHECK(!IsErrorFrame(m));
+    CHECK(!HasFlag(m, bus_flag::kTx));
 }
 
 // set_length stores a byte count, not a DLC code: 12 means 12 bytes (DLC 9).
@@ -51,15 +51,15 @@ TEST_CASE("set_length stores the length verbatim and keeps dlc in sync")
 {
     // Classic CAN, then the CAN FD steps, then the boundary.
     // ISO 11898-1:2015 Table 5 DLC for each length (a partial FD step rounds up).
-    constexpr struct { int len; uint8_t dlc; } rows[] = {
+    constexpr struct { int len; uint8_t dlc; } kRows[] = {
         { 0, 0 }, { 1, 1 }, { 8, 8 }, { 12, 9 }, { 16, 10 }, { 20, 11 },
         { 24, 12 }, { 32, 13 }, { 48, 14 }, { 49, 15 }, { 63, 15 }, { 64, 15 },
     };
-    for (const auto& r : rows)
+    for (const auto& r : kRows)
     {
         CAPTURE(r.len);
         BusMessage m;
-        set_length(m, r.len);
+        SetLength(m, r.len);
         CHECK(m.len == r.len);
         CHECK(m.dlc == r.dlc);
     }
@@ -73,7 +73,7 @@ TEST_CASE("out-of-range length falls back to eight")
     {
         CAPTURE(length);
         BusMessage m;
-        set_length(m, length);
+        SetLength(m, length);
         CHECK(m.len == 8);
         CHECK(m.dlc == 8);
     }
@@ -83,29 +83,29 @@ TEST_CASE("out-of-range length falls back to eight")
 // lengths; otherwise a frame sent out comes back with a different length.
 TEST_CASE("dlc table and bus_length_to_dlc round trip")
 {
-    constexpr std::array<uint8_t, 16> iso_lengths = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64 };
-    CHECK(bus_dlc_lengths == iso_lengths);
+    constexpr std::array<uint8_t, 16> kIsoLengths = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64 };
+    CHECK(kBusDlcLengths == kIsoLengths);
 
     for (uint8_t dlc = 0; dlc < 16; ++dlc)
     {
         CAPTURE(dlc);
-        CHECK(bus_length_to_dlc(iso_lengths[dlc]) == dlc);
+        CHECK(BusLengthToDlc(kIsoLengths[dlc]) == dlc);
     }
 }
 
 TEST_CASE("can_id masks to 11 or 29 bits by the extended flag")
 {
-    CHECK(can_id(BusMessage{ .id = 0x123 }) == 0x123);
-    CHECK(can_id(BusMessage{ .id = 0x1FFFFFFF, .flags = bus_flag::extended }) == 0x1FFFFFFF);
-    CHECK(can_id(BusMessage{ .id = 0xFFFFFFFF, .flags = bus_flag::extended }) == 0x1FFFFFFF);
+    CHECK(CanId(BusMessage{ .id = 0x123 }) == 0x123);
+    CHECK(CanId(BusMessage{ .id = 0x1FFFFFFF, .flags = bus_flag::kExtended }) == 0x1FFFFFFF);
+    CHECK(CanId(BusMessage{ .id = 0xFFFFFFFF, .flags = bus_flag::kExtended }) == 0x1FFFFFFF);
 
     // The stored id is untouched; only the view is masked.
-    BusMessage m{ .id = 0x1ABCDEF, .flags = bus_flag::extended | bus_flag::rtr };
-    m.flags &= ~bus_flag::extended;
-    CHECK(can_id(m) == 0x5EF);
-    m.flags |= bus_flag::extended;
-    CHECK(can_id(m) == 0x1ABCDEF);
-    CHECK(has_flag(m, bus_flag::rtr));
+    BusMessage m{ .id = 0x1ABCDEF, .flags = bus_flag::kExtended | bus_flag::kRtr };
+    m.flags &= ~bus_flag::kExtended;
+    CHECK(CanId(m) == 0x5EF);
+    m.flags |= bus_flag::kExtended;
+    CHECK(CanId(m) == 0x1ABCDEF);
+    CHECK(HasFlag(m, bus_flag::kRtr));
 }
 
 // Unlike the pre-port setId(), a large id does NOT imply an extended frame: the
@@ -113,41 +113,41 @@ TEST_CASE("can_id masks to 11 or 29 bits by the extended flag")
 TEST_CASE("large id does not imply extended")
 {
     const BusMessage m{ .id = 0x800 };
-    CHECK(!has_flag(m, bus_flag::extended));
-    CHECK(can_id(m) == 0x000);
+    CHECK(!HasFlag(m, bus_flag::kExtended));
+    CHECK(CanId(m) == 0x000);
 }
 
 TEST_CASE("error frame is any errors bit, independent of flags")
 {
-    BusMessage m{ .id = 0x1FFFFFFF, .flags = bus_flag::fd | bus_flag::brs };
-    CHECK(!is_error_frame(m));
+    BusMessage m{ .id = 0x1FFFFFFF, .flags = bus_flag::kFd | bus_flag::kBrs };
+    CHECK(!IsErrorFrame(m));
 
-    m.errors = bus_error::crc;
-    CHECK(is_error_frame(m));
-    CHECK(has_flag(m, bus_flag::fd));
-    CHECK(has_flag(m, bus_flag::brs));
+    m.errors = bus_error::kCrc;
+    CHECK(IsErrorFrame(m));
+    CHECK(HasFlag(m, bus_flag::kFd));
+    CHECK(HasFlag(m, bus_flag::kBrs));
     CHECK(m.id == 0x1FFFFFFF);
 
     m.errors = 0;
-    CHECK(!is_error_frame(m));
+    CHECK(!IsErrorFrame(m));
 }
 
 TEST_CASE("append_id")
 {
     std::string s;
-    append_id(s, BusMessage{ .id = 0x12 });
+    AppendId(s, BusMessage{ .id = 0x12 });
     CHECK(s == "0x012");
 
     s.clear();
-    append_id(s, BusMessage{ .id = 0x1ABCDEF0, .flags = bus_flag::extended });
+    AppendId(s, BusMessage{ .id = 0x1ABCDEF0, .flags = bus_flag::kExtended });
     CHECK(s == "0x1ABCDEF0");
 
     s.clear();
-    append_id(s, BusMessage{ .id = 0x3C, .type = BusType::LIN });
+    AppendId(s, BusMessage{ .id = 0x3C, .type = BusType::kLin });
     CHECK(s == "0x3C");
 
     // Appends rather than overwrites, so a reused buffer can build a row.
-    append_id(s, BusMessage{ .id = 0x7FF });
+    AppendId(s, BusMessage{ .id = 0x7FF });
     CHECK(s == "0x3C0x7FF");
 }
 
@@ -155,30 +155,30 @@ TEST_CASE("append_id")
 // token per byte (space-separated) so per-byte colouring still works.
 TEST_CASE("append_bytes hex and ascii")
 {
-    constexpr uint8_t bytes[] = { 'A', 0x00, '!', 0x7F, 0x01, 0xFF };
+    constexpr uint8_t kBytes[] = { 'A', 0x00, '!', 0x7F, 0x01, 0xFF };
 
     std::string s;
-    append_bytes(s, bytes, true);
+    AppendBytes(s, kBytes, true);
     CHECK(s == "A . ! . . . ");
 
     s.clear();
-    append_bytes(s, bytes, false);
+    AppendBytes(s, kBytes, false);
     CHECK(s == "41 00 21 7F 01 FF");
 
     s.clear();
-    append_bytes(s, {}, false);
-    append_bytes(s, {}, true);
+    AppendBytes(s, {}, false);
+    AppendBytes(s, {}, true);
     CHECK(s.empty());
 }
 
 TEST_CASE("append_error_flags")
 {
     std::string s;
-    append_error_flags(s, bus_error::ack | bus_error::crc);
+    AppendErrorFlags(s, bus_error::kAck | bus_error::kCrc);
     CHECK(s == "ERROR: ACK+CRC");
 
     s.clear();
-    append_error_flags(s, 0);
+    AppendErrorFlags(s, 0);
     CHECK(s == "ERROR");
 }
 
@@ -186,22 +186,22 @@ TEST_CASE("append_data picks payload, error flags or nothing")
 {
     BusMessage m{ .id = 0x100 };
     std::string s;
-    append_data(s, m, false);
+    AppendData(s, m, false);
     CHECK(s.empty());
 
-    set_length(m, 3);
+    SetLength(m, 3);
     m.data[0] = 0x01;
     m.data[1] = 'B';
     m.data[2] = 0xFF;
-    append_data(s, m, false);
+    AppendData(s, m, false);
     CHECK(s == "01 42 FF");
 
     s.clear();
-    append_data(s, m, true);
+    AppendData(s, m, true);
     CHECK(s == ". B . ");
 
     s.clear();
-    m.errors = bus_error::bus_off;
-    append_data(s, m, false);
+    m.errors = bus_error::kBusOff;
+    AppendData(s, m, false);
     CHECK(s == "ERROR: BUSOFF");
 }

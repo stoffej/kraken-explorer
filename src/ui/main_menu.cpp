@@ -29,7 +29,7 @@ struct CommandInfo
 };
 
 // Labels and shortcuts of mainwindow.ui / mainwindow.cpp, in enum order.
-constexpr std::array<CommandInfo, static_cast<std::size_t>(Command::Count)> command_info = {{
+constexpr std::array<CommandInfo, static_cast<std::size_t>(Command::kCount)> kCommandInfo = {{
     {"New Workspace...", ImGuiMod_Ctrl | ImGuiKey_N},
     {"Open Workspace...", ImGuiMod_Ctrl | ImGuiKey_O},
     {"Open Recent"},
@@ -68,36 +68,36 @@ constexpr std::array<CommandInfo, static_cast<std::size_t>(Command::Count)> comm
     {"About"},
 }};
 
-const CommandInfo& info(Command cmd)
+const CommandInfo& Info(Command cmd)
 {
-    return command_info[static_cast<std::size_t>(cmd)];
+    return kCommandInfo[static_cast<std::size_t>(cmd)];
 }
 
-bool enabled(const App& app, Command cmd)
+bool Enabled(const App& app, Command cmd)
 {
     switch (cmd)
     {
-    case Command::MeasurementStart:
-    case Command::Setup:
+    case Command::kMeasurementStart:
+    case Command::kSetup:
         return !app.measuring;
-    case Command::MeasurementStop:
+    case Command::kMeasurementStop:
         return app.measuring;
     default:
         return true;
     }
 }
 
-void run(App& app, Command cmd)
+void Run(App& app, Command cmd)
 {
     switch (cmd)
     {
-    case Command::Exit:
+    case Command::kExit:
         app.quit = true;
         break;
-    case Command::TraceClear:
-        trace_clear(app.trace);
+    case Command::kTraceClear:
+        TraceClear(app.trace);
         break;
-    case Command::Record:
+    case Command::kRecord:
         app.menu.record_armed = !app.menu.record_armed;
         break;
     default:
@@ -106,25 +106,25 @@ void run(App& app, Command cmd)
     app.menu.pending.set(static_cast<std::size_t>(cmd));
 }
 
-void menu_item(App& app, Command cmd)
+void MenuItem(App& app, Command cmd)
 {
-    const CommandInfo& ci = info(cmd);
-    const int chord = command_chord(app.menu, cmd);
+    const CommandInfo& ci = Info(cmd);
+    const int chord = CommandChord(app.menu, cmd);
     const char* shortcut = chord != ImGuiKey_None ? ImGui::GetKeyChordName(chord) : nullptr;
-    const bool selected = cmd == Command::Record && app.menu.record_armed;
-    if (ImGui::MenuItem(ci.label, shortcut, selected, enabled(app, cmd)))
+    const bool selected = cmd == Command::kRecord && app.menu.record_armed;
+    if (ImGui::MenuItem(ci.label, shortcut, selected, Enabled(app, cmd)))
     {
-        run(app, cmd);
+        Run(app, cmd);
     }
 }
 
-void poll_shortcuts(App& app)
+void PollShortcuts(App& app)
 {
     // Esc (Trace Clear) must not fire while it closes a popup or menu.
     // Escape is also "close this": a popup, the help overlay or a text field take it first, and a
     // loaded file (file view) is never dropped by it, only by the Clear button (an Esc meant for the
     // copy menu cleared an 8 GB view in a GUI test).
-    const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) || help_overlay_is_open()
+    const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) || HelpOverlayIsOpen()
                             || ImGui::GetIO().WantTextInput || !app.trace.file.empty() || app.conditional_logging.open;
     // A modal (Setup, Settings, a file dialog) owns the keyboard: F5 behind Setup would start on
     // the old setup, Ctrl+Alt+S behind Settings would replace it.
@@ -133,33 +133,33 @@ void poll_shortcuts(App& app)
     {
         return; // the key being recorded must not run a command
     }
-    for (std::size_t i = 0; i < command_info.size(); ++i)
+    for (std::size_t i = 0; i < kCommandInfo.size(); ++i)
     {
         const auto cmd = static_cast<Command>(i);
-        const ImGuiKeyChord chord = command_chord(app.menu, cmd);
-        if (chord == ImGuiKey_None || modal_open || (chord == ImGuiKey_Escape && popup_open) || !enabled(app, cmd))
+        const ImGuiKeyChord chord = CommandChord(app.menu, cmd);
+        if (chord == ImGuiKey_None || modal_open || (chord == ImGuiKey_Escape && popup_open) || !Enabled(app, cmd))
         {
             continue;
         }
         if (ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal))
         {
-            run(app, cmd);
+            Run(app, cmd);
         }
     }
 }
 
-void draw_menu_bar(App& app)
+void DrawMenuBar(App& app)
 {
     if (!ImGui::BeginMainMenuBar())
     {
         return;
     }
-    theme_logo(ImGui::GetFontSize() * 1.2f);
+    ThemeLogo(ImGui::GetFontSize() * 1.2f);
     if (ImGui::BeginMenu("File"))
     {
-        menu_item(app, Command::WorkspaceNew);
+        MenuItem(app, Command::kWorkspaceNew);
         ImGui::Separator();
-        menu_item(app, Command::WorkspaceOpen);
+        MenuItem(app, Command::kWorkspaceOpen);
         if (ImGui::BeginMenu("Open Recent", !app.menu.recent_files.empty()))
         {
             for (const auto& path : app.menu.recent_files)
@@ -169,7 +169,7 @@ void draw_menu_bar(App& app)
                 if (ImGui::MenuItem(slash == std::string::npos ? path.c_str() : path.c_str() + slash + 1))
                 {
                     app.menu.recent_path = path;
-                    run(app, Command::WorkspaceOpenRecent);
+                    Run(app, Command::kWorkspaceOpenRecent);
                 }
                 ImGui::SetItemTooltip("%s", path.c_str());
                 ImGui::PopID();
@@ -182,28 +182,28 @@ void draw_menu_bar(App& app)
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        menu_item(app, Command::WorkspaceSave);
-        menu_item(app, Command::WorkspaceSaveAs);
+        MenuItem(app, Command::kWorkspaceSave);
+        MenuItem(app, Command::kWorkspaceSaveAs);
         ImGui::Separator();
-        menu_item(app, Command::Convert);
+        MenuItem(app, Command::kConvert);
         ImGui::Separator();
-        menu_item(app, Command::Settings);
+        MenuItem(app, Command::kSettings);
         ImGui::Separator();
-        menu_item(app, Command::Exit);
+        MenuItem(app, Command::kExit);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Measurement"))
     {
-        menu_item(app, Command::MeasurementStart);
-        menu_item(app, Command::MeasurementStop);
+        MenuItem(app, Command::kMeasurementStart);
+        MenuItem(app, Command::kMeasurementStop);
         ImGui::Separator();
-        menu_item(app, Command::Record);
-        menu_item(app, Command::RecordingOptions);
+        MenuItem(app, Command::kRecord);
+        MenuItem(app, Command::kRecordingOptions);
         ImGui::Separator();
-        menu_item(app, Command::Setup);
-        menu_item(app, Command::ReloadInterfaces);
-        menu_item(app, Command::ConditionalLogging);
-        menu_item(app, Command::Macros);
+        MenuItem(app, Command::kSetup);
+        MenuItem(app, Command::kReloadInterfaces);
+        MenuItem(app, Command::kConditionalLogging);
+        MenuItem(app, Command::kMacros);
         if (ImGui::BeginMenu("Driver"))
         {
             ImGui::MenuItem("CANblaster", nullptr, &app.menu.canblaster);
@@ -213,55 +213,55 @@ void draw_menu_bar(App& app)
     }
     if (ImGui::BeginMenu("Trace"))
     {
-        menu_item(app, Command::TraceClear);
+        MenuItem(app, Command::kTraceClear);
         ImGui::Separator();
-        menu_item(app, Command::TraceSave);
-        menu_item(app, Command::TraceExportFull);
-        menu_item(app, Command::TraceImportFull);
+        MenuItem(app, Command::kTraceSave);
+        MenuItem(app, Command::kTraceExportFull);
+        MenuItem(app, Command::kTraceImportFull);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Window"))
     {
         if (ImGui::BeginMenu("New"))
         {
-            for (auto cmd = Command::NewTraceView; cmd <= Command::NewDbcEditor;
+            for (auto cmd = Command::kNewTraceView; cmd <= Command::kNewDbcEditor;
                  cmd = static_cast<Command>(static_cast<int>(cmd) + 1))
             {
                 // Graph View##widget is the same window as Graph View; Replay and DBC Editor sit one level up
-                if (cmd != Command::NewGraphWidget && cmd != Command::NewReplayView && cmd != Command::NewDbcEditor)
+                if (cmd != Command::kNewGraphWidget && cmd != Command::kNewReplayView && cmd != Command::kNewDbcEditor)
                 {
-                    menu_item(app, cmd);
+                    MenuItem(app, cmd);
                 }
             }
             ImGui::EndMenu();
         }
-        menu_item(app, Command::NewReplayView);
-        menu_item(app, Command::NewDbcEditor);
+        MenuItem(app, Command::kNewReplayView);
+        MenuItem(app, Command::kNewDbcEditor);
         ImGui::Separator();
-        menu_item(app, Command::StandaloneGraph);
-        menu_item(app, Command::FindSignal);
+        MenuItem(app, Command::kStandaloneGraph);
+        MenuItem(app, Command::kFindSignal);
         ImGui::Separator();
-        menu_item(app, Command::ResetLayout);
-        menu_item(app, Command::DockFloating);
+        MenuItem(app, Command::kResetLayout);
+        MenuItem(app, Command::kDockFloating);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help"))
     {
         if (ImGui::MenuItem("Keyboard Shortcuts", "?"))
         {
-            help_overlay_open();
+            HelpOverlayOpen();
         }
-        menu_item(app, Command::GetStarted);
-        menu_item(app, Command::About);
+        MenuItem(app, Command::kGetStarted);
+        MenuItem(app, Command::kAbout);
         ImGui::EndMenu();
     }
-    if (draw_menu_status(app, app.status_bar)) // "Connected" + frames/s in the right corner, the update pill
+    if (DrawMenuStatus(app, app.status_bar)) // "Connected" + frames/s in the right corner, the update pill
     {
         app.updater.popup = true;
         bool highlight = false;
-        if (const std::string label = updater_label(app.updater, highlight); !highlight)
+        if (const std::string label = UpdaterLabel(app.updater, highlight); !highlight)
         {
-            updater_poll(app, app.updater, true); // "Up to date": check again
+            UpdaterPoll(app, app.updater, true); // "Up to date": check again
         }
     }
     ImGui::EndMainMenuBar();
@@ -269,32 +269,32 @@ void draw_menu_bar(App& app)
 
 // Start/Stop: theme colours (ThemeButton) with the theme's rounding; disabled they fall back to
 // the theme's normal disabled button.
-void pill_button(App& app, const char* label, Icon icon, Command cmd, const ThemeButton& c, float border, float px)
+void PillButton(App& app, const char* label, Icon icon, Command cmd, const ThemeButton& c, float border, float px)
 {
-    const bool on = enabled(app, cmd);
+    const bool on = Enabled(app, cmd);
     if (on)
     {
-        theme_push_button(c);
+        ThemePushButton(c);
     }
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(15.0f * px, ImGui::GetStyle().FramePadding.y));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, on ? border : ImGui::GetStyle().FrameBorderSize);
     ImGui::BeginDisabled(!on);
-    if (icon_text_button(label, icon))
+    if (IconTextButton(label, icon))
     {
-        run(app, cmd);
+        Run(app, cmd);
     }
     ImGui::EndDisabled();
     ImGui::PopStyleVar(2);
     if (on)
     {
-        theme_pop_button();
+        ThemePopButton();
     }
 }
 
-void command_tooltip(const MainMenu& menu, Command cmd)
+void CommandTooltip(const MainMenu& menu, Command cmd)
 {
-    const CommandInfo& ci = info(cmd);
-    const int chord = command_chord(menu, cmd); // the user's binding, not the default
+    const CommandInfo& ci = Info(cmd);
+    const int chord = CommandChord(menu, cmd); // the user's binding, not the default
     const char* label = ci.label;
     const auto hidden = std::string_view(label).find("##"); // "Graph View##widget"
     const int len = static_cast<int>(hidden == std::string_view::npos ? std::strlen(label) : hidden);
@@ -308,14 +308,14 @@ void command_tooltip(const MainMenu& menu, Command cmd)
     }
 }
 
-void draw_record_button(App& app)
+void DrawRecordButton(App& app)
 {
     const bool armed = app.menu.record_armed;
     if (armed)
     {
-        theme_push_button(theme_stop_button()); // armed: the coral Stop style
+        ThemePushButton(ThemeStopButton()); // armed: the coral Stop style
     }
-    command_button(app, Command::Record, Icon::Record, "Record");
+    CommandButton(app, Command::kRecord, Icon::kRecord, "Record");
     const float left = ImGui::GetItemRectMin().x;
     ImGui::SameLine(0.0f, 0.0f);
     if (ImGui::ArrowButton("##record_menu", ImGuiDir_Down))
@@ -325,30 +325,30 @@ void draw_record_button(App& app)
     ImGui::SetItemTooltip("Recording options");
     if (armed)
     {
-        theme_pop_button();
+        ThemePopButton();
     }
     ImGui::SetNextWindowPos(ImVec2(left, ImGui::GetItemRectMax().y)); // under the button, not at the mouse
     if (ImGui::BeginPopup("##record_popup"))
     {
-        menu_item(app, Command::RecordingOptions);
-        menu_item(app, Command::RecordingOpenFolder);
+        MenuItem(app, Command::kRecordingOptions);
+        MenuItem(app, Command::kRecordingOpenFolder);
         ImGui::EndPopup();
     }
 }
 
 // REC line of the recorder, or a hint while recording is armed.
-void draw_record_status(const App& app)
+void DrawRecordStatus(const App& app)
 {
     const bool armed = app.menu.record_armed;
     const bool status = !app.menu.record_status.empty();
     if (status || armed)
     {
         const char* text = status ? app.menu.record_status.c_str() : "Recording armed, starts with measurement";
-        same_line_or_wrap(ImGui::CalcTextSize(text).x);
+        SameLineOrWrap(ImGui::CalcTextSize(text).x);
         ImGui::AlignTextToFramePadding();
         if (status)
         {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::rec)), "%s", text);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kRec)), "%s", text);
         }
         else
         {
@@ -357,16 +357,16 @@ void draw_record_status(const App& app)
     }
 }
 
-constexpr const char* kraken_label = "Release the Kraken";
+constexpr const char* kRakenLabel = "Release the Kraken";
 
-// same_line_or_wrap() with a wider gap, for the start of a button group.
-// A pill's width: icon_text_button with the pill's 15 px side padding.
-float pill_width(const char* label, float px)
+// SameLineOrWrap() with a wider gap, for the start of a button group.
+// A pill's width: IconTextButton with the pill's 15 px side padding.
+float PillWidth(const char* label, float px)
 {
-    return icon_text_button_width(label) - ImGui::GetStyle().FramePadding.x * 2.0f + 30.0f * px;
+    return IconTextButtonWidth(label) - ImGui::GetStyle().FramePadding.x * 2.0f + 30.0f * px;
 }
 
-void group_gap(float next_width, float gap)
+void GroupGap(float next_width, float gap)
 {
     ImGui::SameLine(0.0f, gap);
     if (ImGui::GetContentRegionAvail().x < next_width)
@@ -377,22 +377,22 @@ void group_gap(float next_width, float gap)
 
 // Control bar: workspace | measurement | setup, record, trace, windows. Wraps on narrow windows;
 // the bar takes the height its content needed last frame.
-void draw_control_bar(App& app)
+void DrawControlBar(App& app)
 {
-    const float px = ImGui::GetFontSize() / 15.0f; // theme_load_fonts(15 * dpi)
+    const float px = ImGui::GetFontSize() / 15.0f; // ThemeLoadFonts(15 * dpi)
     const ImVec2 pad(8.0f * px, 4.0f * px);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 5.0f * px));
-    constexpr const char* name = "##control_bar";
-    const ImGuiWindow* prev = ImGui::FindWindowByName(name);
+    constexpr const char* kName = "##control_bar";
+    const ImGuiWindow* prev = ImGui::FindWindowByName(kName);
     // Last frame's cursor extent: ContentSize is only refreshed inside Begin(), one frame later.
     const float used = prev != nullptr ? prev->DC.CursorMaxPos.y - prev->DC.CursorStartPos.y : 0.0f;
     const float content = used > 0.0f ? used : ImGui::GetFrameHeight();
     const float sea = 8.0f * px; // the water strip under the buttons
     const float height = content + pad.y * 2.0f + sea;
-    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
                                        | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollWithMouse;
-    if (ImGui::BeginViewportSideBar(name, ImGui::GetMainViewport(), ImGuiDir_Up, height, flags))
+    if (ImGui::BeginViewportSideBar(kName, ImGui::GetMainViewport(), ImGuiDir_Up, height, kFlags))
     {
         // Two layers: the buttons on top (1), the sea drawn after them goes underneath (0).
         ImGui::GetWindowDrawList()->ChannelsSplit(2);
@@ -402,42 +402,42 @@ void draw_control_bar(App& app)
         const float dy = 4.0f * px;
         const float row_y = ImGui::GetCursorPosY();
         ImGui::SetCursorPosY(row_y + dy);
-        command_button(app, Command::WorkspaceOpen, Icon::DocumentOpen, "Open");
-        same_line_or_wrap(command_button_width("Save"));
-        command_button(app, Command::WorkspaceSave, Icon::DocumentSave, "Save");
-        group_gap(pill_width(kraken_label, px), group);
+        CommandButton(app, Command::kWorkspaceOpen, Icon::kDocumentOpen, "Open");
+        SameLineOrWrap(CommandButtonWidth("Save"));
+        CommandButton(app, Command::kWorkspaceSave, Icon::kDocumentSave, "Save");
+        GroupGap(PillWidth(kRakenLabel, px), group);
         if (ImGui::GetCursorPosY() == row_y + dy)
         {
             ImGui::SetCursorPosY(row_y); // the pill stayed on the first row
         }
         // Measurement Start/Stop: taller than every other button (frame padding 9 px instead of 5 px).
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 9.0f * px));
-        pill_button(app, kraken_label, Icon::PlaybackStart, Command::MeasurementStart, theme_kraken_button(), 2.0f * px, px);
+        PillButton(app, kRakenLabel, Icon::kPlaybackStart, Command::kMeasurementStart, ThemeKrakenButton(), 2.0f * px, px);
         ImGui::PopStyleVar();
-        command_tooltip(app.menu, Command::MeasurementStart);
+        CommandTooltip(app.menu, Command::kMeasurementStart);
         const float pill_y = ImGui::GetItemRectMin().y - ImGui::GetWindowPos().y + ImGui::GetScrollY();
-        same_line_or_wrap(pill_width("Stop", px));
+        SameLineOrWrap(PillWidth("Stop", px));
         if (ImGui::GetCursorPosY() == pill_y)
         {
             ImGui::SetCursorPosY(pill_y + dy); // the rest of the row follows Stop's y through SameLine
         }
-        pill_button(app, "Stop", Icon::PlaybackStop, Command::MeasurementStop, theme_stop_button(), 1.5f * px, px);
-        command_tooltip(app.menu, Command::MeasurementStop);
+        PillButton(app, "Stop", Icon::kPlaybackStop, Command::kMeasurementStop, ThemeStopButton(), 1.5f * px, px);
+        CommandTooltip(app.menu, Command::kMeasurementStop);
 
         const char* setup = "Setup Interface...";
-        group_gap(command_button_width(setup), group);
-        command_button(app, Command::Setup, Icon::PreferencesSystem, setup);
-        same_line_or_wrap(command_button_width("Record") + ImGui::GetFrameHeight());
-        draw_record_button(app);
-        group_gap(command_button_width("Replay"), group);
-        command_button(app, Command::NewReplayView, Icon::Replay, "Replay");
-        same_line_or_wrap(command_button_width("DBC Editor"));
-        command_button(app, Command::NewDbcEditor, Icon::Database, "DBC Editor");
-        same_line_or_wrap(command_button_width("Convert"));
-        command_button(app, Command::Convert, Icon::Convert, "Convert");
-        group_gap(command_button_width("Get Started"), group);
-        command_button(app, Command::GetStarted, Icon::Compass, "Get Started");
-        draw_record_status(app);
+        GroupGap(CommandButtonWidth(setup), group);
+        CommandButton(app, Command::kSetup, Icon::kPreferencesSystem, setup);
+        SameLineOrWrap(CommandButtonWidth("Record") + ImGui::GetFrameHeight());
+        DrawRecordButton(app);
+        GroupGap(CommandButtonWidth("Replay"), group);
+        CommandButton(app, Command::kNewReplayView, Icon::kReplay, "Replay");
+        SameLineOrWrap(CommandButtonWidth("DBC Editor"));
+        CommandButton(app, Command::kNewDbcEditor, Icon::kDatabase, "DBC Editor");
+        SameLineOrWrap(CommandButtonWidth("Convert"));
+        CommandButton(app, Command::kConvert, Icon::kConvert, "Convert");
+        GroupGap(CommandButtonWidth("Get Started"), group);
+        CommandButton(app, Command::kGetStarted, Icon::kCompass, "Get Started");
+        DrawRecordStatus(app);
 
         // Sea level: the bar floats on water. Translucent water from the crest down to the
         // bottom edge, a long faint swell behind and a sharper crest in front, each the sum of
@@ -479,22 +479,22 @@ void draw_control_bar(App& app)
 }
 
 // Help > About: name, version and how fast the app redraws, updated live (T57).
-void draw_about(App& app)
+void DrawAbout(App& app)
 {
-    constexpr const char* title = "About Kraken Explorer";
-    if (menu_take(app.menu, Command::About))
+    constexpr const char* kTitle = "About Kraken Explorer";
+    if (MenuTake(app.menu, Command::kAbout))
     {
-        ImGui::OpenPopup(title);
+        ImGui::OpenPopup(kTitle);
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 44.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX)); // wide, not tall
     bool open = true; // title-bar X: ImGui closes the modal itself when it clears this
-    if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::BeginPopupModal(kTitle, &open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         const float fps = ImGui::GetIO().Framerate;
         const float font = ImGui::GetFontSize();
         ImGui::Spacing();
-        theme_logo(font * 6.0f);
+        ThemeLogo(font * 6.0f);
         ImGui::SameLine(0.0f, font * 1.5f);
         ImGui::BeginGroup(); // name and slogan are in the window title already
         ImGui::Text("Version " VERSION_STRING "   \xc2\xb7   %.1f fps (%.2f ms/frame)", fps,
@@ -514,18 +514,18 @@ void draw_about(App& app)
 }
 
 // Help > Get Started and the control bar button: the first steps, doable from the window itself.
-void draw_get_started(App& app)
+void DrawGetStarted(App& app)
 {
-    constexpr const char* title = "Get to know Kraken";
-    if (menu_take(app.menu, Command::GetStarted))
+    constexpr const char* kTitle = "Get to know Kraken";
+    if (MenuTake(app.menu, Command::kGetStarted))
     {
-        ImGui::OpenPopup(title);
+        ImGui::OpenPopup(kTitle);
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     bool open = true;
-    if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::BeginPopupModal(kTitle, &open, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        theme_logo_waving(7.0f * ImGui::GetFontSize()); // the About kraken, waving hello
+        ThemeLogoWaving(7.0f * ImGui::GetFontSize()); // the About kraken, waving hello
         ImGui::SameLine();
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.5f * ImGui::GetFontSize());
         ImGui::TextUnformatted("Hi! Three steps to your first frames:");
@@ -559,14 +559,14 @@ void draw_get_started(App& app)
             }
             ImGui::EndTable();
         }
-        draw_new_vcan_button(app); // Linux: a virtual interface to try things on; nothing elsewhere
+        DrawNewVcanButton(app); // Linux: a virtual interface to try things on; nothing elsewhere
         ImGui::Unindent();
         step(2, "Start listening. Frames show up in the Trace window.");
         ImGui::Indent();
-        ImGui::BeginDisabled(!enabled(app, Command::MeasurementStart));
-        if (ImGui::Button(kraken_label))
+        ImGui::BeginDisabled(!Enabled(app, Command::kMeasurementStart));
+        if (ImGui::Button(kRakenLabel))
         {
-            run(app, Command::MeasurementStart); // taken by app_frame right after the menu, later this frame
+            Run(app, Command::kMeasurementStart); // taken by AppFrame right after the menu, later this frame
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();
@@ -577,14 +577,14 @@ void draw_get_started(App& app)
         ImGui::Spacing();
         ImGui::TextDisabled("No bus at hand? Try the example:");
         ImGui::SameLine();
-        const std::string example = examples_dir() + "/tentacle_sim.py";
-        if (ImGui::TextLink("tentacle_sim.py") && script_window_load_file(app.script, example))
+        const std::string example = ExamplesDir() + "/tentacle_sim.py";
+        if (ImGui::TextLink("tentacle_sim.py") && ScriptWindowLoadFile(app.script, example))
         {
             // Its database too, into the network of vcan0 (the simulator's default interface),
             // else the first network, else a database-only one.
             if (app.setup.networks.empty())
             {
-                ifaces_default_setup(app.ifaces, app.setup);
+                IfacesDefaultSetup(app.ifaces, app.setup);
             }
             int network = app.setup.networks.empty() ? -1 : 0;
             for (std::size_t n = 0; n < app.setup.networks.size(); ++n)
@@ -594,26 +594,26 @@ void draw_get_started(App& app)
                     network = si.name == "vcan0" ? static_cast<int>(n) : network;
                 }
             }
-            trace_window_add_databases(app, network, {examples_dir() + "/tentacle.dbc"});
-            if (WorkspaceTab* tab = workspace_current(app.workspace))
+            TraceWindowAddDatabases(app, network, {ExamplesDir() + "/tentacle.dbc"});
+            if (WorkspaceTab* tab = WorkspaceCurrent(app.workspace))
             {
-                ImGui::SetWindowFocus(workspace_window_name(*tab, "Python Script").c_str());
+                ImGui::SetWindowFocus(WorkspaceWindowName(*tab, "Python Script").c_str());
                 // One signal straight onto the docked Graph, so something moves at once.
                 SignalSearch search;
-                signal_search_update(search, app.setup, "");
+                SignalSearchUpdate(search, app.setup, "");
                 const auto signal = std::ranges::find(search.entries, "Tentacle1.Angle", &SignalEntry::label);
                 const auto graph = std::ranges::find(tab->graphs, 0u, &GraphState::id);
-                if (signal != search.entries.end() && graph != tab->graphs.end() && !graph_has_signal(*graph, app.setup, *signal))
+                if (signal != search.entries.end() && graph != tab->graphs.end() && !GraphHasSignal(*graph, app.setup, *signal))
                 {
-                    graph_add_signal(*graph, app.setup, *signal);
+                    GraphAddSignal(*graph, app.setup, *signal);
                 }
             }
             // And off it goes: the script sends on vcan0 from the embedded interpreter (without a
             // vcan0 its console says so), the measurement receives it. Stop ends both.
-            script_window_run(app, app.script);
-            if (enabled(app, Command::MeasurementStart))
+            ScriptWindowRun(app, app.script);
+            if (Enabled(app, Command::kMeasurementStart))
             {
-                run(app, Command::MeasurementStart);
+                Run(app, Command::kMeasurementStart);
             }
             ImGui::CloseCurrentPopup();
         }
@@ -630,7 +630,7 @@ void draw_get_started(App& app)
 
 } // namespace
 
-bool menu_take(MainMenu& menu, Command cmd) noexcept
+bool MenuTake(MainMenu& menu, Command cmd) noexcept
 {
     const auto i = static_cast<std::size_t>(cmd);
     const bool set = menu.pending.test(i);
@@ -638,39 +638,39 @@ bool menu_take(MainMenu& menu, Command cmd) noexcept
     return set;
 }
 
-void command_button(App& app, Command cmd, Icon icon, const char* label)
+void CommandButton(App& app, Command cmd, Icon icon, const char* label)
 {
-    ImGui::BeginDisabled(!enabled(app, cmd));
-    const bool pressed = icon_text_button(label, icon);
+    ImGui::BeginDisabled(!Enabled(app, cmd));
+    const bool pressed = IconTextButton(label, icon);
     ImGui::EndDisabled();
-    command_tooltip(app.menu, cmd);
+    CommandTooltip(app.menu, cmd);
     if (pressed)
     {
-        run(app, cmd);
+        Run(app, cmd);
     }
 }
 
-float command_button_width(const char* label)
+float CommandButtonWidth(const char* label)
 {
-    return icon_text_button_width(label);
+    return IconTextButtonWidth(label);
 }
 
-void menu_add_recent(MainMenu& menu, std::string path)
+void MenuAddRecent(MainMenu& menu, std::string path)
 {
     std::erase(menu.recent_files, path);
     menu.recent_files.insert(menu.recent_files.begin(), std::move(path));
-    if (menu.recent_files.size() > max_recent_files)
+    if (menu.recent_files.size() > kMaxRecentFiles)
     {
-        menu.recent_files.resize(max_recent_files);
+        menu.recent_files.resize(kMaxRecentFiles);
     }
 }
 
-const char* command_label(Command cmd) noexcept
+const char* CommandLabel(Command cmd) noexcept
 {
-    return info(cmd).label;
+    return Info(cmd).label;
 }
 
-int chord_capture()
+int ChordCapture()
 {
     const ImGuiIO& io = ImGui::GetIO();
     for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k)
@@ -684,46 +684,46 @@ int chord_capture()
         }
         if (key == ImGuiKey_Escape)
         {
-            return chord_capture_cancelled;
+            return kChordCaptureCancelled;
         }
         const int mods = (io.KeyCtrl ? ImGuiMod_Ctrl : 0) | (io.KeyShift ? ImGuiMod_Shift : 0)
                          | (io.KeyAlt ? ImGuiMod_Alt : 0) | (io.KeySuper ? ImGuiMod_Super : 0);
         return key == ImGuiKey_Backspace ? ImGuiKey_None : (mods | k);
     }
-    return chord_capture_waiting;
+    return kChordCaptureWaiting;
 }
 
-void menu_run(App& app, Command cmd)
+void MenuRun(App& app, Command cmd)
 {
-    if (enabled(app, cmd))
+    if (Enabled(app, cmd))
     {
-        run(app, cmd);
+        Run(app, cmd);
     }
 }
 
-bool menu_enabled(const App& app, Command cmd)
+bool MenuEnabled(const App& app, Command cmd)
 {
-    return enabled(app, cmd);
+    return Enabled(app, cmd);
 }
 
-const char* command_shortcut(const MainMenu& menu, Command cmd)
+const char* CommandShortcut(const MainMenu& menu, Command cmd)
 {
-    const int chord = command_chord(menu, cmd);
+    const int chord = CommandChord(menu, cmd);
     return chord != ImGuiKey_None ? ImGui::GetKeyChordName(chord) : "";
 }
 
-int command_chord(const MainMenu& menu, Command cmd) noexcept
+int CommandChord(const MainMenu& menu, Command cmd) noexcept
 {
     const int user = menu.chords[static_cast<std::size_t>(cmd)];
-    return user != chord_default ? user : static_cast<int>(info(cmd).chord);
+    return user != kChordDefault ? user : static_cast<int>(Info(cmd).chord);
 }
 
-std::string chord_name(int chord)
+std::string ChordName(int chord)
 {
     return chord != ImGuiKey_None ? ImGui::GetKeyChordName(chord) : "None";
 }
 
-int chord_parse(std::string_view text)
+int ChordParse(std::string_view text)
 {
     if (text.empty() || text == "None")
     {
@@ -759,24 +759,24 @@ int chord_parse(std::string_view text)
     return -1;
 }
 
-Command command_by_label(std::string_view label) noexcept
+Command CommandByLabel(std::string_view label) noexcept
 {
-    for (std::size_t i = 0; i < command_info.size(); ++i)
+    for (std::size_t i = 0; i < kCommandInfo.size(); ++i)
     {
-        const std::string_view l = command_info[i].label;
+        const std::string_view l = kCommandInfo[i].label;
         if (l.substr(0, l.find("##")) == label)
         {
             return static_cast<Command>(i);
         }
     }
-    return Command::Count;
+    return Command::kCount;
 }
 
-void draw_main_menu(App& app)
+void DrawMainMenu(App& app)
 {
-    poll_shortcuts(app);
-    draw_menu_bar(app);
-    draw_control_bar(app);
-    draw_about(app);
-    draw_get_started(app);
+    PollShortcuts(app);
+    DrawMenuBar(app);
+    DrawControlBar(app);
+    DrawAbout(app);
+    DrawGetStarted(app);
 }

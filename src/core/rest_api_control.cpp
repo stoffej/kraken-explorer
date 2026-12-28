@@ -36,15 +36,15 @@
 namespace
 {
 
-std::string error(int& status, int code, std::string_view text)
+std::string Error(int& status, int code, std::string_view text)
 {
     status = code;
-    return std::format("{{\"error\":{}}}", json_string(text));
+    return std::format("{{\"error\":{}}}", JsonString(text));
 }
 
-std::optional<int> json_int(std::string_view body, std::string_view key)
+std::optional<int> JsonInt(std::string_view body, std::string_view key)
 {
-    const std::string v = json_get(body, key);
+    const std::string v = JsonGet(body, key);
     int out = 0;
     if (v.empty() || std::from_chars(v.data(), v.data() + v.size(), out).ec != std::errc{})
     {
@@ -54,22 +54,22 @@ std::optional<int> json_int(std::string_view body, std::string_view key)
 }
 
 // "tab" by title, else the current tab.
-WorkspaceTab* find_tab(App& app, std::string_view body)
+WorkspaceTab* FindTab(App& app, std::string_view body)
 {
-    const std::string title = json_get(body, "tab");
+    const std::string title = JsonGet(body, "tab");
     if (title.empty())
     {
-        return workspace_current(app.workspace);
+        return WorkspaceCurrent(app.workspace);
     }
     const auto it = std::ranges::find(app.workspace.tabs, title, &WorkspaceTab::title);
     return it == app.workspace.tabs.end() ? nullptr : &*it;
 }
 
 // "Message.Signal", or "Signal" when only one message has it (as /graph does).
-std::optional<SignalEntry> find_signal(const Setup& setup, std::string_view name)
+std::optional<SignalEntry> FindSignal(const Setup& setup, std::string_view name)
 {
     SignalSearch s;
-    signal_search_update(s, setup, "");
+    SignalSearchUpdate(s, setup, "");
     std::optional<SignalEntry> found;
     for (const SignalEntry& e : s.entries)
     {
@@ -89,7 +89,7 @@ std::optional<SignalEntry> find_signal(const Setup& setup, std::string_view name
     return found;
 }
 
-std::string hex_bytes(const BusMessage& m)
+std::string HexBytes(const BusMessage& m)
 {
     std::string out;
     for (int i = 0; i < m.len; ++i)
@@ -101,27 +101,27 @@ std::string hex_bytes(const BusMessage& m)
 
 // ---- Generator: GET /generator, POST /generator/add|remove|enable|signal ----
 
-std::string generator_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string GeneratorJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
-    WorkspaceTab* tab = find_tab(app, body);
+    WorkspaceTab* tab = FindTab(app, body);
     if (tab == nullptr)
     {
-        return error(status, 400, "no such tab");
+        return Error(status, 400, "no such tab");
     }
     TxGenerator& gen = app.tx_generators[tab->uid];
-    tx_generator_start(gen, app.ifaces);
+    TxGeneratorStart(gen, app.ifaces);
     std::scoped_lock lock(gen.mutex);
     if (sub == "add")
     {
-        TxCyclic row{.interval_ms = std::clamp(json_int(body, "interval_ms").value_or(100), 1, 60000)};
-        const std::string iface_name = json_get(body, "iface");
+        TxCyclic row{.interval_ms = std::clamp(JsonInt(body, "interval_ms").value_or(100), 1, 60000)};
+        const std::string iface_name = JsonGet(body, "iface");
         const auto iface = std::ranges::find(app.ifaces, iface_name, [](const Iface& i) { return i.info.name; });
         if (!iface_name.empty() && iface == app.ifaces.end())
         {
-            return error(status, 400, "no such interface");
+            return Error(status, 400, "no such interface");
         }
         row.msg.iface = iface != app.ifaces.end() ? iface->index : gen.iface;
-        if (const std::string name = json_get(body, "message"); !name.empty())
+        if (const std::string name = JsonGet(body, "message"); !name.empty())
         {
             for (const SetupNetwork& n : app.setup.networks)
             {
@@ -138,30 +138,30 @@ std::string generator_json(App& app, std::string_view sub, std::string_view body
             }
             if (row.db == nullptr)
             {
-                return error(status, 400, std::format("no DBC message \"{}\" (load a DBC first?)", name));
+                return Error(status, 400, std::format("no DBC message \"{}\" (load a DBC first?)", name));
             }
             row.name = row.db->name;
-            row.msg.id = row.db->raw_id & can_id_mask_extended;
-            row.msg.flags = (row.db->raw_id & 0x80000000u) != 0 ? bus_flag::extended : 0;
-            set_length(row.msg, row.db->dlc);
-            tx_apply_j1939_sa(gen, row.msg);
+            row.msg.id = row.db->raw_id & kCanIdMaskExtended;
+            row.msg.flags = (row.db->raw_id & 0x80000000u) != 0 ? bus_flag::kExtended : 0;
+            SetLength(row.msg, row.db->dlc);
+            TxApplyJ1939Sa(gen, row.msg);
         }
         else
         {
-            const std::string id = json_get(body, "id");
+            const std::string id = JsonGet(body, "id");
             const bool hex = id.starts_with("0x") || id.starts_with("0X");
             if (id.empty() || std::from_chars(id.data() + (hex ? 2 : 0), id.data() + id.size(), row.msg.id, hex ? 16 : 10).ec != std::errc{}
-                || row.msg.id > can_id_mask_extended)
+                || row.msg.id > kCanIdMaskExtended)
             {
-                return error(status, 400, "message (DBC name) or id missing");
+                return Error(status, 400, "message (DBC name) or id missing");
             }
             row.name = "Manual";
-            row.msg.flags = row.msg.id > can_id_mask_standard || json_get(body, "extended") == "true" ? bus_flag::extended : 0;
-            set_length(row.msg, bus_dlc_lengths[bus_length_to_dlc(std::clamp(json_int(body, "dlc").value_or(8), 0, bus_max_data_bytes))]);
+            row.msg.flags = row.msg.id > kCanIdMaskStandard || JsonGet(body, "extended") == "true" ? bus_flag::kExtended : 0;
+            SetLength(row.msg, kBusDlcLengths[BusLengthToDlc(std::clamp(JsonInt(body, "dlc").value_or(8), 0, kBusMaxDataBytes))]);
         }
         if (row.msg.len > 8)
         {
-            row.msg.flags |= bus_flag::fd;
+            row.msg.flags |= bus_flag::kFd;
         }
         gen.rows.push_back(row);
         gen.rx_dirty = true;
@@ -175,22 +175,22 @@ std::string generator_json(App& app, std::string_view sub, std::string_view body
         {
             const TxCyclic& r = gen.rows[i];
             rows += std::format("{}{{\"index\":{},\"name\":{},\"id\":{},\"iface\":{},\"interval_ms\":{},\"enabled\":{},\"data\":{}}}",
-                                rows.empty() ? "" : ",", i, json_string(r.name), r.msg.id,
-                                json_string(r.msg.iface < app.ifaces.size() ? app.ifaces[r.msg.iface].info.name : ""),
-                                r.interval_ms, r.enabled, json_string(hex_bytes(r.msg)));
+                                rows.empty() ? "" : ",", i, JsonString(r.name), r.msg.id,
+                                JsonString(r.msg.iface < app.ifaces.size() ? app.ifaces[r.msg.iface].info.name : ""),
+                                r.interval_ms, r.enabled, JsonString(HexBytes(r.msg)));
         }
-        return std::format("{{\"tab\":{},\"rows\":[{}]}}", json_string(tab->title), rows);
+        return std::format("{{\"tab\":{},\"rows\":[{}]}}", JsonString(tab->title), rows);
     }
     // The other routes act on one row: "index", or for /signal the first row of the signal's message.
-    std::optional<int> index = json_int(body, "index");
+    std::optional<int> index = JsonInt(body, "index");
     std::optional<SignalEntry> sig;
     if (sub == "signal")
     {
-        const std::string name = json_get(body, "signal");
-        sig = find_signal(app.setup, name);
+        const std::string name = JsonGet(body, "signal");
+        sig = FindSignal(app.setup, name);
         if (!sig || sig->can_sig == nullptr)
         {
-            return error(status, 400, std::format("unknown or ambiguous CAN signal \"{}\" (\"Message.Signal\")", name));
+            return Error(status, 400, std::format("unknown or ambiguous CAN signal \"{}\" (\"Message.Signal\")", name));
         }
         if (!index)
         {
@@ -200,7 +200,7 @@ std::string generator_json(App& app, std::string_view sub, std::string_view body
     }
     if (!index || *index < 0 || *index >= static_cast<int>(gen.rows.size()))
     {
-        return error(status, 400, "no such row (index, see GET /generator)");
+        return Error(status, 400, "no such row (index, see GET /generator)");
     }
     TxCyclic& row = gen.rows[static_cast<std::size_t>(*index)];
     if (sub == "remove")
@@ -212,15 +212,15 @@ std::string generator_json(App& app, std::string_view sub, std::string_view body
     }
     else if (sub == "enable")
     {
-        const bool on = json_get(body, "enabled") != "false";
-        if (const auto ms = json_int(body, "interval_ms"))
+        const bool on = JsonGet(body, "enabled") != "false";
+        if (const auto ms = JsonInt(body, "interval_ms"))
         {
             row.interval_ms = std::clamp(*ms, 1, 60000);
         }
         // As the row's ▶: cyclic sending needs a measurement and a timed trigger.
-        if (on && (!app.measuring || row.trigger == TxTrigger::Manual))
+        if (on && (!app.measuring || row.trigger == TxTrigger::kManual))
         {
-            return error(status, 409, app.measuring ? "a Manual row only sends with its Send button" : "start the measurement first");
+            return Error(status, 409, app.measuring ? "a Manual row only sends with its Send button" : "start the measurement first");
         }
         if (on && !row.enabled)
         {
@@ -231,17 +231,17 @@ std::string generator_json(App& app, std::string_view sub, std::string_view body
     }
     else if (sub == "signal")
     {
-        const std::string v = json_get(body, "value");
+        const std::string v = JsonGet(body, "value");
         double value = 0.0;
-        if (row.db != sig->can_msg || v.empty() || float_from_chars(v.data(), v.data() + v.size(), value).ec != std::errc{})
+        if (row.db != sig->can_msg || v.empty() || FloatFromChars(v.data(), v.data() + v.size(), value).ec != std::errc{})
         {
-            return error(status, 400, row.db != sig->can_msg ? "the row is not that signal's message" : "value missing");
+            return Error(status, 400, row.db != sig->can_msg ? "the row is not that signal's message" : "value missing");
         }
-        tx_signal_set(*sig->can_sig, row.msg, value);
+        TxSignalSet(*sig->can_sig, row.msg, value);
     }
     else
     {
-        return error(status, 404, "no such route");
+        return Error(status, 404, "no such route");
     }
     gen.changed = true;
     gen.wake.notify_all();
@@ -250,44 +250,44 @@ std::string generator_json(App& app, std::string_view sub, std::string_view body
 
 // ---- Macros ----
 
-std::string macros_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string MacrosJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
     if (sub.empty())
     {
         std::string out;
         for (const Macro& m : app.macros.items)
         {
-            out += std::format("{}{{\"name\":{},\"steps\":{},\"running\":{}}}", out.empty() ? "" : ",", json_string(m.name),
+            out += std::format("{}{{\"name\":{},\"steps\":{},\"running\":{}}}", out.empty() ? "" : ",", JsonString(m.name),
                                m.steps.size(), m.running->load());
         }
         return std::format("{{\"macros\":[{}]}}", out);
     }
-    const std::string name = json_get(body, "name");
+    const std::string name = JsonGet(body, "name");
     const auto m = std::ranges::find(app.macros.items, name, &Macro::name);
     if (m == app.macros.items.end())
     {
-        return error(status, 400, "no such macro (see GET /macros)");
+        return Error(status, 400, "no such macro (see GET /macros)");
     }
     if (sub == "run")
     {
-        return macro_start(app, *m) ? "{\"running\":true}" : error(status, 409, "the macro is running");
+        return MacroStart(app, *m) ? "{\"running\":true}" : Error(status, 409, "the macro is running");
     }
     if (sub == "stop")
     {
-        macro_stop(*m);
+        MacroStop(*m);
         return "{\"running\":false}";
     }
-    return error(status, 404, "no such route");
+    return Error(status, 404, "no such route");
 }
 
 // ---- Python script ----
 
-std::string script_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string ScriptJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
     PyState& py = app.python;
     if (sub == "stop")
     {
-        python_stop(py);
+        PythonStop(py);
         return "{\"stopping\":true}";
     }
     if (sub == "output")
@@ -303,90 +303,90 @@ std::string script_json(App& app, std::string_view sub, std::string_view body, i
             total = py.console_total;
         }
         return std::format("{{\"running\":{},\"autorun\":{},\"file\":{},\"appends\":{},\"output\":{}}}", py.running.load(),
-                           app.script.autorun, json_string(app.script.file_path), total, json_string(text));
+                           app.script.autorun, JsonString(app.script.file_path), total, JsonString(text));
     }
     if (sub == "file")
     {
-        const std::string path = json_get(body, "path");
+        const std::string path = JsonGet(body, "path");
         if (path.empty() || !std::filesystem::is_regular_file(path))
         {
-            return error(status, 400, "path: no such file");
+            return Error(status, 400, "path: no such file");
         }
         if (py.running)
         {
-            return error(status, 409, "a script is running");
+            return Error(status, 409, "a script is running");
         }
-        if (!script_window_load_file(app.script, path))
+        if (!ScriptWindowLoadFile(app.script, path))
         {
-            return error(status, 400, "cannot read the file");
+            return Error(status, 400, "cannot read the file");
         }
-        if (const std::string autorun = json_get(body, "autorun"); !autorun.empty())
+        if (const std::string autorun = JsonGet(body, "autorun"); !autorun.empty())
         {
             app.script.autorun = autorun == "true";
         }
-        if (json_get(body, "run") == "false")
+        if (JsonGet(body, "run") == "false")
         {
             return "{\"loaded\":true,\"running\":false}";
         }
-        script_window_run(app, app.script);
-        return py.running ? "{\"loaded\":true,\"running\":true}" : error(status, 409, "the script did not start (see GET /script/output)");
+        ScriptWindowRun(app, app.script);
+        return py.running ? "{\"loaded\":true,\"running\":true}" : Error(status, 409, "the script did not start (see GET /script/output)");
     }
-    return error(status, 404, "no such route");
+    return Error(status, 404, "no such route");
 }
 
 // ---- Workspace and tabs ----
 
-std::string tabs_json(const App& app)
+std::string TabsJson(const App& app)
 {
     std::string out;
     for (const WorkspaceTab& t : app.workspace.tabs)
     {
-        out += (out.empty() ? "" : ",") + json_string(t.title);
+        out += (out.empty() ? "" : ",") + JsonString(t.title);
     }
     return std::format("{{\"tabs\":[{}],\"current\":{},\"workspace\":{}}}", out, app.workspace.current,
-                       json_string(app.settings.workspace_path));
+                       JsonString(app.settings.workspace_path));
 }
 
-std::string workspace_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string WorkspaceJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
-    const std::string path = json_get(body, "path");
+    const std::string path = JsonGet(body, "path");
     if (sub == "open")
     {
         if (path.empty() || !std::filesystem::is_regular_file(path))
         {
-            return error(status, 400, "path: no such file");
+            return Error(status, 400, "path: no such file");
         }
-        // Replaces the dock layout, so it loads before the next frame (app_before_frame), not here.
+        // Replaces the dock layout, so it loads before the next frame (AppBeforeFrame), not here.
         app.settings.pending_open = path;
-        return std::format("{{\"opening\":{}}}", json_string(path));
+        return std::format("{{\"opening\":{}}}", JsonString(path));
     }
     if (sub == "save")
     {
         const std::string file = path.empty() ? app.settings.workspace_path : path;
         if (file.empty())
         {
-            return error(status, 400, "path missing (never saved)");
+            return Error(status, 400, "path missing (never saved)");
         }
-        return workspace_save(app, file) ? std::format("{{\"saved\":{}}}", json_string(file))
-                                         : error(status, 500, "cannot write " + file);
+        return WorkspaceSave(app, file) ? std::format("{{\"saved\":{}}}", JsonString(file))
+                                         : Error(status, 500, "cannot write " + file);
     }
-    return error(status, 404, "no such route");
+    return Error(status, 404, "no such route");
 }
 
-std::string tab_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string TabJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
     WorkspaceTabs& ws = app.workspace;
     if (sub == "new")
     {
-        const std::string title = json_get(body, "title");
-        workspace_add_tab(ws, title.empty() ? workspace_unique_title(ws) : title);
-        return tabs_json(app);
+        const std::string title = JsonGet(body, "title");
+        WorkspaceAddTab(ws, title.empty() ? WorkspaceUniqueTitle(ws) : title);
+        return TabsJson(app);
     }
     if (!sub.empty())
     {
         // "title" or "index" names the tab.
-        const std::string title = json_get(body, "title");
-        const std::optional<int> index = json_int(body, "index");
+        const std::string title = JsonGet(body, "title");
+        const std::optional<int> index = JsonInt(body, "index");
         int i = index.value_or(-1);
         if (!title.empty())
         {
@@ -395,7 +395,7 @@ std::string tab_json(App& app, std::string_view sub, std::string_view body, int&
         }
         if (i < 0 || i >= static_cast<int>(ws.tabs.size()))
         {
-            return error(status, 400, "no such tab (title or index, see GET /tab)");
+            return Error(status, 400, "no such tab (title or index, see GET /tab)");
         }
         WorkspaceTab& tab = ws.tabs[static_cast<std::size_t>(i)];
         if (sub == "switch")
@@ -405,10 +405,10 @@ std::string tab_json(App& app, std::string_view sub, std::string_view body, int&
         }
         else if (sub == "rename")
         {
-            const std::string name = json_get(body, "name");
+            const std::string name = JsonGet(body, "name");
             if (name.empty())
             {
-                return error(status, 400, "name missing");
+                return Error(status, 400, "name missing");
             }
             tab.title = name;
         }
@@ -416,29 +416,29 @@ std::string tab_json(App& app, std::string_view sub, std::string_view body, int&
         {
             if (ws.tabs.size() < 2)
             {
-                return error(status, 409, "the last tab cannot be closed");
+                return Error(status, 409, "the last tab cannot be closed");
             }
-            workspace_close_tab(app, tab.uid);
+            WorkspaceCloseTab(app, tab.uid);
         }
         else
         {
-            return error(status, 404, "no such route");
+            return Error(status, 404, "no such route");
         }
     }
-    return tabs_json(app);
+    return TabsJson(app);
 }
 
 // ---- Graph export: {"graph":"Graph 2","path":"x.csv|x.png"} ----
 
 // The graph window named by body's "graph" ("Graph", "Graph 2", ...; missing: "Graph") in body's tab.
-GraphState* find_graph(App& app, std::string_view body)
+GraphState* FindGraph(App& app, std::string_view body)
 {
-    WorkspaceTab* tab = find_tab(app, body);
+    WorkspaceTab* tab = FindTab(app, body);
     if (tab == nullptr)
     {
         return nullptr;
     }
-    const std::string name = json_get(body, "graph");
+    const std::string name = JsonGet(body, "graph");
     const auto g = std::ranges::find_if(tab->graphs, [&](const GraphState& gs)
     {
         return (gs.id == 0 ? std::string("Graph") : std::format("Graph {}", gs.id)) == (name.empty() ? "Graph" : name);
@@ -446,74 +446,74 @@ GraphState* find_graph(App& app, std::string_view body)
     return g == tab->graphs.end() ? nullptr : &*g;
 }
 
-std::string graph_export_json(App& app, std::string_view body, int& status)
+std::string GraphExportJson(App& app, std::string_view body, int& status)
 {
-    GraphState* g = find_graph(app, body);
-    const std::string path = json_get(body, "path");
+    GraphState* g = FindGraph(app, body);
+    const std::string path = JsonGet(body, "path");
     if (g == nullptr)
     {
-        return error(status, 400, "no such tab or graph (\"Graph\", \"Graph 2\", ...)");
+        return Error(status, 400, "no such tab or graph (\"Graph\", \"Graph 2\", ...)");
     }
     if (path.empty())
     {
-        return error(status, 400, "path missing (.csv or .png)");
+        return Error(status, 400, "path missing (.csv or .png)");
     }
-    if (iequals(std::filesystem::path(path).extension().string(), ".png"))
+    if (Iequals(std::filesystem::path(path).extension().string(), ".png"))
     {
         // Drawn off screen at the end of the graph window, rendered by main.cpp after the frame.
         g->png_path = g->png_last = path;
-        return std::format("{{\"png\":{},\"pending\":true}}", json_string(path));
+        return std::format("{{\"png\":{},\"pending\":true}}", JsonString(path));
     }
-    graph_export_csv(*g, path);
-    return std::filesystem::exists(path) ? std::format("{{\"csv\":{}}}", json_string(path)) : error(status, 500, "cannot write " + path);
+    GraphExportCsv(*g, path);
+    return std::filesystem::exists(path) ? std::format("{{\"csv\":{}}}", JsonString(path)) : Error(status, 500, "cannot write " + path);
 }
 
 // /graph/remove {"graph":"Graph 2","signals":"Msg.A, B"}: drop those signals ("Message.Signal", or a
 // bare name: every signal of that name). /graph/close {"graph":"Graph 2"}: close the window, as its
 // x does; the docked "Graph" has none (409).
-std::string graph_edit_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string GraphEditJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
-    GraphState* g = find_graph(app, body);
+    GraphState* g = FindGraph(app, body);
     if (g == nullptr)
     {
-        return error(status, 400, "no such tab or graph (\"Graph\", \"Graph 2\", ...)");
+        return Error(status, 400, "no such tab or graph (\"Graph\", \"Graph 2\", ...)");
     }
     if (sub == "/close")
     {
         if (g->id == 0)
         {
-            return error(status, 409, "the docked \"Graph\" cannot be closed; remove its signals instead");
+            return Error(status, 409, "the docked \"Graph\" cannot be closed; remove its signals instead");
         }
         g->open = false; // erased after the next frame's draw, like the window's x
         return "{\"closed\":true}";
     }
-    const std::string list = json_get(body, "signals");
+    const std::string list = JsonGet(body, "signals");
     std::string removed;
     for (std::string_view rest = list; !rest.empty();)
     {
         const std::size_t comma = rest.find(',');
-        const std::string_view name = trim(rest.substr(0, comma));
+        const std::string_view name = Trim(rest.substr(0, comma));
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
         for (std::size_t i = g->signals.size(); i-- > 0;)
         {
-            const std::string label = graph_signal_label(g->signals[i]);
+            const std::string label = GraphSignalLabel(g->signals[i]);
             if (!name.empty() && (label == name || g->signals[i].name == name))
             {
-                removed += (removed.empty() ? "" : ",") + json_string(label);
-                graph_remove_signal(*g, i);
+                removed += (removed.empty() ? "" : ",") + JsonString(label);
+                GraphRemoveSignal(*g, i);
             }
         }
     }
     if (removed.empty())
     {
-        return error(status, 400, "no such signal in the graph (\"Message.Signal, ...\")");
+        return Error(status, 400, "no such signal in the graph (\"Message.Signal, ...\")");
     }
     return std::format("{{\"removed\":[{}]}}", removed);
 }
 
 // ---- Convert ----
 
-std::string convert_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string ConvertJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
     ConvertState& s = app.convert;
     const bool busy = s.worker.joinable() && s.log_result.valid();
@@ -522,42 +522,42 @@ std::string convert_json(App& app, std::string_view sub, std::string_view body, 
         s.log_status = s.log_result.get(); // as the Convert window does, when it is closed
         s.worker = {};
     }
-    const std::string in = json_get(body, "in");
-    const std::string out = json_get(body, "out");
+    const std::string in = JsonGet(body, "in");
+    const std::string out = JsonGet(body, "out");
     if (sub == "database" || sub == "log")
     {
         if (in.empty() || out.empty())
         {
-            return error(status, 400, "in and out missing");
+            return Error(status, 400, "in and out missing");
         }
     }
     if (sub == "database")
     {
-        const std::string r = convert_database(in, out);
-        return r.starts_with("Error") ? error(status, 400, r) : std::format("{{\"status\":{}}}", json_string(r));
+        const std::string r = ConvertDatabase(in, out);
+        return r.starts_with("Error") ? Error(status, 400, r) : std::format("{{\"status\":{}}}", JsonString(r));
     }
     if (sub == "log")
     {
         if (s.worker.joinable())
         {
-            return error(status, 409, "a conversion is running");
+            return Error(status, 409, "a conversion is running");
         }
-        const auto format = trace_format_from_path(out);
-        const auto it = format ? std::ranges::find(trace_file_formats, *format) : trace_file_formats.end();
-        if (it == trace_file_formats.end())
+        const auto format = TraceFormatFromPath(out);
+        const auto it = format ? std::ranges::find(kTraceFileFormats, *format) : kTraceFileFormats.end();
+        if (it == kTraceFileFormats.end())
         {
-            return error(status, 400, "unknown output format (by out's extension: .asc, .blf, .log, .mf4, .pcapng, .trc, ...)");
+            return Error(status, 400, "unknown output format (by out's extension: .asc, .blf, .log, .mf4, .pcapng, .trc, ...)");
         }
         // Blocking: on the worker thread, as the Convert window's button.
         s.log_in = in;
         s.log_out = out;
-        s.log_format = static_cast<int>(it - trace_file_formats.begin());
+        s.log_format = static_cast<int>(it - kTraceFileFormats.begin());
         s.log_status.clear();
         std::promise<std::string> done;
         s.log_result = done.get_future();
         s.worker = std::jthread([&s, in, out, f = s.log_format, done = std::move(done)](const std::stop_token& stop) mutable
         {
-            done.set_value(convert_log(in, out, f, s, stop));
+            done.set_value(ConvertLog(in, out, f, s, stop));
         });
         return "{\"started\":true}";
     }
@@ -565,60 +565,60 @@ std::string convert_json(App& app, std::string_view sub, std::string_view body, 
     {
         return std::format("{{\"busy\":{},\"read_frames\":{},\"written\":{},\"total\":{},\"status\":{},\"database\":{}}}",
                            s.worker.joinable(), s.read_frames.load(), s.written.load(), s.total.load(),
-                           json_string(s.log_status), json_string(s.db_status));
+                           JsonString(s.log_status), JsonString(s.db_status));
     }
     if (sub == "cancel")
     {
         s.worker.request_stop();
         return "{\"cancelling\":true}";
     }
-    return error(status, 404, "no such route");
+    return Error(status, 404, "no such route");
 }
 
 // ---- Watch: GET /watch, POST /watch/add {"signals":"A, B"}, /watch/reset ----
 
-std::string watch_json(App& app, std::string_view sub, std::string_view body, int& status)
+std::string WatchJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
-    WorkspaceTab* tab = find_tab(app, body);
+    WorkspaceTab* tab = FindTab(app, body);
     if (tab == nullptr)
     {
-        return error(status, 400, "no such tab");
+        return Error(status, 400, "no such tab");
     }
     WatchWindow& w = app.watch_windows[tab->uid];
     if (sub == "add")
     {
-        const std::string list = json_get(body, "signals");
+        const std::string list = JsonGet(body, "signals");
         for (std::string_view rest = list; !rest.empty();)
         {
             const std::size_t comma = rest.find(',');
-            const std::string_view name = trim(rest.substr(0, comma));
+            const std::string_view name = Trim(rest.substr(0, comma));
             rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
             if (name.empty())
             {
                 continue;
             }
-            const auto e = find_signal(app.setup, name);
+            const auto e = FindSignal(app.setup, name);
             if (!e || e->can_sig == nullptr)
             {
-                return error(status, 400, std::format("unknown or ambiguous CAN signal \"{}\" (\"Message.Signal\")", name));
+                return Error(status, 400, std::format("unknown or ambiguous CAN signal \"{}\" (\"Message.Signal\")", name));
             }
-            watch_add(w, app.setup, *e);
+            WatchAdd(w, app.setup, *e);
         }
         w.open = true;
     }
     else if (sub == "reset")
     {
-        watch_reset(w);
+        WatchReset(w);
     }
     else if (!sub.empty())
     {
-        return error(status, 404, "no such route");
+        return Error(status, 404, "no such route");
     }
     std::string out;
     for (const WatchItem& i : w.items)
     {
         out += std::format("{}{{\"signal\":{},\"has_value\":{},\"value\":{},\"min\":{},\"max\":{},\"count\":{}}}",
-                           out.empty() ? "" : ",", json_string(i.msg != nullptr ? i.msg->name + "." + i.signal : i.signal),
+                           out.empty() ? "" : ",", JsonString(i.msg != nullptr ? i.msg->name + "." + i.signal : i.signal),
                            i.has_value, i.value, i.min, i.max, i.count);
     }
     return std::format("{{\"items\":[{}]}}", out);
@@ -626,39 +626,39 @@ std::string watch_json(App& app, std::string_view sub, std::string_view body, in
 
 // ---- Settings: theme and font scale ----
 
-std::string settings_json(App& app, std::string_view method, std::string_view body, int& status)
+std::string SettingsJson(App& app, std::string_view method, std::string_view body, int& status)
 {
-    constexpr std::array<std::string_view, 3> themes{"system", "light", "dark"};
+    constexpr std::array<std::string_view, 3> kThemes{"system", "light", "dark"};
     if (method == "POST")
     {
-        const std::string theme = json_get(body, "theme");
-        const auto t = std::ranges::find(themes, theme);
-        if (!theme.empty() && t == themes.end())
+        const std::string theme = JsonGet(body, "theme");
+        const auto t = std::ranges::find(kThemes, theme);
+        if (!theme.empty() && t == kThemes.end())
         {
-            return error(status, 400, "theme: system, light or dark");
+            return Error(status, 400, "theme: system, light or dark");
         }
-        const std::optional<int> scale = json_int(body, "font_scale");
-        if (!json_get(body, "font_scale").empty() && (!scale || *scale < 100 || *scale > 175))
+        const std::optional<int> scale = JsonInt(body, "font_scale");
+        if (!JsonGet(body, "font_scale").empty() && (!scale || *scale < 100 || *scale > 175))
         {
-            return error(status, 400, "font_scale: 100..175 (percent)");
+            return Error(status, 400, "font_scale: 100..175 (percent)");
         }
-        if (t != themes.end())
+        if (t != kThemes.end())
         {
-            app.settings.theme = static_cast<ThemeMode>(t - themes.begin());
+            app.settings.theme = static_cast<ThemeMode>(t - kThemes.begin());
         }
         app.settings.font_scale_pct = scale.value_or(app.settings.font_scale_pct);
         if (ImGui::GetCurrentContext() != nullptr)
         {
-            settings_apply_theme(app);
+            SettingsApplyTheme(app);
         }
-        settings_save(app);
+        SettingsSave(app);
     }
-    return std::format("{{\"theme\":{},\"font_scale\":{}}}", json_string(themes[static_cast<std::size_t>(app.settings.theme)]),
+    return std::format("{{\"theme\":{},\"font_scale\":{}}}", JsonString(kThemes[static_cast<std::size_t>(app.settings.theme)]),
                        app.settings.font_scale_pct);
 }
 
 // "/a/b" under prefix "/a": "b"; "/a": ""; anything else: nullopt.
-std::optional<std::string_view> under(std::string_view path, std::string_view prefix)
+std::optional<std::string_view> Under(std::string_view path, std::string_view prefix)
 {
     if (path == prefix)
     {
@@ -673,7 +673,7 @@ std::optional<std::string_view> under(std::string_view path, std::string_view pr
 
 } // namespace
 
-std::optional<std::string> rest_control_routes(App& app, std::string_view method, std::string_view path,
+std::optional<std::string> RestControlRoutes(App& app, std::string_view method, std::string_view path,
                                                std::string_view body, int& status)
 {
     const bool get = method == "GET";
@@ -681,53 +681,53 @@ std::optional<std::string> rest_control_routes(App& app, std::string_view method
     // GET for the bare listing, POST for every action below it.
     const auto route = [&](std::string_view prefix) -> std::optional<std::string_view>
     {
-        const auto sub = under(path, prefix);
+        const auto sub = Under(path, prefix);
         return sub && (sub->empty() ? get : post) ? sub : std::nullopt;
     };
     if (const auto sub = route("/generator"))
     {
-        return generator_json(app, *sub, body, status);
+        return GeneratorJson(app, *sub, body, status);
     }
     if (const auto sub = route("/macros"))
     {
-        return macros_json(app, *sub, body, status);
+        return MacrosJson(app, *sub, body, status);
     }
     if (post && (path == "/script/stop" || path == "/script/file"))
     {
-        return script_json(app, path.substr(8), body, status);
+        return ScriptJson(app, path.substr(8), body, status);
     }
     if (get && path == "/script/output")
     {
-        return script_json(app, "output", body, status);
+        return ScriptJson(app, "output", body, status);
     }
     if (post && (path == "/workspace/open" || path == "/workspace/save"))
     {
-        return workspace_json(app, path.substr(11), body, status);
+        return WorkspaceJson(app, path.substr(11), body, status);
     }
     if (const auto sub = route("/tab"))
     {
-        return tab_json(app, *sub, body, status);
+        return TabJson(app, *sub, body, status);
     }
     if (post && path == "/graph/export")
     {
-        return graph_export_json(app, body, status);
+        return GraphExportJson(app, body, status);
     }
     if (post && (path == "/graph/remove" || path == "/graph/close"))
     {
-        return graph_edit_json(app, path.substr(6), body, status);
+        return GraphEditJson(app, path.substr(6), body, status);
     }
     if ((post && (path == "/convert/database" || path == "/convert/log" || path == "/convert/cancel"))
         || (get && path == "/convert/status"))
     {
-        return convert_json(app, path.substr(9), body, status);
+        return ConvertJson(app, path.substr(9), body, status);
     }
     if (const auto sub = route("/watch"))
     {
-        return watch_json(app, *sub, body, status);
+        return WatchJson(app, *sub, body, status);
     }
     if ((get || post) && path == "/settings")
     {
-        return settings_json(app, method, body, status);
+        return SettingsJson(app, method, body, status);
     }
     return std::nullopt;
 }

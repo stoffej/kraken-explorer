@@ -10,13 +10,13 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <windows.h> // theme_os_prefers_dark: registry
+#include <windows.h> // ThemeOsPrefersDark: registry
 #endif
 
 #include <GLFW/glfw3.h>
 #ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
-#include <GLFW/glfw3native.h> // theme_apply: the title bar
+#include <GLFW/glfw3native.h> // ThemeApply: the title bar
 #include <dwmapi.h>
 #endif
 #include <imgui.h>
@@ -30,23 +30,23 @@
 #include "kraken_svg.inc"
 
 // 0xRRGGBB -> ImVec4 with alpha
-static ImVec4 rgb(unsigned hex, float alpha = 1.0f)
+static ImVec4 Rgb(unsigned hex, float alpha = 1.0f)
 {
-    ImVec4 c = ImGui::ColorConvertU32ToFloat4(theme_u32(hex));
+    ImVec4 c = ImGui::ColorConvertU32ToFloat4(ThemeU32(hex));
     c.w = alpha;
     return c;
 }
 
 // A font source with one glyph, U+1F991 (squid), drawn from kraken.svg's alpha so it takes the text
 // colour: no colour-emoji font here, and stb_truetype could not render one anyway.
-static bool squid_contains(ImFontAtlas*, ImFontConfig*, ImWchar c)
+static bool SquidContains(ImFontAtlas*, ImFontConfig*, ImWchar c)
 {
-    return c == theme_squid_codepoint;
+    return c == kThemeSquidCodepoint;
 }
 
-static bool squid_load(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void*, ImWchar c, ImFontGlyph* out_glyph, float* out_advance_x)
+static bool SquidLoad(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void*, ImWchar c, ImFontGlyph* out_glyph, float* out_advance_x)
 {
-    if (c != theme_squid_codepoint)
+    if (c != kThemeSquidCodepoint)
     {
         return false;
     }
@@ -59,7 +59,7 @@ static bool squid_load(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked
     const float density = src->RasterizerDensity * baked->RasterizerDensity;
     const int px = std::max(1, static_cast<int>(size * density + 0.5f));
     std::vector<unsigned char> rgba;
-    const ImFontAtlasRectId id = theme_app_icon(rgba, px) ? ImFontAtlasPackAddRect(atlas, px, px) : ImFontAtlasRectId_Invalid;
+    const ImFontAtlasRectId id = ThemeAppIcon(rgba, px) ? ImFontAtlasPackAddRect(atlas, px, px) : ImFontAtlasRectId_Invalid;
     if (id == ImFontAtlasRectId_Invalid)
     {
         return false;
@@ -83,20 +83,20 @@ static bool squid_load(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked
     return true;
 }
 
-static const ImFontLoader* squid_loader()
+static const ImFontLoader* SquidLoader()
 {
-    static const ImFontLoader loader = []
+    static const ImFontLoader kLoader = []
     {
         ImFontLoader l;
         l.Name = "kraken squid";
-        l.FontSrcContainsGlyph = squid_contains;
-        l.FontBakedLoadGlyph = squid_load;
+        l.FontSrcContainsGlyph = SquidContains;
+        l.FontBakedLoadGlyph = SquidLoad;
         return l;
     }();
-    return &loader;
+    return &kLoader;
 }
 
-ThemeFonts theme_load_fonts(float size_px)
+ThemeFonts ThemeLoadFonts(float size_px)
 {
     ImGuiIO& io = ImGui::GetIO();
     ImFontConfig merge;
@@ -104,7 +104,7 @@ ThemeFonts theme_load_fonts(float size_px)
     const auto add_squid = [&]
     {
         ImFontConfig squid = merge;
-        squid.FontLoader = squid_loader();
+        squid.FontLoader = SquidLoader();
         io.Fonts->AddFont(&squid);
     };
     ImFont* ui = io.Fonts->AddFontFromMemoryCompressedTTF(NotoSans_compressed_data, NotoSans_compressed_size, size_px);
@@ -126,7 +126,7 @@ struct Palette
 };
 
 // "Abyss": deep blue-teal water, bioluminescent teal accent, sea-foam text.
-static constexpr Palette abyss = {
+static constexpr Palette kAbyss = {
     // text_dim >= 4.5:1 on the alternate table row (alt), 7:1 on bg (WCAG AA for the dim info text).
     .text = 0xd8f3ef, .text_dim = 0x7fb0b5, .bg = 0x0a1f26, .deep = 0x061418, .alt = 0x123640,
     .popup = 0x08191e, .frame = 0x10303a, .frame_hov = 0x16414d, .frame_act = 0x1b5260,
@@ -139,8 +139,8 @@ static constexpr Palette abyss = {
 };
 
 // "Shallow water": pale sand and sea glass, the teal darkened until it reads on white: text_dim and
-// accent >= 4.5:1, border >= 3:1 on the popup / field colour (frames get a border here, see theme_apply).
-static constexpr Palette shallows = {
+// accent >= 4.5:1, border >= 3:1 on the popup / field colour (frames get a border here, see ThemeApply).
+static constexpr Palette kShallows = {
     .text = 0x0b2a30, .text_dim = 0x566865, .bg = 0xf3eee2, .deep = 0xfdfbf6, .alt = 0xe3efea,
     .popup = 0xfdfbf6, .frame = 0xfdfbf6, .frame_hov = 0xdcf2ee, .frame_act = 0xbfe8e3,
     .title = 0xe6dfcf, .title_act = 0xd6e9e4, .button = 0xe9f1ec, .border = 0x7d948f,
@@ -151,88 +151,88 @@ static constexpr Palette shallows = {
     .text_error = 0xc0392b, .text_warn = 0x8a5a00,
 };
 
-static void apply_palette(ImVec4* c, bool dark, const Palette& p)
+static void ApplyPalette(ImVec4* c, bool dark, const Palette& p)
 {
-    c[ImGuiCol_Text] = rgb(p.text);
-    c[ImGuiCol_TextDisabled] = rgb(p.text_dim);
-    c[ImGuiCol_WindowBg] = rgb(p.bg);
-    c[ImGuiCol_ChildBg] = rgb(p.bg, 0.0f);
-    c[ImGuiCol_PopupBg] = rgb(p.popup);
-    c[ImGuiCol_Border] = rgb(p.border);
-    c[ImGuiCol_BorderShadow] = rgb(0, 0.0f);
-    c[ImGuiCol_FrameBg] = rgb(p.frame);
-    c[ImGuiCol_FrameBgHovered] = rgb(p.frame_hov);
-    c[ImGuiCol_FrameBgActive] = rgb(p.frame_act);
-    c[ImGuiCol_TitleBg] = rgb(p.title);
-    c[ImGuiCol_TitleBgActive] = rgb(p.title_act);
-    c[ImGuiCol_TitleBgCollapsed] = rgb(p.title);
-    c[ImGuiCol_MenuBarBg] = rgb(p.title);
-    c[ImGuiCol_ScrollbarBg] = rgb(p.bg);
-    c[ImGuiCol_ScrollbarGrab] = rgb(p.border);
-    c[ImGuiCol_ScrollbarGrabHovered] = rgb(p.accent, 0.6f);
-    c[ImGuiCol_ScrollbarGrabActive] = rgb(p.accent);
-    c[ImGuiCol_CheckMark] = rgb(p.accent);
-    c[ImGuiCol_SliderGrab] = rgb(p.accent);
-    c[ImGuiCol_SliderGrabActive] = rgb(p.accent_hi);
-    c[ImGuiCol_Button] = rgb(p.button);
-    c[ImGuiCol_ButtonHovered] = rgb(p.frame_hov);
-    c[ImGuiCol_ButtonActive] = rgb(p.accent, 0.7f);
+    c[ImGuiCol_Text] = Rgb(p.text);
+    c[ImGuiCol_TextDisabled] = Rgb(p.text_dim);
+    c[ImGuiCol_WindowBg] = Rgb(p.bg);
+    c[ImGuiCol_ChildBg] = Rgb(p.bg, 0.0f);
+    c[ImGuiCol_PopupBg] = Rgb(p.popup);
+    c[ImGuiCol_Border] = Rgb(p.border);
+    c[ImGuiCol_BorderShadow] = Rgb(0, 0.0f);
+    c[ImGuiCol_FrameBg] = Rgb(p.frame);
+    c[ImGuiCol_FrameBgHovered] = Rgb(p.frame_hov);
+    c[ImGuiCol_FrameBgActive] = Rgb(p.frame_act);
+    c[ImGuiCol_TitleBg] = Rgb(p.title);
+    c[ImGuiCol_TitleBgActive] = Rgb(p.title_act);
+    c[ImGuiCol_TitleBgCollapsed] = Rgb(p.title);
+    c[ImGuiCol_MenuBarBg] = Rgb(p.title);
+    c[ImGuiCol_ScrollbarBg] = Rgb(p.bg);
+    c[ImGuiCol_ScrollbarGrab] = Rgb(p.border);
+    c[ImGuiCol_ScrollbarGrabHovered] = Rgb(p.accent, 0.6f);
+    c[ImGuiCol_ScrollbarGrabActive] = Rgb(p.accent);
+    c[ImGuiCol_CheckMark] = Rgb(p.accent);
+    c[ImGuiCol_SliderGrab] = Rgb(p.accent);
+    c[ImGuiCol_SliderGrabActive] = Rgb(p.accent_hi);
+    c[ImGuiCol_Button] = Rgb(p.button);
+    c[ImGuiCol_ButtonHovered] = Rgb(p.frame_hov);
+    c[ImGuiCol_ButtonActive] = Rgb(p.accent, 0.7f);
     // Selection stays translucent in light mode so dark text on it keeps its contrast.
-    c[ImGuiCol_Header] = rgb(p.select, dark ? 1.0f : 0.45f);
-    c[ImGuiCol_HeaderHovered] = rgb(p.select_hov, dark ? 1.0f : 0.25f);
-    c[ImGuiCol_HeaderActive] = rgb(p.accent, dark ? 0.8f : 0.6f);
-    c[ImGuiCol_Separator] = rgb(p.border);
-    c[ImGuiCol_SeparatorHovered] = rgb(p.accent);
-    c[ImGuiCol_SeparatorActive] = rgb(p.accent_hi);
-    c[ImGuiCol_ResizeGrip] = rgb(p.border, 0.4f);
-    c[ImGuiCol_ResizeGripHovered] = rgb(p.accent, 0.6f);
-    c[ImGuiCol_ResizeGripActive] = rgb(p.accent);
-    c[ImGuiCol_InputTextCursor] = rgb(p.accent_hi);
+    c[ImGuiCol_Header] = Rgb(p.select, dark ? 1.0f : 0.45f);
+    c[ImGuiCol_HeaderHovered] = Rgb(p.select_hov, dark ? 1.0f : 0.25f);
+    c[ImGuiCol_HeaderActive] = Rgb(p.accent, dark ? 0.8f : 0.6f);
+    c[ImGuiCol_Separator] = Rgb(p.border);
+    c[ImGuiCol_SeparatorHovered] = Rgb(p.accent);
+    c[ImGuiCol_SeparatorActive] = Rgb(p.accent_hi);
+    c[ImGuiCol_ResizeGrip] = Rgb(p.border, 0.4f);
+    c[ImGuiCol_ResizeGripHovered] = Rgb(p.accent, 0.6f);
+    c[ImGuiCol_ResizeGripActive] = Rgb(p.accent);
+    c[ImGuiCol_InputTextCursor] = Rgb(p.accent_hi);
     // Selected tab: the lighter field colour under a full accent overline, whether or not the
     // tab bar has focus; unselected tabs stay title-dark.
-    c[ImGuiCol_Tab] = rgb(p.title);
-    c[ImGuiCol_TabHovered] = rgb(p.frame_hov);
-    c[ImGuiCol_TabSelected] = rgb(p.frame_act);
-    c[ImGuiCol_TabSelectedOverline] = rgb(p.accent);
-    c[ImGuiCol_TabDimmed] = rgb(p.title);
-    c[ImGuiCol_TabDimmedSelected] = rgb(p.frame_act);
-    c[ImGuiCol_TabDimmedSelectedOverline] = rgb(p.accent);
-    c[ImGuiCol_DockingPreview] = rgb(p.accent, 0.5f);
-    c[ImGuiCol_DockingEmptyBg] = rgb(p.bg);
-    c[ImGuiCol_PlotLines] = rgb(p.accent);
-    c[ImGuiCol_PlotLinesHovered] = rgb(p.accent_hi);
-    c[ImGuiCol_PlotHistogram] = rgb(p.accent);
-    c[ImGuiCol_PlotHistogramHovered] = rgb(p.accent_hi);
-    c[ImGuiCol_TableHeaderBg] = rgb(p.title_act);
-    c[ImGuiCol_TableBorderStrong] = rgb(p.border);
-    c[ImGuiCol_TableBorderLight] = rgb(p.grid);
-    c[ImGuiCol_TableRowBg] = rgb(p.deep);
-    c[ImGuiCol_TableRowBgAlt] = rgb(p.alt);
-    c[ImGuiCol_TextLink] = rgb(p.accent);
-    c[ImGuiCol_TextSelectedBg] = rgb(p.accent, 0.35f);
-    c[ImGuiCol_TreeLines] = rgb(p.border);
-    c[ImGuiCol_DragDropTarget] = rgb(p.accent);
-    c[ImGuiCol_DragDropTargetBg] = rgb(0, 0.0f);
-    c[ImGuiCol_UnsavedMarker] = rgb(p.text);
-    c[ImGuiCol_NavCursor] = rgb(p.accent);
-    c[ImGuiCol_NavWindowingHighlight] = rgb(p.accent, 0.7f);
-    c[ImGuiCol_NavWindowingDimBg] = rgb(0x000000, dark ? 0.3f : 0.2f);
-    c[ImGuiCol_ModalWindowDimBg] = rgb(p.deep, dark ? 0.55f : 0.25f);
+    c[ImGuiCol_Tab] = Rgb(p.title);
+    c[ImGuiCol_TabHovered] = Rgb(p.frame_hov);
+    c[ImGuiCol_TabSelected] = Rgb(p.frame_act);
+    c[ImGuiCol_TabSelectedOverline] = Rgb(p.accent);
+    c[ImGuiCol_TabDimmed] = Rgb(p.title);
+    c[ImGuiCol_TabDimmedSelected] = Rgb(p.frame_act);
+    c[ImGuiCol_TabDimmedSelectedOverline] = Rgb(p.accent);
+    c[ImGuiCol_DockingPreview] = Rgb(p.accent, 0.5f);
+    c[ImGuiCol_DockingEmptyBg] = Rgb(p.bg);
+    c[ImGuiCol_PlotLines] = Rgb(p.accent);
+    c[ImGuiCol_PlotLinesHovered] = Rgb(p.accent_hi);
+    c[ImGuiCol_PlotHistogram] = Rgb(p.accent);
+    c[ImGuiCol_PlotHistogramHovered] = Rgb(p.accent_hi);
+    c[ImGuiCol_TableHeaderBg] = Rgb(p.title_act);
+    c[ImGuiCol_TableBorderStrong] = Rgb(p.border);
+    c[ImGuiCol_TableBorderLight] = Rgb(p.grid);
+    c[ImGuiCol_TableRowBg] = Rgb(p.deep);
+    c[ImGuiCol_TableRowBgAlt] = Rgb(p.alt);
+    c[ImGuiCol_TextLink] = Rgb(p.accent);
+    c[ImGuiCol_TextSelectedBg] = Rgb(p.accent, 0.35f);
+    c[ImGuiCol_TreeLines] = Rgb(p.border);
+    c[ImGuiCol_DragDropTarget] = Rgb(p.accent);
+    c[ImGuiCol_DragDropTargetBg] = Rgb(0, 0.0f);
+    c[ImGuiCol_UnsavedMarker] = Rgb(p.text);
+    c[ImGuiCol_NavCursor] = Rgb(p.accent);
+    c[ImGuiCol_NavWindowingHighlight] = Rgb(p.accent, 0.7f);
+    c[ImGuiCol_NavWindowingDimBg] = Rgb(0x000000, dark ? 0.3f : 0.2f);
+    c[ImGuiCol_ModalWindowDimBg] = Rgb(p.deep, dark ? 0.55f : 0.25f);
 }
 
 // Teal-first qualitative colormaps for graphs: teal, coral, sand gold, sky, violet, kelp, pink, ice.
-static constexpr ImU32 abyss_map[] = {
+static constexpr ImU32 kAbyssMap[] = {
     IM_COL32(0x19, 0xd3, 0xc5, 255), IM_COL32(0xff, 0x7a, 0x59, 255), IM_COL32(0xf6, 0xc8, 0x5f, 255),
     IM_COL32(0x7f, 0xb3, 0xff, 255), IM_COL32(0xc3, 0x8b, 0xff, 255), IM_COL32(0x9b, 0xe5, 0x64, 255),
     IM_COL32(0xff, 0x5c, 0x8a, 255), IM_COL32(0xb8, 0xf2, 0xff, 255),
 };
-static constexpr ImU32 shallows_map[] = {
+static constexpr ImU32 kShallowsMap[] = {
     IM_COL32(0x08, 0x72, 0x7c, 255), IM_COL32(0xe0, 0x5a, 0x38, 255), IM_COL32(0x94, 0x64, 0x00, 255),
     IM_COL32(0x2f, 0x6f, 0xd6, 255), IM_COL32(0x8a, 0x4f, 0xd8, 255), IM_COL32(0x4c, 0x9a, 0x2a, 255),
     IM_COL32(0xd6, 0x33, 0x6c, 255), IM_COL32(0x0b, 0x5f, 0x6a, 255),
 };
 
-static void apply_plot_colormap(bool dark)
+static void ApplyPlotColormap(bool dark)
 {
     if (!ImPlot::GetCurrentContext()) // headless UI tests without ImPlot
     {
@@ -242,81 +242,81 @@ static void apply_plot_colormap(bool dark)
     ImPlotColormap map = ImPlot::GetColormapIndex(name);
     if (map == -1)
     {
-        map = dark ? ImPlot::AddColormap(name, abyss_map, IM_ARRAYSIZE(abyss_map))
-                   : ImPlot::AddColormap(name, shallows_map, IM_ARRAYSIZE(shallows_map));
+        map = dark ? ImPlot::AddColormap(name, kAbyssMap, IM_ARRAYSIZE(kAbyssMap))
+                   : ImPlot::AddColormap(name, kShallowsMap, IM_ARRAYSIZE(kShallowsMap));
     }
     ImPlot::GetStyle().Colormap = map;
     // Plot area a shade deeper than the window, grid in the palette's grid colour; the rest
     // (axis text, legend, frame) stays ImPlot's auto colours derived from the ImGui style.
-    const Palette& p = dark ? abyss : shallows;
+    const Palette& p = dark ? kAbyss : kShallows;
     // Auto-fit leaves 5 % of the Y range free above and below, so a curve at the edge reads as
     // its real peak and not as clipped.
     ImPlot::GetStyle().FitPadding = ImVec2(0.0f, 0.05f);
-    ImPlot::GetStyle().Colors[ImPlotCol_PlotBg] = rgb(p.deep);
-    ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid] = rgb(p.border, 0.8f);
+    ImPlot::GetStyle().Colors[ImPlotCol_PlotBg] = Rgb(p.deep);
+    ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid] = Rgb(p.border, 0.8f);
 }
 
-static const Palette* g_palette = &abyss;
+static const Palette* g_palette = &kAbyss;
 
-ThemeButton theme_kraken_button() noexcept
+ThemeButton ThemeKrakenButton() noexcept
 {
     return g_palette->kraken_button;
 }
 
-ThemeButton theme_stop_button() noexcept
+ThemeButton ThemeStopButton() noexcept
 {
     return g_palette->stop_button;
 }
 
-void theme_push_button(const ThemeButton& c)
+void ThemePushButton(const ThemeButton& c)
 {
-    ImGui::PushStyleColor(ImGuiCol_Button, theme_u32(c.fill));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_u32(c.hover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_u32(c.active));
-    ImGui::PushStyleColor(ImGuiCol_Border, theme_u32(c.border));
-    ImGui::PushStyleColor(ImGuiCol_Text, theme_u32(c.text));
+    ImGui::PushStyleColor(ImGuiCol_Button, ThemeU32(c.fill));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ThemeU32(c.hover));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ThemeU32(c.active));
+    ImGui::PushStyleColor(ImGuiCol_Border, ThemeU32(c.border));
+    ImGui::PushStyleColor(ImGuiCol_Text, ThemeU32(c.text));
 }
 
-void theme_pop_button()
+void ThemePopButton()
 {
     ImGui::PopStyleColor(5);
 }
 
-unsigned theme_text(ThemeText t) noexcept
+unsigned ThemeTextColor(ThemeText t) noexcept
 {
     const Palette& p = *g_palette;
     switch (t)
     {
-    case ThemeText::error:
-        return theme_u32(p.text_error);
-    case ThemeText::warn:
-        return theme_u32(p.text_warn);
-    case ThemeText::rec:
+    case ThemeText::kError:
+        return ThemeU32(p.text_error);
+    case ThemeText::kWarn:
+        return ThemeU32(p.text_warn);
+    case ThemeText::kRec:
         break;
     }
-    return theme_u32(p.stop_button.text);
+    return ThemeU32(p.stop_button.text);
 }
 
-unsigned theme_signal_color(unsigned i) noexcept
+unsigned ThemeSignalColor(unsigned i) noexcept
 {
-    return (g_palette == &abyss ? abyss_map : shallows_map)[i % 8];
+    return (g_palette == &kAbyss ? kAbyssMap : kShallowsMap)[i % 8];
 }
 
-unsigned theme_signal_color_remap(unsigned color) noexcept
+unsigned ThemeSignalColorRemap(unsigned color) noexcept
 {
     for (unsigned i = 0; i < 8; ++i)
     {
-        if (color == abyss_map[i] || color == shallows_map[i])
+        if (color == kAbyssMap[i] || color == kShallowsMap[i])
         {
-            return theme_signal_color(i);
+            return ThemeSignalColor(i);
         }
     }
     return color;
 }
 
-void theme_apply(bool dark)
+void ThemeApply(bool dark)
 {
-    g_palette = dark ? &abyss : &shallows;
+    g_palette = dark ? &kAbyss : &kShallows;
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 5.0f;
     style.ChildRounding = 5.0f;
@@ -336,8 +336,8 @@ void theme_apply(bool dark)
     style.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
     style.DockingSeparatorSize = 4.0f;
     style.ScrollbarSize = 16.0f; // wide enough to see and grab in long trace tables
-    apply_palette(style.Colors, dark, dark ? abyss : shallows);
-    apply_plot_colormap(dark);
+    ApplyPalette(style.Colors, dark, dark ? kAbyss : kShallows);
+    ApplyPlotColormap(dark);
 #ifdef _WIN32
     // The title bar follows the theme (Windows 10 2004 and later, older ones refuse the attribute).
     // No window in the headless tests.
@@ -355,15 +355,15 @@ namespace
 // The app icon, or the same picture waving hello: the right tentacle (the shapes with id="wave"
 // in kraken.svg) tilted out about its base, two motion strokes at its tip in the suckers' coral.
 // That reaches past the 64 px drawing, so the waving one is drawn 73 units wide.
-bool rasterize_logo(std::vector<unsigned char>& rgba, int size, bool waving)
+bool RasterizeLogo(std::vector<unsigned char>& rgba, int size, bool waving)
 {
-    std::string text = kraken_svg; // nsvgParse writes into its input
+    std::string text = kKrakenSvg; // nsvgParse writes into its input
     if (waving)
     {
-        constexpr std::string_view wave_attribute = "id=\"wave\"";
-        for (std::size_t found = text.find(wave_attribute); found != std::string::npos; found = text.find(wave_attribute, found + wave_attribute.size()))
+        constexpr std::string_view kWaveAttribute = "id=\"wave\"";
+        for (std::size_t found = text.find(kWaveAttribute); found != std::string::npos; found = text.find(kWaveAttribute, found + kWaveAttribute.size()))
         {
-            text.insert(found + wave_attribute.size(), " transform=\"rotate(12 48 52)\"");
+            text.insert(found + kWaveAttribute.size(), " transform=\"rotate(12 48 52)\"");
         }
         text.insert(text.rfind("</svg>"), "<path fill=\"none\" stroke=\"#FF7A59\" stroke-width=\"1.4\" stroke-linecap=\"round\" "
                                           "d=\"M63.7 2.8 A9.5 9.5 0 0 1 68.4 9.6 M65.2 0.9 A12.5 12.5 0 0 1 71.4 9.1\"/>");
@@ -382,7 +382,7 @@ bool rasterize_logo(std::vector<unsigned char>& rgba, int size, bool waving)
     return true;
 }
 
-GLuint upload_logo_texture(const std::vector<unsigned char>& rgba, int size)
+GLuint UploadLogoTexture(const std::vector<unsigned char>& rgba, int size)
 {
     GLuint texture = 0;
     glGenTextures(1, &texture);
@@ -400,15 +400,15 @@ GLuint g_logo_wave = 0;
 
 } // namespace
 
-bool theme_app_icon(std::vector<unsigned char>& rgba, int size)
+bool ThemeAppIcon(std::vector<unsigned char>& rgba, int size)
 {
-    return rasterize_logo(rgba, size, false);
+    return RasterizeLogo(rgba, size, false);
 }
 
-void theme_logo_init(GLFWwindow* window, int size)
+void ThemeLogoInit(GLFWwindow* window, int size)
 {
     std::vector<unsigned char> rgba;
-    if (!theme_app_icon(rgba, size))
+    if (!ThemeAppIcon(rgba, size))
     {
         return;
     }
@@ -418,15 +418,15 @@ void theme_logo_init(GLFWwindow* window, int size)
 #else
     (void)window;
 #endif
-    g_logo = upload_logo_texture(rgba, size);
-    rasterize_logo(rgba, size, true);
-    g_logo_wave = upload_logo_texture(rgba, size);
+    g_logo = UploadLogoTexture(rgba, size);
+    RasterizeLogo(rgba, size, true);
+    g_logo_wave = UploadLogoTexture(rgba, size);
 }
 
 namespace
 {
 
-void draw_logo(GLuint texture, float size)
+void DrawLogo(GLuint texture, float size)
 {
     if (texture == 0) // headless tests: keep the layout, draw nothing
     {
@@ -438,17 +438,17 @@ void draw_logo(GLuint texture, float size)
 
 } // namespace
 
-void theme_logo(float size)
+void ThemeLogo(float size)
 {
-    draw_logo(g_logo, size);
+    DrawLogo(g_logo, size);
 }
 
-void theme_logo_waving(float size)
+void ThemeLogoWaving(float size)
 {
-    draw_logo(g_logo_wave, size);
+    DrawLogo(g_logo_wave, size);
 }
 
-bool theme_os_prefers_dark()
+bool ThemeOsPrefersDark()
 {
 #ifdef _WIN32
     // Settings > Personalization > Colors > app mode. One read at startup, as below.

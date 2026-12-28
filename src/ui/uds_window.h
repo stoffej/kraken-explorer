@@ -129,12 +129,12 @@ struct UdsWindow
 };
 
 // Main thread, every frame: learns ECUs from the batch of new frames.
-void uds_window_on_rx(UdsWindow& w, std::span<const BusMessage> batch);
+void UdsWindowOnRx(UdsWindow& w, std::span<const BusMessage> batch);
 
 // Sends a frame on app.ifaces[m.iface]; for UdsClient requests from any thread.
-bool uds_send(App& app, const BusMessage& m);
+bool SendUdsFrame(App& app, const BusMessage& m);
 
-void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab);
+void DrawUdsWindow(App& app, UdsWindow& w, const WorkspaceTab& tab);
 
 // Ends the running request and joins the worker: before the interfaces close (main.cpp).
-void uds_window_shutdown(App& app, UdsWindow& w);
+void UdsWindowShutdown(App& app, UdsWindow& w);

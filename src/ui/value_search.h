@@ -69,8 +69,8 @@ struct RawPattern
 };
 
 // "123" / "1ABCDEF0" (hex) and "01 ?? FF" / "01??FF" (hex pairs, ?? or XX = any); nullopt on bad text.
-[[nodiscard]] std::optional<RawPattern> raw_pattern_parse(std::string_view id_text, std::string_view data_text);
-[[nodiscard]] bool raw_pattern_matches(const RawPattern& p, const BusMessage& m) noexcept;
+[[nodiscard]] std::optional<RawPattern> RawPatternParse(std::string_view id_text, std::string_view data_text);
+[[nodiscard]] bool RawPatternMatches(const RawPattern& p, const BusMessage& m) noexcept;
 
 struct ValueSearch
 {
@@ -88,7 +88,7 @@ struct ValueSearch
     bool truncated = false;
     std::string status;
     int selected = -1;
-    VimNav vim;                 // right-click on a hit: the copy menu (vim_yank_menu) at the mouse
+    VimNav vim;                 // right-click on a hit: the copy menu (VimYankMenu) at the mouse
     std::vector<VimYankItem> yank_items;
     // A scan of a file view runs on the worker (a 20 M-frame signal takes ~1 s): progress in
     // `scanned` of `to_scan`, the result through `job`; a newer scan or a window close stops it.
@@ -100,40 +100,40 @@ struct ValueSearch
     std::jthread worker; // last: stopped and joined before the members it uses go
 };
 
-inline constexpr std::size_t value_search_max_hits = 100000;
+inline constexpr std::size_t kValueSearchMaxHits = 100000;
 
 // Every sample whose physical value is in [lo, hi], in time order, over the frames
 // `list` (indices into c) -- the frame cache path, safe to run on a worker: stop ends it early
 // (partial result), progress counts the frames looked at.
-[[nodiscard]] ValueResult value_search_scan(const FrameCache& c, std::span<const uint32_t> list, const CanDbMessage& msg,
+[[nodiscard]] ValueResult ValueSearchScan(const FrameCache& c, std::span<const uint32_t> list, const CanDbMessage& msg,
                                             const CanDbSignal& sig, double lo, double hi,
-                                            std::size_t max_hits = value_search_max_hits, std::stop_token stop = {},
+                                            std::size_t max_hits = kValueSearchMaxHits, std::stop_token stop = {},
                                             std::atomic<uint64_t>* progress = nullptr);
 
 // The same over the app's trace, on the main thread: the cache index in a file view, else every
 // live frame. CAN signals.
-[[nodiscard]] ValueResult value_search_run(const App& app, const CanDbMessage& msg, const CanDbSignal& sig, double lo,
-                                           double hi, std::size_t max_hits = value_search_max_hits);
+[[nodiscard]] ValueResult ValueSearchRun(const App& app, const CanDbMessage& msg, const CanDbSignal& sig, double lo,
+                                           double hi, std::size_t max_hits = kValueSearchMaxHits);
 
 // Every frame matching `pattern` (id and data bytes), in time order, over the frames `list` of c,
-// or over all of c when `list` is empty and `all` is set. Worker-safe like value_search_scan.
-[[nodiscard]] ValueResult raw_search_scan(const FrameCache& c, std::span<const uint32_t> list, bool all, const RawPattern& pattern,
-                                          std::size_t max_hits = value_search_max_hits, std::stop_token stop = {},
+// or over all of c when `list` is empty and `all` is set. Worker-safe like ValueSearchScan.
+[[nodiscard]] ValueResult RawSearchScan(const FrameCache& c, std::span<const uint32_t> list, bool all, const RawPattern& pattern,
+                                          std::size_t max_hits = kValueSearchMaxHits, std::stop_token stop = {},
                                           std::atomic<uint64_t>* progress = nullptr);
 // The same over the app's trace, on the main thread.
-[[nodiscard]] ValueResult raw_search_run(const App& app, const RawPattern& pattern, std::size_t max_hits = value_search_max_hits);
+[[nodiscard]] ValueResult RawSearchRun(const App& app, const RawPattern& pattern, std::size_t max_hits = kValueSearchMaxHits);
 // Starts a raw scan of v.raw_id / v.raw_data (worker in a file view, at once otherwise).
-void raw_search_start(App& app, ValueSearch& v);
+void RawSearchStart(App& app, ValueSearch& v);
 
 // Starts a scan of v.signal for [lo, hi]: on the worker in a file view (the result lands in
-// value_search_poll), at once otherwise. range_only keeps only the seen range as v.from / v.to.
-void value_search_start(App& app, ValueSearch& v, double lo, double hi, bool range_only);
+// ValueSearchPoll), at once otherwise. range_only keeps only the seen range as v.from / v.to.
+void ValueSearchStart(App& app, ValueSearch& v, double lo, double hi, bool range_only);
 // Takes a finished worker scan into v (hits, status or bounds). True when something landed.
-bool value_search_poll(ValueSearch& v);
+bool ValueSearchPoll(ValueSearch& v);
 
 // The tab's "Value Search" window (a tab next to Python Script).
-void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab);
+void DrawValueSearch(App& app, ValueSearch& v, WorkspaceTab& tab);
 
 // A click on hit row `hit`: selects it, shows it in the Log, and centres the graph that plots the
 // signal on it; when none does, the tab's first graph (a new one when it has none) gets the signal.
-void value_search_hit_clicked(App& app, ValueSearch& v, WorkspaceTab& tab, int hit);
+void ValueSearchHitClicked(App& app, ValueSearch& v, WorkspaceTab& tab, int hit);

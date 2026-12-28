@@ -18,7 +18,7 @@
 
 #include "drivers/driver.h"
 
-extern const DriverOps slcan_driver;
+extern const DriverOps kSlcanDriver;
 
 namespace
 {
@@ -30,7 +30,7 @@ struct Pty
     std::string slave;
 };
 
-Pty pty_open()
+Pty PtyOpen()
 {
     Pty p;
     int slave = -1;
@@ -42,7 +42,7 @@ Pty pty_open()
 }
 
 // Everything the driver wrote until it is quiet for quiet_ms.
-std::string pty_drain(int fd, int quiet_ms = 150)
+std::string PtyDrain(int fd, int quiet_ms = 150)
 {
     std::string out;
     pollfd pfd{.fd = fd, .events = POLLIN, .revents = 0};
@@ -59,17 +59,17 @@ std::string pty_drain(int fd, int quiet_ms = 150)
     return out;
 }
 
-void pty_write(int fd, std::string_view s)
+void PtyWrite(int fd, std::string_view s)
 {
     REQUIRE(write(fd, s.data(), s.size()) == static_cast<ssize_t>(s.size()));
 }
 
 // Reads until at least one frame arrived or ~1 s passed.
-int read_frames(Iface& iface, BusMessage* out, int max)
+int ReadFrames(Iface& iface, BusMessage* out, int max)
 {
     for (int i = 0; i < 10; ++i)
     {
-        const int n = slcan_driver.read(iface, out, max, 100);
+        const int n = kSlcanDriver.read(iface, out, max, 100);
         if (n != 0)
         {
             return n;
@@ -78,9 +78,9 @@ int read_frames(Iface& iface, BusMessage* out, int max)
     return 0;
 }
 
-void iface_for(Iface& iface, const Pty& p, uint32_t caps)
+void IfaceFor(Iface& iface, const Pty& p, uint32_t caps)
 {
-    iface.ops = &slcan_driver;
+    iface.ops = &kSlcanDriver;
     iface.index = 3;
     iface.info.name = p.slave;
     iface.info.capabilities = caps;
@@ -90,68 +90,68 @@ void iface_for(Iface& iface, const Pty& p, uint32_t caps)
 
 TEST_CASE("slcan: device without confirmations")
 {
-    Pty p = pty_open();
+    Pty p = PtyOpen();
     Iface iface;
-    iface_for(iface, p, iface_cap::canfd);
+    IfaceFor(iface, p, iface_cap::kCanfd);
     IfaceConfig cfg;
     cfg.bitrate = 250000;
     cfg.fd_bitrate = 5000000;
-    REQUIRE(slcan_driver.open(iface, cfg));
-    CHECK(pty_drain(p.master) == "C\rV\rS5\rY5\rM0\rO\r");
+    REQUIRE(kSlcanDriver.open(iface, cfg));
+    CHECK(PtyDrain(p.master) == "C\rV\rS5\rY5\rM0\rO\r");
 
     // TX: standard data frame, reported back through read() right away.
     BusMessage tx{.id = 0x123};
-    set_length(tx, 2);
+    SetLength(tx, 2);
     tx.data[0] = 0xAA;
     tx.data[1] = 0x0B;
-    REQUIRE(slcan_driver.send(iface, tx));
-    CHECK(pty_drain(p.master) == "t1232AA0B\r");
+    REQUIRE(kSlcanDriver.send(iface, tx));
+    CHECK(PtyDrain(p.master) == "t1232AA0B\r");
     BusMessage out[8];
-    REQUIRE(read_frames(iface, out, 8) == 1);
-    CHECK(has_flag(out[0], bus_flag::tx));
+    REQUIRE(ReadFrames(iface, out, 8) == 1);
+    CHECK(HasFlag(out[0], bus_flag::kTx));
     CHECK(out[0].iface == 3);
     CHECK(out[0].ts_ns > 0);
 
     // Extended RTR, extended FD+BRS with 12 bytes (DLC 9), padding up to the DLC length.
-    BusMessage rtr{.id = 0x1ABCDE, .flags = bus_flag::extended | bus_flag::rtr};
-    set_length(rtr, 4);
-    REQUIRE(slcan_driver.send(iface, rtr));
-    CHECK(pty_drain(p.master) == "R001ABCDE4\r");
-    BusMessage fd{.id = 0x7FF, .flags = bus_flag::fd | bus_flag::brs};
-    set_length(fd, 12);
+    BusMessage rtr{.id = 0x1ABCDE, .flags = bus_flag::kExtended | bus_flag::kRtr};
+    SetLength(rtr, 4);
+    REQUIRE(kSlcanDriver.send(iface, rtr));
+    CHECK(PtyDrain(p.master) == "R001ABCDE4\r");
+    BusMessage fd{.id = 0x7FF, .flags = bus_flag::kFd | bus_flag::kBrs};
+    SetLength(fd, 12);
     fd.data[11] = 0x5A;
-    REQUIRE(slcan_driver.send(iface, fd));
-    CHECK(pty_drain(p.master) == "b7FF900000000000000000000005A\r");
-    BusMessage fdx{.id = 0x10, .flags = bus_flag::extended | bus_flag::fd};
-    set_length(fdx, 1);
-    REQUIRE(slcan_driver.send(iface, fdx));
-    CHECK(pty_drain(p.master) == "D00000010100\r");
-    CHECK(read_frames(iface, out, 8) == 3);
+    REQUIRE(kSlcanDriver.send(iface, fd));
+    CHECK(PtyDrain(p.master) == "b7FF900000000000000000000005A\r");
+    BusMessage fdx{.id = 0x10, .flags = bus_flag::kExtended | bus_flag::kFd};
+    SetLength(fdx, 1);
+    REQUIRE(kSlcanDriver.send(iface, fdx));
+    CHECK(PtyDrain(p.master) == "D00000010100\r");
+    CHECK(ReadFrames(iface, out, 8) == 3);
 
     // Not expressible: classic frame > 8 bytes, FD RTR.
-    BusMessage bad{.id = 1, .flags = bus_flag::fd | bus_flag::rtr};
-    CHECK_FALSE(slcan_driver.send(iface, bad));
+    BusMessage bad{.id = 1, .flags = bus_flag::kFd | bus_flag::kRtr};
+    CHECK_FALSE(kSlcanDriver.send(iface, bad));
 
     // RX split over two writes, plus one malformed line.
-    pty_write(p.master, "T1234567830102");
-    pty_write(p.master, "03\rtXYZ\r");
-    REQUIRE(read_frames(iface, out, 8) == 1);
+    PtyWrite(p.master, "T1234567830102");
+    PtyWrite(p.master, "03\rtXYZ\r");
+    REQUIRE(ReadFrames(iface, out, 8) == 1);
     CHECK(out[0].id == 0x12345678);
-    CHECK(has_flag(out[0], bus_flag::extended));
-    CHECK_FALSE(has_flag(out[0], bus_flag::tx));
+    CHECK(HasFlag(out[0], bus_flag::kExtended));
+    CHECK_FALSE(HasFlag(out[0], bus_flag::kTx));
     CHECK(out[0].len == 3);
     CHECK(out[0].data[2] == 0x03);
     CHECK(out[0].iface == 3);
 
     IfaceStats st;
-    slcan_driver.stats(iface, st);
+    kSlcanDriver.stats(iface, st);
     CHECK(st.rx_frames == 1);
     CHECK(st.rx_errors == 1);
     CHECK(st.tx_frames == 4);
     CHECK(st.tx_dropped == 1);
 
-    slcan_driver.close(iface);
-    CHECK(pty_drain(p.master) == "C\r");
+    kSlcanDriver.close(iface);
+    CHECK(PtyDrain(p.master) == "C\r");
     iface.impl.reset();
     close(p.slave_fd);
     close(p.master);
@@ -159,7 +159,7 @@ TEST_CASE("slcan: device without confirmations")
 
 TEST_CASE("slcan: confirm mode, CR = ACK, BEL = NACK")
 {
-    Pty p = pty_open();
+    Pty p = PtyOpen();
     std::atomic<bool> stop{false};
     std::string seen;
     // Device: answers every command line with CR, except frame 0x666 with BEL.
@@ -190,38 +190,38 @@ TEST_CASE("slcan: confirm mode, CR = ACK, BEL = NACK")
     });
 
     Iface iface;
-    iface_for(iface, p, iface_cap::listen_only);
+    IfaceFor(iface, p, iface_cap::kListenOnly);
     IfaceConfig cfg;
     cfg.listen_only = true;
     cfg.is_custom_bitrate = true;
     cfg.custom_bitrate = 0x1234;
-    REQUIRE(slcan_driver.open(iface, cfg));
+    REQUIRE(kSlcanDriver.open(iface, cfg));
     CHECK(iface.info.version == "V1013");
 
     BusMessage ok{.id = 0x100};
     BusMessage nack{.id = 0x666};
-    REQUIRE(slcan_driver.send(iface, ok));
-    REQUIRE(slcan_driver.send(iface, nack));
+    REQUIRE(kSlcanDriver.send(iface, ok));
+    REQUIRE(kSlcanDriver.send(iface, nack));
     BusMessage out[8];
     int n = 0;
     for (int i = 0; i < 20 && n < 1; ++i)
     {
-        n += slcan_driver.read(iface, out + n, 8 - n, 50);
+        n += kSlcanDriver.read(iface, out + n, 8 - n, 50);
     }
     REQUIRE(n == 1);
     CHECK(out[0].id == 0x100);
-    CHECK(has_flag(out[0], bus_flag::tx));
+    CHECK(HasFlag(out[0], bus_flag::kTx));
     // Give the NACK time to arrive, then check it was counted and not reported.
     for (int i = 0; i < 5; ++i)
     {
-        CHECK(slcan_driver.read(iface, out, 8, 50) == 0);
+        CHECK(kSlcanDriver.read(iface, out, 8, 50) == 0);
     }
     IfaceStats st;
-    slcan_driver.stats(iface, st);
+    kSlcanDriver.stats(iface, st);
     CHECK(st.tx_frames == 1);
     CHECK(st.tx_errors == 1);
 
-    slcan_driver.close(iface);
+    kSlcanDriver.close(iface);
     iface.impl.reset();
     stop = true;
     dev.join();

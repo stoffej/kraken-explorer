@@ -19,7 +19,7 @@
 
 // Protocol decoders: UDS (ISO 15765-2 transport, incl. LIN diagnostic frames) and
 // J1939 (single-packet PGNs, TP.CM/TP.DT reassembly). Each decoder is plain state
-// plus free functions; protocol_decode() routes a frame to the right one.
+// plus free functions; ProtocolDecode() routes a frame to the right one.
 
 #pragma once
 
@@ -33,17 +33,17 @@
 
 enum class DecodeStatus
 {
-    Ignored,   // frame not relevant to this decoder
-    Consumed,  // frame accepted, sequence in progress
-    Completed, // frame accepted, sequence finished, out populated
+    kIgnored,   // frame not relevant to this decoder
+    kConsumed,  // frame accepted, sequence in progress
+    kCompleted, // frame accepted, sequence finished, out populated
 };
 
 enum class MessageType
 {
-    Request,
-    PositiveResponse,
-    NegativeResponse,
-    Unknown,
+    kRequest,
+    kPositiveResponse,
+    kNegativeResponse,
+    kUnknown,
 };
 
 struct ProtocolMessage
@@ -54,7 +54,7 @@ struct ProtocolMessage
     std::vector<uint8_t> payload;        // reassembled data
     std::vector<BusMessage> raw_frames;  // the frames that made this up
     std::string protocol;                // "uds", "J1939"
-    MessageType type = MessageType::Unknown;
+    MessageType type = MessageType::kUnknown;
     uint32_t id = 0;                     // SID or PGN
     std::map<std::string, uint32_t> metadata; // Priority, Source Address, ...
 };
@@ -75,9 +75,9 @@ struct UdsDecoder
     std::unordered_map<uint64_t, IsotpSession> sessions; // keyed by id, direction, interface, address byte
 };
 
-[[nodiscard]] DecodeStatus uds_decode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage& out);
-[[nodiscard]] std::string uds_service_name(uint8_t sid);
-[[nodiscard]] std::string uds_nrc_name(uint8_t nrc);
+[[nodiscard]] DecodeStatus UdsDecode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage& out);
+[[nodiscard]] std::string UdsServiceName(uint8_t sid);
+[[nodiscard]] std::string UdsNrcName(uint8_t nrc);
 
 // --- J1939 ---
 
@@ -96,9 +96,9 @@ struct J1939Decoder
     std::unordered_map<uint64_t, J1939Session> sessions; // keyed by SA, DA, direction, interface
 };
 
-[[nodiscard]] DecodeStatus j1939_decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessage& out);
-[[nodiscard]] uint32_t j1939_pgn(uint32_t id) noexcept;
-[[nodiscard]] std::string j1939_pgn_name(uint32_t pgn);
+[[nodiscard]] DecodeStatus J1939Decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessage& out);
+[[nodiscard]] uint32_t J1939Pgn(uint32_t id) noexcept;
+[[nodiscard]] std::string J1939PgnName(uint32_t pgn);
 
 // --- NMEA 2000 ---
 
@@ -117,7 +117,7 @@ struct N2kDecoder
 
 // Data page 1 PGNs (126208..131071): single frames, and fast packets reassembled. The
 // description holds the decoded fields of the PGNs it knows.
-[[nodiscard]] DecodeStatus n2k_decode(N2kDecoder& d, const BusMessage& frame, ProtocolMessage& out);
+[[nodiscard]] DecodeStatus N2kDecode(N2kDecoder& d, const BusMessage& frame, ProtocolMessage& out);
 
 // --- Routing ---
 
@@ -125,10 +125,10 @@ struct ProtocolDecoder
 {
     UdsDecoder uds;
     J1939Decoder j1939;
-    N2kDecoder n2k; // fed by the trace window next to protocol_decode (a frame is J1939 and N2K)
+    N2kDecoder n2k; // fed by the trace window next to ProtocolDecode (a frame is J1939 and N2K)
 };
 
 // Extended ids go to J1939 first (then UDS), standard ids and LIN
 // 0x3C/0x3D diagnostic frames to UDS.
-[[nodiscard]] DecodeStatus protocol_decode(ProtocolDecoder& d, const BusMessage& frame, ProtocolMessage& out);
-void protocol_reset(ProtocolDecoder& d) noexcept;
+[[nodiscard]] DecodeStatus ProtocolDecode(ProtocolDecoder& d, const BusMessage& frame, ProtocolMessage& out);
+void ProtocolReset(ProtocolDecoder& d) noexcept;

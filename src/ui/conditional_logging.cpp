@@ -20,10 +20,10 @@
 namespace
 {
 
-constexpr const char* op_names[] = {">", "<", "==", ">=", "<=", "!="}; // ConditionOp order
-static_assert(std::size(op_names) == static_cast<std::size_t>(ConditionOp::Count));
+constexpr const char* kOpNames[] = {">", "<", "==", ">=", "<=", "!="}; // ConditionOp order
+static_assert(std::size(kOpNames) == static_cast<std::size_t>(ConditionOp::kCount));
 
-void write_header(ConditionalLogging& cl)
+void WriteHeader(ConditionalLogging& cl)
 {
     cl.file << "Timestamp";
     for (const CanDbSignal* sig : cl.config.log_signals)
@@ -37,7 +37,7 @@ void write_header(ConditionalLogging& cl)
     cl.file << '\n';
 }
 
-void write_row(ConditionalLogging& cl, double timestamp, const SignalValues& values)
+void WriteRow(ConditionalLogging& cl, double timestamp, const SignalValues& values)
 {
     cl.file << std::format("{:.6f}", timestamp);
     for (const CanDbSignal* sig : cl.config.log_signals)
@@ -48,7 +48,7 @@ void write_row(ConditionalLogging& cl, double timestamp, const SignalValues& val
     cl.file << '\n';
 }
 
-void open_file(ConditionalLogging& cl)
+void OpenFile(ConditionalLogging& cl)
 {
     const std::string& path = cl.config.log_file_path;
     if (path.empty())
@@ -60,16 +60,16 @@ void open_file(ConditionalLogging& cl)
     cl.file.open(path, std::ios::app);
     if (!cl.file.is_open())
     {
-        log_error(std::format("Conditional logging: cannot open {}", path));
+        LogError(std::format("Conditional logging: cannot open {}", path));
         return;
     }
     if (empty)
     {
-        write_header(cl);
+        WriteHeader(cl);
     }
     for (const auto& [ts, values] : cl.pre_buffer)
     {
-        write_row(cl, ts, values);
+        WriteRow(cl, ts, values);
     }
     cl.pre_buffer.clear();
     cl.file.flush();
@@ -82,7 +82,7 @@ struct SignalRef
     std::string label; // "Message.Signal"
 };
 
-std::vector<SignalRef> setup_signals(const Setup& setup)
+std::vector<SignalRef> SetupSignals(const Setup& setup)
 {
     std::vector<SignalRef> out;
     for (const SetupNetwork& net : setup.networks)
@@ -103,7 +103,7 @@ std::vector<SignalRef> setup_signals(const Setup& setup)
 
 // --- dialog ---------------------------------------------------------------
 
-void set_checked(std::vector<const CanDbSignal*>& list, const CanDbSignal* sig, bool on)
+void SetChecked(std::vector<const CanDbSignal*>& list, const CanDbSignal* sig, bool on)
 {
     if (on && !std::ranges::contains(list, sig))
     {
@@ -116,7 +116,7 @@ void set_checked(std::vector<const CanDbSignal*>& list, const CanDbSignal* sig, 
 }
 
 // Tri-state checkbox over a group of signals; a click checks all or, if all are checked, none.
-void group_checkbox(const char* id, std::vector<const CanDbSignal*>& list, std::span<const CanDbSignal* const> group)
+void GroupCheckbox(const char* id, std::vector<const CanDbSignal*>& list, std::span<const CanDbSignal* const> group)
 {
     const auto checked = static_cast<std::size_t>(std::ranges::count_if(group, [&](const CanDbSignal* s) { return std::ranges::contains(list, s); }));
     bool all = !group.empty() && checked == group.size();
@@ -129,7 +129,7 @@ void group_checkbox(const char* id, std::vector<const CanDbSignal*>& list, std::
     {
         for (const CanDbSignal* s : group)
         {
-            set_checked(list, s, all);
+            SetChecked(list, s, all);
         }
     }
     if (mixed)
@@ -138,7 +138,7 @@ void group_checkbox(const char* id, std::vector<const CanDbSignal*>& list, std::
     }
 }
 
-void draw_signal_tree(const Setup& setup, ConditionalLoggingConfig& cfg)
+void DrawSignalTree(const Setup& setup, ConditionalLoggingConfig& cfg)
 {
     std::vector<const CanDbSignal*> group;
     for (const SetupNetwork& net : setup.networks)
@@ -155,7 +155,7 @@ void draw_signal_tree(const Setup& setup, ConditionalLoggingConfig& cfg)
                 }
             }
         }
-        group_checkbox("##net", cfg.log_signals, group);
+        GroupCheckbox("##net", cfg.log_signals, group);
         ImGui::SameLine();
         if (ImGui::TreeNode(net.name.c_str()))
         {
@@ -169,7 +169,7 @@ void draw_signal_tree(const Setup& setup, ConditionalLoggingConfig& cfg)
                     {
                         group.push_back(&sig);
                     }
-                    group_checkbox("##msg", cfg.log_signals, group);
+                    GroupCheckbox("##msg", cfg.log_signals, group);
                     ImGui::SameLine();
                     if (ImGui::TreeNode(msg.name.c_str()))
                     {
@@ -178,7 +178,7 @@ void draw_signal_tree(const Setup& setup, ConditionalLoggingConfig& cfg)
                             bool on = std::ranges::contains(cfg.log_signals, &sig);
                             if (ImGui::Checkbox(sig.name.c_str(), &on))
                             {
-                                set_checked(cfg.log_signals, &sig, on);
+                                SetChecked(cfg.log_signals, &sig, on);
                             }
                         }
                         ImGui::TreePop();
@@ -193,7 +193,7 @@ void draw_signal_tree(const Setup& setup, ConditionalLoggingConfig& cfg)
 }
 
 // "Any" or one enumerated interface.
-void draw_condition_iface(const App& app, uint16_t& iface)
+void DrawConditionIface(const App& app, uint16_t& iface)
 {
     const char* preview = iface < app.ifaces.size() ? app.ifaces[iface].info.name.c_str() : "Any";
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -201,7 +201,7 @@ void draw_condition_iface(const App& app, uint16_t& iface)
     {
         if (ImGui::Selectable("Any", iface >= app.ifaces.size()))
         {
-            iface = log_condition_any_iface;
+            iface = kLogConditionAnyIface;
         }
         for (std::size_t i = 0; i < app.ifaces.size(); ++i)
         {
@@ -216,10 +216,10 @@ void draw_condition_iface(const App& app, uint16_t& iface)
     }
 }
 
-void draw_conditions(const App& app, ConditionalLogging& cl, const std::vector<SignalRef>& signals)
+void DrawConditions(const App& app, ConditionalLogging& cl, const std::vector<SignalRef>& signals)
 {
-    constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
-    if (ImGui::BeginTable("##conditions", 4, flags, ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing() * 5.0f)))
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
+    if (ImGui::BeginTable("##conditions", 4, kFlags, ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing() * 5.0f)))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn("Signal", ImGuiTableColumnFlags_WidthStretch, 2.0f);
@@ -252,7 +252,7 @@ void draw_conditions(const App& app, ConditionalLogging& cl, const std::vector<S
                 cl.selected_condition = i;
             }
             ImGui::TableNextColumn();
-            draw_condition_iface(app, cond.iface);
+            DrawConditionIface(app, cond.iface);
             if (ImGui::IsItemClicked())
             {
                 cl.selected_condition = i;
@@ -260,7 +260,7 @@ void draw_conditions(const App& app, ConditionalLogging& cl, const std::vector<S
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth(-FLT_MIN);
             int op = static_cast<int>(cond.op);
-            if (ImGui::Combo("##op", &op, op_names, static_cast<int>(ConditionOp::Count)))
+            if (ImGui::Combo("##op", &op, kOpNames, static_cast<int>(ConditionOp::kCount)))
             {
                 cond.op = static_cast<ConditionOp>(op);
             }
@@ -275,12 +275,12 @@ void draw_conditions(const App& app, ConditionalLogging& cl, const std::vector<S
             {
                 cl.selected_condition = i;
             }
-            vim_yank_table_row({{.label = "Signal", .text = preview},
-                                {.label = "Operator", .text = op_names[op]},
+            VimYankTableRow({{.label = "Signal", .text = preview},
+                                {.label = "Operator", .text = kOpNames[op]},
                                 {.label = "Threshold", .text = std::format("{:g}", cond.threshold)}});
             ImGui::PopID();
         }
-        vim_yank_end_table();
+        VimYankEndTable();
     }
     if (ImGui::Button("Add Condition"))
     {
@@ -301,28 +301,28 @@ void draw_conditions(const App& app, ConditionalLogging& cl, const std::vector<S
 
 } // namespace
 
-bool condition_holds(ConditionOp op, double value, double threshold) noexcept
+bool ConditionHolds(ConditionOp op, double value, double threshold) noexcept
 {
     switch (op)
     {
-    case ConditionOp::Greater:
+    case ConditionOp::kGreater:
         return value > threshold;
-    case ConditionOp::Less:
+    case ConditionOp::kLess:
         return value < threshold;
-    case ConditionOp::Equal:
+    case ConditionOp::kEqual:
         return value == threshold;
-    case ConditionOp::GreaterEqual:
+    case ConditionOp::kGreaterEqual:
         return value >= threshold;
-    case ConditionOp::LessEqual:
+    case ConditionOp::kLessEqual:
         return value <= threshold;
-    case ConditionOp::NotEqual:
+    case ConditionOp::kNotEqual:
         return value != threshold;
     default:
         return false;
     }
 }
 
-bool conditions_met(const std::vector<LogCondition>& conds, bool and_logic, const SignalValues& values,
+bool ConditionsMet(const std::vector<LogCondition>& conds, bool and_logic, const SignalValues& values,
                     const IfaceSignalValues& iface_values)
 {
     if (conds.empty())
@@ -331,7 +331,7 @@ bool conditions_met(const std::vector<LogCondition>& conds, bool and_logic, cons
     }
     const auto value = [&](const LogCondition& c) -> const double*
     {
-        if (c.iface == log_condition_any_iface)
+        if (c.iface == kLogConditionAnyIface)
         {
             const auto it = values.find(c.signal);
             return it != values.end() ? &it->second : nullptr;
@@ -342,7 +342,7 @@ bool conditions_met(const std::vector<LogCondition>& conds, bool and_logic, cons
     for (const LogCondition& c : conds)
     {
         const double* v = value(c);
-        const bool met = v != nullptr && condition_holds(c.op, *v, c.threshold);
+        const bool met = v != nullptr && ConditionHolds(c.op, *v, c.threshold);
         if (and_logic && !met)
         {
             return false;
@@ -355,19 +355,19 @@ bool conditions_met(const std::vector<LogCondition>& conds, bool and_logic, cons
     return and_logic;
 }
 
-TriggerState conditional_logging_state(const ConditionalLogging& cl) noexcept
+TriggerState ConditionalLoggingState(const ConditionalLogging& cl) noexcept
 {
-    return !cl.config.enabled ? TriggerState::Off : cl.condition_met ? TriggerState::Triggered : TriggerState::Armed;
+    return !cl.config.enabled ? TriggerState::kOff : cl.condition_met ? TriggerState::kTriggered : TriggerState::kArmed;
 }
 
-const char* trigger_state_label(TriggerState s) noexcept
+const char* TriggerStateLabel(TriggerState s) noexcept
 {
-    return s == TriggerState::Armed ? "Armed: waiting for trigger" : s == TriggerState::Triggered ? "Triggered: logging" : "";
+    return s == TriggerState::kArmed ? "Armed: waiting for trigger" : s == TriggerState::kTriggered ? "Triggered: logging" : "";
 }
 
-void conditional_logging_evaluate(ConditionalLogging& cl)
+void ConditionalLoggingEvaluate(ConditionalLogging& cl)
 {
-    const bool met = cl.config.enabled && conditions_met(cl.config.conditions, cl.config.and_logic, cl.values, cl.iface_values);
+    const bool met = cl.config.enabled && ConditionsMet(cl.config.conditions, cl.config.and_logic, cl.values, cl.iface_values);
     if (met == cl.condition_met)
     {
         return;
@@ -375,7 +375,7 @@ void conditional_logging_evaluate(ConditionalLogging& cl)
     cl.condition_met = met;
     if (met)
     {
-        open_file(cl);
+        OpenFile(cl);
     }
     else
     {
@@ -383,14 +383,14 @@ void conditional_logging_evaluate(ConditionalLogging& cl)
     }
 }
 
-void conditional_logging_process(ConditionalLogging& cl, const Setup& setup, const BusMessage& m,
+void ConditionalLoggingProcess(ConditionalLogging& cl, const Setup& setup, const BusMessage& m,
                                  std::chrono::steady_clock::time_point now)
 {
     if (!cl.config.enabled)
     {
         return;
     }
-    const CanDbMessage* dbmsg = setup_find_can_message(setup, m);
+    const CanDbMessage* dbmsg = SetupFindCanMessage(setup, m);
     if (dbmsg == nullptr)
     {
         return;
@@ -398,9 +398,9 @@ void conditional_logging_process(ConditionalLogging& cl, const Setup& setup, con
     bool relevant = false;
     for (const CanDbSignal& sig : dbmsg->signals)
     {
-        if (can_signal_present(*dbmsg, sig, m))
+        if (CanSignalPresent(*dbmsg, sig, m))
         {
-            const double v = can_signal_extract_physical(sig, m);
+            const double v = CanSignalExtractPhysical(sig, m);
             cl.values[&sig] = v;
             cl.updated[&sig] = now;
             cl.iface_values[{m.iface, &sig}] = v;
@@ -416,26 +416,26 @@ void conditional_logging_process(ConditionalLogging& cl, const Setup& setup, con
     if (!cl.condition_met && !cl.config.log_file_path.empty())
     {
         cl.pre_buffer.emplace_back(ts, cl.values);
-        while (!cl.pre_buffer.empty() && ts - cl.pre_buffer.front().first > conditional_logging_pre_seconds)
+        while (!cl.pre_buffer.empty() && ts - cl.pre_buffer.front().first > kConditionalLoggingPreSeconds)
         {
             cl.pre_buffer.pop_front();
         }
     }
     const bool was_met = cl.condition_met;
-    conditional_logging_evaluate(cl);
+    ConditionalLoggingEvaluate(cl);
     // On the rising edge this sample went out with the pre-buffer already.
     if (cl.condition_met && was_met && cl.file.is_open())
     {
-        write_row(cl, ts, cl.values);
+        WriteRow(cl, ts, cl.values);
     }
 }
 
-bool conditional_logging_timeout(ConditionalLogging& cl, std::chrono::steady_clock::time_point now)
+bool ConditionalLoggingTimeout(ConditionalLogging& cl, std::chrono::steady_clock::time_point now)
 {
     bool dropped = false;
     for (auto it = cl.updated.begin(); it != cl.updated.end();)
     {
-        if (now - it->second > conditional_logging_stale)
+        if (now - it->second > kConditionalLoggingStale)
         {
             cl.values.erase(it->first);
             it = cl.updated.erase(it);
@@ -449,7 +449,7 @@ bool conditional_logging_timeout(ConditionalLogging& cl, std::chrono::steady_clo
     dropped |= std::erase_if(cl.iface_updated,
                              [&](const auto& kv)
                              {
-                                 if (now - kv.second <= conditional_logging_stale)
+                                 if (now - kv.second <= kConditionalLoggingStale)
                                  {
                                      return false;
                                  }
@@ -458,7 +458,7 @@ bool conditional_logging_timeout(ConditionalLogging& cl, std::chrono::steady_clo
                              }) > 0;
     if (dropped)
     {
-        conditional_logging_evaluate(cl);
+        ConditionalLoggingEvaluate(cl);
         if (cl.file.is_open())
         {
             cl.file.flush();
@@ -467,7 +467,7 @@ bool conditional_logging_timeout(ConditionalLogging& cl, std::chrono::steady_clo
     return dropped;
 }
 
-void conditional_logging_apply(ConditionalLogging& cl, ConditionalLoggingConfig config)
+void ConditionalLoggingApply(ConditionalLogging& cl, ConditionalLoggingConfig config)
 {
     cl.file.close();
     cl.condition_met = false;
@@ -480,13 +480,13 @@ void conditional_logging_apply(ConditionalLogging& cl, ConditionalLoggingConfig 
         cl.iface_values.clear();
         cl.iface_updated.clear();
     }
-    conditional_logging_evaluate(cl);
+    ConditionalLoggingEvaluate(cl);
 }
 
-void conditional_logging_prune(ConditionalLogging& cl, const Setup& setup)
+void ConditionalLoggingPrune(ConditionalLogging& cl, const Setup& setup)
 {
     std::unordered_set<const CanDbSignal*> valid;
-    for (const SignalRef& s : setup_signals(setup))
+    for (const SignalRef& s : SetupSignals(setup))
     {
         valid.insert(s.signal);
     }
@@ -503,16 +503,16 @@ void conditional_logging_prune(ConditionalLogging& cl, const Setup& setup)
         cl.file.close(); // the column set changed: the header would no longer match
         cl.condition_met = false;
         cl.pre_buffer.clear();
-        conditional_logging_evaluate(cl);
+        ConditionalLoggingEvaluate(cl);
     }
 }
 
-void conditional_logging_frame(App& app, ConditionalLogging& cl)
+void ConditionalLoggingFrame(App& app, ConditionalLogging& cl)
 {
     if (cl.setup_generation != app.setup.generation)
     {
         cl.setup_generation = app.setup.generation;
-        conditional_logging_prune(cl, app.setup);
+        ConditionalLoggingPrune(cl, app.setup);
     }
     const Trace& t = app.trace;
     cl.processed = std::clamp(cl.processed, t.begin, t.end);
@@ -524,12 +524,12 @@ void conditional_logging_frame(App& app, ConditionalLogging& cl)
     const auto now = std::chrono::steady_clock::now();
     for (; cl.processed < t.end; ++cl.processed)
     {
-        conditional_logging_process(cl, app.setup, trace_at(t, cl.processed), now);
+        ConditionalLoggingProcess(cl, app.setup, TraceAt(t, cl.processed), now);
     }
     if (now - cl.timeout_checked >= std::chrono::seconds(1))
     {
         cl.timeout_checked = now;
-        conditional_logging_timeout(cl, now);
+        ConditionalLoggingTimeout(cl, now);
         if (cl.file.is_open())
         {
             cl.file.flush();
@@ -537,7 +537,7 @@ void conditional_logging_frame(App& app, ConditionalLogging& cl)
     }
 }
 
-void conditional_logging_open(ConditionalLogging& cl)
+void ConditionalLoggingOpen(ConditionalLogging& cl)
 {
     cl.edit = cl.config;
     cl.selected_condition = -1;
@@ -545,7 +545,7 @@ void conditional_logging_open(ConditionalLogging& cl)
     cl.open = true;
 }
 
-void draw_conditional_logging(App& app, ConditionalLogging& cl)
+void DrawConditionalLogging(App& app, ConditionalLogging& cl)
 {
     if (!cl.open)
     {
@@ -563,17 +563,17 @@ void draw_conditional_logging(App& app, ConditionalLogging& cl)
     {
         cl.open = false; // like Cancel
     }
-    const std::vector<SignalRef> signals = setup_signals(app.setup);
+    const std::vector<SignalRef> signals = SetupSignals(app.setup);
 
     ImGui::TextUnformatted("Conditions (Trigger Logging)");
-    draw_conditions(app, cl, signals);
+    DrawConditions(app, cl, signals);
 
     ImGui::Spacing();
     ImGui::TextUnformatted("CAN Selection (Network / Message / Signal)");
     const float footer = ImGui::GetFrameHeightWithSpacing() * 3.0f + ImGui::GetTextLineHeightWithSpacing();
     if (ImGui::BeginChild("##tree", ImVec2(0.0f, -footer), ImGuiChildFlags_Borders))
     {
-        draw_signal_tree(app.setup, cl.edit);
+        DrawSignalTree(app.setup, cl.edit);
     }
     ImGui::EndChild();
 
@@ -586,24 +586,24 @@ void draw_conditional_logging(App& app, ConditionalLogging& cl)
     ImGui::SameLine();
     if (ImGui::Button("Browse..."))
     {
-        file_dialog_open(cl.file_dialog, FileDialogMode::Save, "Select Log File", cl.edit.log_file_path,
+        FileDialogOpen(cl.file_dialog, FileDialogMode::kSave, "Select Log File", cl.edit.log_file_path,
                          {{"CSV Files", "*.csv"}});
     }
-    for (const auto& path : file_dialog_draw(cl.file_dialog))
+    for (const auto& path : FileDialogDraw(cl.file_dialog))
     {
         cl.edit.log_file_path = path;
     }
     ImGui::Checkbox("Enable Conditional Logging (File Output)", &cl.edit.enabled);
-    if (const TriggerState trig = conditional_logging_state(cl); trig != TriggerState::Off)
+    if (const TriggerState trig = ConditionalLoggingState(cl); trig != TriggerState::kOff)
     {
         ImGui::SameLine();
-        const unsigned c = theme_text(trig == TriggerState::Armed ? ThemeText::warn : ThemeText::rec);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c), "%s", trigger_state_label(trig));
+        const unsigned c = ThemeTextColor(trig == TriggerState::kArmed ? ThemeText::kWarn : ThemeText::kRec);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c), "%s", TriggerStateLabel(trig));
     }
     if (!cl.error.empty())
     {
         ImGui::SameLine();
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(theme_text(ThemeText::error)), "%s", cl.error.c_str());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", cl.error.c_str());
     }
     if (ImGui::Button("OK"))
     {
@@ -614,7 +614,7 @@ void draw_conditional_logging(App& app, ConditionalLogging& cl)
         else
         {
             cl.error.clear();
-            conditional_logging_apply(cl, cl.edit);
+            ConditionalLoggingApply(cl, cl.edit);
             cl.open = false;
         }
     }

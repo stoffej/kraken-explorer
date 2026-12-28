@@ -37,27 +37,27 @@ namespace
 
 using Clock = std::chrono::steady_clock;
 
-constexpr int64_t pairing_window_ns = 2'000'000'000; // an 11-bit answer belongs to a request this recent
-constexpr std::size_t max_pending = 32;
-constexpr int max_fc_wait = 10; // N_WFTmax: flow control WAITs in a row before giving up
+constexpr int64_t kPairingWindowNs = 2'000'000'000; // an 11-bit answer belongs to a request this recent
+constexpr std::size_t kMaxPending = 32;
+constexpr int kMaxFcWait = 10; // N_WFTmax: flow control WAITs in a row before giving up
 
 // The SIDs ISO 14229-1 assigns to requests.
-constexpr std::array<uint8_t, 27> request_sids = {
+constexpr std::array<uint8_t, 27> kRequestSids = {
     0x10, 0x11, 0x14, 0x19, 0x22, 0x23, 0x24, 0x27, 0x28, 0x29, 0x2A, 0x2C, 0x2E, 0x2F,
     0x31, 0x34, 0x35, 0x36, 0x37, 0x38, 0x3D, 0x3E, 0x83, 0x84, 0x85, 0x86, 0x87};
 
 // The services the service scan probes: only reads (and TesterPresent). A probe of a write,
 // reset, routine or download service can change the ECU (a short 2E / 14 / 31 an ECU takes
 // as valid), so those are never sent; they show up as not probed.
-constexpr std::array<uint8_t, 5> read_sids = {0x19, 0x22, 0x23, 0x24, 0x3E};
+constexpr std::array<uint8_t, 5> kReadSids = {0x19, 0x22, 0x23, 0x24, 0x3E};
 
-bool functional_id(const UdsTarget& t)
+bool FunctionalId(const UdsTarget& t)
 {
     return t.extended ? ((t.tx_id >> 16) & 0xFF) == 0xDB : t.tx_id == 0x7DF;
 }
 
 // Services with a sub-function byte, whose bit 7 is suppressPosRspMsgIndicationBit.
-bool has_suppress_bit(uint8_t sid)
+bool HasSuppressBit(uint8_t sid)
 {
     switch (sid)
     {
@@ -70,26 +70,26 @@ bool has_suppress_bit(uint8_t sid)
 }
 
 // The SIDs ISO 14229-1 assigns; anything else in a first byte is not a UDS request.
-bool is_request_sid(uint8_t sid)
+bool IsRequestSid(uint8_t sid)
 {
-    return std::ranges::find(request_sids, sid) != request_sids.end();
+    return std::ranges::find(kRequestSids, sid) != kRequestSids.end();
 }
 
 // Smallest frame length (CAN FD step, or 8) that holds `used` bytes on a target.
-int pad_len(const UdsTarget& t, int used)
+int PadLen(const UdsTarget& t, int used)
 {
     if (!t.fd)
     {
         return 8;
     }
-    const int cap = std::clamp<int>(t.tx_len, 8, bus_max_data_bytes);
-    return std::min<int>(bus_dlc_lengths[bus_length_to_dlc(used)], cap);
+    const int cap = std::clamp<int>(t.tx_len, 8, kBusMaxDataBytes);
+    return std::min<int>(kBusDlcLengths[BusLengthToDlc(used)], cap);
 }
 
 // Largest ISO-TP frame this target sends (classic 8, else the chosen CAN FD length).
-int frame_cap(const UdsTarget& t)
+int FrameCap(const UdsTarget& t)
 {
-    return t.fd ? std::clamp<int>(t.tx_len, 8, bus_max_data_bytes) : 8;
+    return t.fd ? std::clamp<int>(t.tx_len, 8, kBusMaxDataBytes) : 8;
 }
 
 // Registered for its lifetime, so a reply that comes before the request call returns from
@@ -114,7 +114,7 @@ struct WaiterScope
     WaiterScope(const WaiterScope&) = delete;
     WaiterScope& operator=(const WaiterScope&) = delete;
 
-    std::optional<BusMessage> next(Clock::time_point deadline)
+    std::optional<BusMessage> Next(Clock::time_point deadline)
     {
         std::unique_lock lock(c.mutex);
         if (!c.cv.wait_until(lock, deadline, [this] { return !w.frames.empty() || c.cancel.load(); }) || c.cancel.load())
@@ -129,40 +129,40 @@ struct WaiterScope
 
 // A frame on `id` carrying `bytes` (already including the ISO-TP PCI and any address extension
 // byte), padded to a legal length with the target's padding byte.
-BusMessage make_frame(const UdsTarget& t, uint32_t id, std::span<const uint8_t> bytes)
+BusMessage MakeFrame(const UdsTarget& t, uint32_t id, std::span<const uint8_t> bytes)
 {
     BusMessage m{};
     m.id = id;
     m.iface = t.iface;
-    m.flags = static_cast<uint16_t>((t.extended ? bus_flag::extended : 0)
-                                    | (t.fd ? bus_flag::fd : 0) | (t.fd && t.brs ? bus_flag::brs : 0));
-    const int cap = frame_cap(t);
+    m.flags = static_cast<uint16_t>((t.extended ? bus_flag::kExtended : 0)
+                                    | (t.fd ? bus_flag::kFd : 0) | (t.fd && t.brs ? bus_flag::kBrs : 0));
+    const int cap = FrameCap(t);
     const int n = std::min<int>(static_cast<int>(bytes.size()), cap);
     m.data.fill(t.padding);
     std::copy_n(bytes.begin(), n, m.data.begin());
-    set_length(m, pad_len(t, n));
+    SetLength(m, PadLen(t, n));
     return m;
 }
 
 // Prepends the address extension byte (when the target uses one) to an ISO-TP PDU and sends it.
-bool send_pdu(const UdsSend& send, const UdsTarget& t, uint32_t id, std::span<const uint8_t> pdu)
+bool SendPdu(const UdsSend& send, const UdsTarget& t, uint32_t id, std::span<const uint8_t> pdu)
 {
     if (!t.tx_ae)
     {
-        return send(make_frame(t, id, pdu));
+        return send(MakeFrame(t, id, pdu));
     }
-    std::array<uint8_t, bus_max_data_bytes> buf{};
+    std::array<uint8_t, kBusMaxDataBytes> buf{};
     buf[0] = *t.tx_ae;
-    const int n = std::min<int>(static_cast<int>(pdu.size()), bus_max_data_bytes - 1);
+    const int n = std::min<int>(static_cast<int>(pdu.size()), kBusMaxDataBytes - 1);
     std::copy_n(pdu.begin(), n, buf.begin() + 1);
-    return send(make_frame(t, id, std::span(buf).first(n + 1)));
+    return send(MakeFrame(t, id, std::span(buf).first(n + 1)));
 }
 
 // The ISO-TP bytes of a received frame (past the address extension byte), and its length.
-std::span<const uint8_t> tp_bytes(const UdsTarget& t, const BusMessage& m)
+std::span<const uint8_t> TpBytes(const UdsTarget& t, const BusMessage& m)
 {
     const int off = t.rx_ae ? 1 : 0;
-    const int len = std::min<int>(m.len, bus_max_data_bytes);
+    const int len = std::min<int>(m.len, kBusMaxDataBytes);
     if (len <= off)
     {
         return {};
@@ -172,9 +172,9 @@ std::span<const uint8_t> tp_bytes(const UdsTarget& t, const BusMessage& m)
 
 // First UDS byte of an ISO-TP single or first frame (nullopt for CF / FC / anything else).
 // ae is the number of address-extension bytes leading the frame (0 or 1).
-std::optional<std::span<const uint8_t>> first_payload(const BusMessage& m, int ae = 0)
+std::optional<std::span<const uint8_t>> FirstPayload(const BusMessage& m, int ae = 0)
 {
-    const int len = std::min<int>(m.len, bus_max_data_bytes) - ae;
+    const int len = std::min<int>(m.len, kBusMaxDataBytes) - ae;
     const uint8_t* p = m.data.data() + ae;
     if (len < 2)
     {
@@ -213,7 +213,7 @@ std::optional<std::span<const uint8_t>> first_payload(const BusMessage& m, int a
 }
 
 // STmin byte of a flow control (ISO 15765-2): 0..0x7F ms, 0xF1..0xF9 100..900 us, else 127 ms.
-std::chrono::microseconds st_min(uint8_t v)
+std::chrono::microseconds StMin(uint8_t v)
 {
     if (v <= 0x7F)
     {
@@ -228,27 +228,27 @@ std::chrono::microseconds st_min(uint8_t v)
 
 } // namespace
 
-void uds_client_cancel(UdsClient& c)
+void UdsClientCancel(UdsClient& c)
 {
     c.cancel.store(true);
     c.cv.notify_all();
 }
 
-void uds_client_rx(void* client, const BusMessage& msg)
+void UdsClientRx(void* client, const BusMessage& msg)
 {
     UdsClient& c = *static_cast<UdsClient*>(client);
-    if (c.active.load(std::memory_order_relaxed) == 0 || has_flag(msg, bus_flag::tx) || is_error_frame(msg)
-        || has_flag(msg, bus_flag::rtr) || msg.type != BusType::CAN)
+    if (c.active.load(std::memory_order_relaxed) == 0 || HasFlag(msg, bus_flag::kTx) || IsErrorFrame(msg)
+        || HasFlag(msg, bus_flag::kRtr) || msg.type != BusType::kCan)
     {
         return;
     }
-    const bool ext = has_flag(msg, bus_flag::extended);
+    const bool ext = HasFlag(msg, bus_flag::kExtended);
     bool queued = false;
     {
         const std::scoped_lock lock(c.mutex);
         for (UdsWaiter* w : c.waiters)
         {
-            if (w->iface != msg.iface || w->extended != ext || !(w->any_id || w->id == can_id(msg)))
+            if (w->iface != msg.iface || w->extended != ext || !(w->any_id || w->id == CanId(msg)))
             {
                 continue;
             }
@@ -266,7 +266,7 @@ void uds_client_rx(void* client, const BusMessage& msg)
     }
 }
 
-UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std::span<const uint8_t> request,
+UdsResult UdsRequest(UdsClient& c, const UdsSend& send, const UdsTarget& t, std::span<const uint8_t> request,
                       const UdsTiming& timing)
 {
     UdsResult r;
@@ -277,8 +277,8 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
     }
     const uint8_t sid = request[0];
     // ISO-TP bytes a frame can carry: the whole frame, minus the address extension byte that
-    // send_pdu puts in front (without this a 7-byte request with tx_ae lost its last byte).
-    const int cap = frame_cap(t) - (t.tx_ae ? 1 : 0);
+    // SendPdu puts in front (without this a 7-byte request with tx_ae lost its last byte).
+    const int cap = FrameCap(t) - (t.tx_ae ? 1 : 0);
     const int ro = t.rx_ae ? 1 : 0;               // address-extension offset on received frames
     const auto send_error = [&t] { return std::format("interface {} not open or send failed", t.iface); };
     WaiterScope scope(c, {.iface = t.iface, .extended = t.extended, .id = t.rx_id, .ae = t.rx_ae});
@@ -287,10 +287,10 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
     const int sf_small = cap - 1;
     if (static_cast<int>(request.size()) <= sf_small && request.size() <= 7)
     {
-        std::array<uint8_t, bus_max_data_bytes> sf{};
+        std::array<uint8_t, kBusMaxDataBytes> sf{};
         sf[0] = static_cast<uint8_t>(request.size());
         std::copy(request.begin(), request.end(), sf.begin() + 1);
-        if (!send_pdu(send, t, t.tx_id, std::span(sf).first(request.size() + 1)))
+        if (!SendPdu(send, t, t.tx_id, std::span(sf).first(request.size() + 1)))
         {
             r.error = send_error();
             return r;
@@ -299,11 +299,11 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
     else if (t.fd && static_cast<int>(request.size()) <= cap - 2)
     {
         // CAN FD long single frame: 0x00, length, payload.
-        std::array<uint8_t, bus_max_data_bytes> sf{};
+        std::array<uint8_t, kBusMaxDataBytes> sf{};
         sf[0] = 0x00;
         sf[1] = static_cast<uint8_t>(request.size());
         std::copy(request.begin(), request.end(), sf.begin() + 2);
-        if (!send_pdu(send, t, t.tx_id, std::span(sf).first(request.size() + 2)))
+        if (!SendPdu(send, t, t.tx_id, std::span(sf).first(request.size() + 2)))
         {
             r.error = send_error();
             return r;
@@ -311,12 +311,12 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
     }
     else
     {
-        std::array<uint8_t, bus_max_data_bytes> ff{};
+        std::array<uint8_t, kBusMaxDataBytes> ff{};
         ff[0] = static_cast<uint8_t>(0x10 | (request.size() >> 8));
         ff[1] = static_cast<uint8_t>(request.size() & 0xFF);
         const int first = std::min<int>(cap - 2, static_cast<int>(request.size()));
         std::copy_n(request.begin(), first, ff.begin() + 2);
-        if (!send_pdu(send, t, t.tx_id, std::span(ff).first(first + 2)))
+        if (!SendPdu(send, t, t.tx_id, std::span(ff).first(first + 2)))
         {
             r.error = send_error();
             return r;
@@ -331,13 +331,13 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
             int waits = 0;
             for (auto deadline = Clock::now() + timing.n_bs;;)
             {
-                const std::optional<BusMessage> m = scope.next(deadline);
+                const std::optional<BusMessage> m = scope.Next(deadline);
                 if (!m)
                 {
                     r.error = c.cancel.load() ? "cancelled" : "no flow control from the ECU (N_Bs)";
                     return r;
                 }
-                const std::span<const uint8_t> fcb = tp_bytes(t, *m);
+                const std::span<const uint8_t> fcb = TpBytes(t, *m);
                 if (fcb.size() < 3 || (fcb[0] >> 4) != 3)
                 {
                     continue;
@@ -345,7 +345,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
                 const uint8_t fs = fcb[0] & 0x0F;
                 if (fs == 1)
                 {
-                    if (++waits > max_fc_wait)
+                    if (++waits > kMaxFcWait)
                     {
                         r.error = "the ECU kept asking to wait (N_WFTmax)";
                         return r;
@@ -359,16 +359,16 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
                     return r;
                 }
                 block = fcb[1];
-                gap = st_min(fcb[2]);
+                gap = StMin(fcb[2]);
                 break;
             }
             for (int sent = 0; at < request.size() && (block == 0 || sent < block); ++sent)
             {
-                std::array<uint8_t, bus_max_data_bytes> cf{};
+                std::array<uint8_t, kBusMaxDataBytes> cf{};
                 cf[0] = static_cast<uint8_t>(0x20 | sn);
                 const std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(cap - 1), request.size() - at);
                 std::copy_n(request.begin() + at, n, cf.begin() + 1);
-                if (!send_pdu(send, t, t.tx_id, std::span(cf).first(n + 1)))
+                if (!SendPdu(send, t, t.tx_id, std::span(cf).first(n + 1)))
                 {
                     r.error = send_error();
                     return r;
@@ -383,7 +383,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
         }
     }
 
-    if (request.size() >= 2 && has_suppress_bit(sid) && (request[1] & 0x80) != 0)
+    if (request.size() >= 2 && HasSuppressBit(sid) && (request[1] & 0x80) != 0)
     {
         r.suppressed = true;
         return r;
@@ -392,7 +392,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
     bool pending = false; // NRC 0x78 seen: the wait is P2*
     for (auto deadline = Clock::now() + timing.p2;;)
     {
-        const std::optional<BusMessage> m = scope.next(deadline);
+        const std::optional<BusMessage> m = scope.Next(deadline);
         if (!m)
         {
             r.error = c.cancel.load() ? "cancelled"
@@ -400,7 +400,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
                                                     pending ? " after response pending" : "");
             return r;
         }
-        const int len = std::min<int>(m->len, bus_max_data_bytes) - ro;
+        const int len = std::min<int>(m->len, kBusMaxDataBytes) - ro;
         if (len < 1)
         {
             continue;
@@ -434,7 +434,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
             {
                 continue; // not a valid first frame
             }
-            if (functional_id(t))
+            if (FunctionalId(t))
             {
                 // A flow control may not go to a functional address: the caller needs the physical id.
                 r.error = "multi-frame response to a functional request: use the ECU's physical request id";
@@ -443,7 +443,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
             payload.assign(b + off, b + len);
             // Clear to send everything, no gap: the tester reads as fast as frames come.
             const std::array<uint8_t, 3> fc = {0x30, 0x00, 0x00};
-            if (!send_pdu(send, t, t.tx_id, fc))
+            if (!SendPdu(send, t, t.tx_id, fc))
             {
                 r.error = send_error();
                 return r;
@@ -451,13 +451,13 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
             uint8_t sn = 1;
             while (payload.size() < size)
             {
-                const std::optional<BusMessage> cf = scope.next(Clock::now() + timing.n_cr);
+                const std::optional<BusMessage> cf = scope.Next(Clock::now() + timing.n_cr);
                 if (!cf)
                 {
                     r.error = std::format("response cut off after {} of {} bytes (N_Cr)", payload.size(), size);
                     return r;
                 }
-                const int clen = std::min<int>(cf->len, bus_max_data_bytes) - ro;
+                const int clen = std::min<int>(cf->len, kBusMaxDataBytes) - ro;
                 if (clen < 1)
                 {
                     continue;
@@ -501,7 +501,7 @@ UdsResult uds_request(UdsClient& c, const UdsSend& send, const UdsTarget& t, std
     }
 }
 
-std::vector<UdsResponder> uds_functional(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+std::vector<UdsResponder> UdsFunctional(UdsClient& c, const UdsSend& send, const UdsTarget& t,
                                          std::span<const uint8_t> request, std::chrono::milliseconds window)
 {
     std::vector<UdsResponder> out;
@@ -516,25 +516,25 @@ std::vector<UdsResponder> uds_functional(UdsClient& c, const UdsSend& send, cons
     std::array<uint8_t, 8> sf{};
     sf[0] = static_cast<uint8_t>(request.size());
     std::copy(request.begin(), request.end(), sf.begin() + 1);
-    if (!send_pdu(send, t, t.tx_id, std::span(sf).first(request.size() + 1)))
+    if (!SendPdu(send, t, t.tx_id, std::span(sf).first(request.size() + 1)))
     {
         return out;
     }
     const uint8_t tester = static_cast<uint8_t>(t.tx_id & 0xFF);
     for (const auto deadline = Clock::now() + window;;)
     {
-        const std::optional<BusMessage> m = scope.next(deadline);
+        const std::optional<BusMessage> m = scope.Next(deadline);
         if (!m)
         {
             return out;
         }
-        const uint32_t id = can_id(*m);
+        const uint32_t id = CanId(*m);
         // 29-bit: only physical answers to this tester (0x18DA<tester><ECU>).
         if (t.extended && (((id >> 16) & 0xFF) != 0xDA || ((id >> 8) & 0xFF) != tester))
         {
             continue;
         }
-        const auto payload = first_payload(*m, ae);
+        const auto payload = FirstPayload(*m, ae);
         if (!payload || ((m->data[ae] >> 4) != 0))
         {
             continue;
@@ -548,7 +548,7 @@ std::vector<UdsResponder> uds_functional(UdsClient& c, const UdsSend& send, cons
     }
 }
 
-std::vector<UdsEcu> uds_scan(UdsClient& c, const UdsSend& send, uint16_t iface, std::chrono::milliseconds window,
+std::vector<UdsEcu> UdsScan(UdsClient& c, const UdsSend& send, uint16_t iface, std::chrono::milliseconds window,
                              const UdsTarget& transport, uint8_t tester)
 {
     std::vector<UdsEcu> found;
@@ -559,15 +559,15 @@ std::vector<UdsEcu> uds_scan(UdsClient& c, const UdsSend& send, uint16_t iface, 
         t.iface = iface;
         t.tx_id = ext ? (0x18DB3300u | tester) : 0x7DFu;
         t.extended = ext;
-        for (const UdsResponder& r : uds_functional(c, send, t, tester_present, window))
+        for (const UdsResponder& r : UdsFunctional(c, send, t, tester_present, window))
         {
-            found.push_back(uds_ecu_from_responder(t, r.rx_id));
+            found.push_back(UdsEcuFromResponder(t, r.rx_id));
         }
     }
     return found;
 }
 
-std::vector<UdsEcu> uds_sweep(UdsClient& c, const UdsSend& send, const UdsSweep& sweep,
+std::vector<UdsEcu> RunUdsSweep(UdsClient& c, const UdsSend& send, const UdsSweep& sweep,
                               const std::function<void(const UdsEcu&)>& on_found, const std::atomic<bool>* stop)
 {
     std::vector<UdsEcu> found;
@@ -602,19 +602,19 @@ std::vector<UdsEcu> uds_sweep(UdsClient& c, const UdsSend& send, const UdsSweep&
     {
         for (;;)
         {
-            const std::optional<BusMessage> m = scope.next(until);
+            const std::optional<BusMessage> m = scope.Next(until);
             if (!m)
             {
                 return;
             }
-            const uint32_t id = can_id(*m);
-            const auto payload = first_payload(*m, ae);
+            const uint32_t id = CanId(*m);
+            const auto payload = FirstPayload(*m, ae);
             if (!payload)
             {
                 continue;
             }
             const uint8_t s = (*payload)[0];
-            const bool uds = s == 0x7F || (s >= 0x40 && is_request_sid(static_cast<uint8_t>(s - 0x40)));
+            const bool uds = s == 0x7F || (s >= 0x40 && IsRequestSid(static_cast<uint8_t>(s - 0x40)));
             if (!uds)
             {
                 continue;
@@ -663,13 +663,13 @@ std::vector<UdsEcu> uds_sweep(UdsClient& c, const UdsSend& send, const UdsSweep&
             }
             UdsTarget t = sweep.transport;
             t.tx_id = 0x18DA0000u | (static_cast<uint32_t>(sa) << 8) | sweep.tester;
-            (void)send_pdu(send, t, t.tx_id, probe);
+            (void)SendPdu(send, t, t.tx_id, probe);
             drain(t.tx_id, Clock::now() + sweep.wait);
         }
     }
     else
     {
-        for (uint32_t id = sweep.first; id <= sweep.last && id <= can_id_mask_standard; ++id)
+        for (uint32_t id = sweep.first; id <= sweep.last && id <= kCanIdMaskStandard; ++id)
         {
             if (stop && stop->load())
             {
@@ -677,18 +677,18 @@ std::vector<UdsEcu> uds_sweep(UdsClient& c, const UdsSend& send, const UdsSweep&
             }
             UdsTarget t = sweep.transport;
             t.tx_id = id;
-            (void)send_pdu(send, t, id, probe);
+            (void)SendPdu(send, t, id, probe);
             drain(id, Clock::now() + sweep.wait);
         }
     }
     return found;
 }
 
-std::vector<UdsServiceProbe> uds_service_scan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+std::vector<UdsServiceProbe> UdsServiceScan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
                                               const UdsTiming& timing, const std::atomic<bool>* stop)
 {
     std::vector<UdsServiceProbe> out;
-    for (const uint8_t sid : read_sids)
+    for (const uint8_t sid : kReadSids)
     {
         if (stop && stop->load())
         {
@@ -696,11 +696,11 @@ std::vector<UdsServiceProbe> uds_service_scan(UdsClient& c, const UdsSend& send,
         }
         // The smallest well-formed request: services with a sub-function get 0x00, the rest just the SID.
         std::vector<uint8_t> req = {sid};
-        if (has_suppress_bit(sid) || sid == 0x22)
+        if (HasSuppressBit(sid) || sid == 0x22)
         {
             req.push_back(0x00);
         }
-        const UdsResult r = uds_request(c, send, t, req, timing);
+        const UdsResult r = UdsRequest(c, send, t, req, timing);
         UdsServiceProbe p{.sid = sid};
         if (r.error.empty())
         {
@@ -717,7 +717,7 @@ std::vector<UdsServiceProbe> uds_service_scan(UdsClient& c, const UdsSend& send,
     return out;
 }
 
-std::vector<UdsDidValue> uds_did_scan(UdsClient& c, const UdsSend& send, const UdsTarget& t, uint16_t first,
+std::vector<UdsDidValue> UdsDidScan(UdsClient& c, const UdsSend& send, const UdsTarget& t, uint16_t first,
                                       uint16_t last, const UdsTiming& timing,
                                       const std::function<void(const UdsDidValue&)>& on_found,
                                       const std::atomic<bool>* stop)
@@ -730,7 +730,7 @@ std::vector<UdsDidValue> uds_did_scan(UdsClient& c, const UdsSend& send, const U
             break;
         }
         const std::array<uint8_t, 3> req = {0x22, static_cast<uint8_t>(did >> 8), static_cast<uint8_t>(did)};
-        const UdsResult r = uds_request(c, send, t, req, timing);
+        const UdsResult r = UdsRequest(c, send, t, req, timing);
         if (!r.error.empty())
         {
             if (!r.error.starts_with("no response"))
@@ -758,7 +758,7 @@ std::vector<UdsDidValue> uds_did_scan(UdsClient& c, const UdsSend& send, const U
 namespace
 {
 
-std::string hex_bytes(std::span<const uint8_t> b)
+std::string HexBytes(std::span<const uint8_t> b)
 {
     std::string s;
     for (const uint8_t c : b)
@@ -768,7 +768,7 @@ std::string hex_bytes(std::span<const uint8_t> b)
     return s;
 }
 
-std::string ascii_bytes(std::span<const uint8_t> b)
+std::string AsciiBytes(std::span<const uint8_t> b)
 {
     std::string s;
     for (const uint8_t c : b)
@@ -779,9 +779,9 @@ std::string ascii_bytes(std::span<const uint8_t> b)
 }
 
 // DTC status byte (ISO 14229-1 D.2) as the bits that are set.
-std::string dtc_status(uint8_t st)
+std::string DtcStatus(uint8_t st)
 {
-    static constexpr std::array<const char*, 8> names = {
+    static constexpr std::array<const char*, 8> kNames = {
         "testFailed", "testFailedThisCycle", "pending", "confirmed",
         "testNotCompleteSinceClear", "testFailedSinceClear", "testNotCompleteThisCycle", "warningIndicator"};
     std::string s;
@@ -789,52 +789,52 @@ std::string dtc_status(uint8_t st)
     {
         if (st & (1 << i))
         {
-            s += std::format("{}{}", s.empty() ? "" : "|", names[static_cast<std::size_t>(i)]);
+            s += std::format("{}{}", s.empty() ? "" : "|", kNames[static_cast<std::size_t>(i)]);
         }
     }
     return s.empty() ? "none" : s;
 }
 
 // One "code status" entry: the ISO 15031-6 letter is in the top two bits (P C B U), the rest as digits.
-std::string dtc_entry(std::span<const uint8_t> d)
+std::string DtcEntry(std::span<const uint8_t> d)
 {
     const uint8_t hi = d[0];
     return std::format("{}{:01X}{:01X}{:02X}-{:02X}  status 0x{:02X} {}", "PCBU"[hi >> 6], (hi >> 4) & 0x3, hi & 0x0F,
-                       d[1], d[2], d[3], dtc_status(d[3]));
+                       d[1], d[2], d[3], DtcStatus(d[3]));
 }
 
-std::string dtc_list(std::span<const uint8_t> dtcs)
+std::string DtcList(std::span<const uint8_t> dtcs)
 {
     std::string s;
     int n = 0;
     for (std::size_t i = 0; i + 4 <= dtcs.size(); i += 4, ++n)
     {
-        s += "\n  " + dtc_entry(dtcs.subspan(i, 4));
+        s += "\n  " + DtcEntry(dtcs.subspan(i, 4));
     }
     return std::format("{} DTC{}{}", n, n == 1 ? "" : "s", s);
 }
 
 // 59 04 / 59 06 without record layouts: the DTC, then the raw records. A single requested record
 // is named; "all" (0xFF) cannot be split without knowing each record's length.
-std::string dtc_record_raw(std::span<const uint8_t> request, std::span<const uint8_t> response)
+std::string DtcRecordRaw(std::span<const uint8_t> request, std::span<const uint8_t> response)
 {
     if (response.size() < 6)
     {
-        return std::format("DTC record: {}", hex_bytes(response.subspan(1)));
+        return std::format("DTC record: {}", HexBytes(response.subspan(1)));
     }
     const std::span<const uint8_t> records = response.subspan(6);
     const bool single_record = request.size() >= 6 && request[5] != 0xFF && !records.empty();
     const char* kind = response[1] == 0x04 ? "snapshot" : "record";
     if (single_record)
     {
-        return std::format("DTC {}\n  {} 0x{:02X}: {}", dtc_entry(response.subspan(2, 4)), kind, records[0], hex_bytes(records.subspan(1)));
+        return std::format("DTC {}\n  {} 0x{:02X}: {}", DtcEntry(response.subspan(2, 4)), kind, records[0], HexBytes(records.subspan(1)));
     }
-    return std::format("DTC {}\n  {}s: {}", dtc_entry(response.subspan(2, 4)), kind, hex_bytes(records));
+    return std::format("DTC {}\n  {}s: {}", DtcEntry(response.subspan(2, 4)), kind, HexBytes(records));
 }
 
 } // namespace
 
-std::string_view uds_did_name(uint16_t did)
+std::string_view UdsDidName(uint16_t did)
 {
     switch (did)
     {
@@ -874,7 +874,7 @@ std::string_view uds_did_name(uint16_t did)
 }
 
 // Sub-function names of the services that have one (ISO 14229-1), "" when unknown.
-const char* uds_sub_name(uint8_t sid, uint8_t sub)
+const char* UdsSubName(uint8_t sid, uint8_t sub)
 {
     sub &= 0x7F; // without suppressPosRspMsgIndicationBit
     switch (sid)
@@ -949,14 +949,14 @@ const char* uds_sub_name(uint8_t sid, uint8_t sub)
     }
 }
 
-std::string uds_describe_request(std::span<const uint8_t> request)
+std::string UdsDescribeRequest(std::span<const uint8_t> request)
 {
     if (request.empty())
     {
         return {};
     }
     const uint8_t sid = request[0];
-    const std::string name = uds_service_name(sid);
+    const std::string name = UdsServiceName(sid);
     const auto did = [&](std::size_t at) -> std::string
     {
         if (request.size() < at + 2)
@@ -964,7 +964,7 @@ std::string uds_describe_request(std::span<const uint8_t> request)
             return {};
         }
         const uint16_t d = static_cast<uint16_t>(request[at] << 8 | request[at + 1]);
-        const std::string_view n = uds_did_name(d);
+        const std::string_view n = UdsDidName(d);
         return n.empty() ? std::format(" {:04X}", d) : std::format(" {:04X} {}", d, n);
     };
     // "0x01 hardReset", plus the suppress bit when set.
@@ -976,7 +976,7 @@ std::string uds_describe_request(std::span<const uint8_t> request)
         }
         const uint8_t b = request[at];
         std::string out = std::format(" 0x{:02X}", b & 0x7F);
-        if (const char* n = uds_sub_name(sid, b); *n != '\0')
+        if (const char* n = UdsSubName(sid, b); *n != '\0')
         {
             out += std::format(" {}", n);
         }
@@ -992,7 +992,7 @@ std::string uds_describe_request(std::span<const uint8_t> request)
         {
             return {};
         }
-        return std::format(", {} {}", what, hex_bytes(request.subspan(from)));
+        return std::format(", {} {}", what, HexBytes(request.subspan(from)));
     };
     // 23 / 3D: addressAndLengthFormatIdentifier, then the address and size bytes.
     const auto memory = [&]() -> std::string
@@ -1036,7 +1036,7 @@ std::string uds_describe_request(std::span<const uint8_t> request)
         return name + did(1) + rest(3, "data");
     case 0x2F: // byte 3 is the control parameter: no suppress bit
         return name + did(1)
-            + (request.size() >= 4 ? std::format(" 0x{:02X} {}", request[3], uds_sub_name(0x2F, request[3])) : std::string())
+            + (request.size() >= 4 ? std::format(" 0x{:02X} {}", request[3], UdsSubName(0x2F, request[3])) : std::string())
             + rest(4, "state");
     case 0x19:
     {
@@ -1075,15 +1075,15 @@ std::string uds_describe_request(std::span<const uint8_t> request)
     case 0x36:
         return request.size() >= 2 ? std::format("{} block 0x{:02X}", name, request[1]) + rest(2, "data") : name;
     case 0x7F:
-        return request.size() >= 3 ? std::format("{} to {}: NRC 0x{:02X} {}", name, uds_service_name(request[1]),
-                                                 request[2], uds_nrc_name(request[2]))
+        return request.size() >= 3 ? std::format("{} to {}: NRC 0x{:02X} {}", name, UdsServiceName(request[1]),
+                                                 request[2], UdsNrcName(request[2]))
                                    : name;
     default:
         return name + rest(1, "data");
     }
 }
 
-std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8_t> response)
+std::string UdsDescribe(std::span<const uint8_t> request, std::span<const uint8_t> response)
 {
     if (response.empty())
     {
@@ -1091,7 +1091,7 @@ std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8
     }
     if (response[0] == 0x7F)
     {
-        return response.size() >= 3 ? std::format("NRC 0x{:02X} {}", response[2], uds_nrc_name(response[2]))
+        return response.size() >= 3 ? std::format("NRC 0x{:02X} {}", response[2], UdsNrcName(response[2]))
                                     : "negative response";
     }
     switch (response[0])
@@ -1112,10 +1112,10 @@ std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8
         if (response.size() >= 3)
         {
             const uint16_t d = static_cast<uint16_t>(response[1] << 8 | response[2]);
-            const std::string_view nm = uds_did_name(d);
+            const std::string_view nm = UdsDidName(d);
             const auto data = response.subspan(3);
             return std::format("DID {:04X}{} = {}  \"{}\"", d, nm.empty() ? "" : std::format(" {}", nm),
-                               hex_bytes(data), ascii_bytes(data));
+                               HexBytes(data), AsciiBytes(data));
         }
         break;
     case 0x6E:
@@ -1131,7 +1131,7 @@ std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8
         }
         break;
     case 0x63:
-        return std::format("memory read: {}", hex_bytes(response.subspan(1)));
+        return std::format("memory read: {}", HexBytes(response.subspan(1)));
     case 0x7D:
         return "memory written";
     case 0x68:
@@ -1142,7 +1142,7 @@ std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8
         if (response.size() >= 4)
         {
             return std::format("routine {:02X}{:02X} sub 0x{:02X}{}{}", response[2], response[3], response[1],
-                               response.size() > 4 ? ": " : "", hex_bytes(response.subspan(4)));
+                               response.size() > 4 ? ": " : "", HexBytes(response.subspan(4)));
         }
         break;
     case 0x59:
@@ -1156,11 +1156,11 @@ std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8
         }
         if ((sub == 0x02 || sub == 0x0A) && response.size() >= 3)
         {
-            return dtc_list(response.subspan(3));
+            return DtcList(response.subspan(3));
         }
         if (sub == 0x04 || sub == 0x06)
         {
-            return dtc_record_raw(request, response);
+            return DtcRecordRaw(request, response);
         }
         break;
     }
@@ -1169,16 +1169,16 @@ std::string uds_describe(std::span<const uint8_t> request, std::span<const uint8
     case 0x67:
         if (response.size() >= 2)
         {
-            return response[1] % 2 == 1 ? std::format("seed {}", hex_bytes(response.subspan(2))) : "security access granted";
+            return response[1] % 2 == 1 ? std::format("seed {}", HexBytes(response.subspan(2))) : "security access granted";
         }
         break;
     default:
         break;
     }
-    return std::format("positive response to {}", uds_service_name(static_cast<uint8_t>(response[0] - 0x40)));
+    return std::format("positive response to {}", UdsServiceName(static_cast<uint8_t>(response[0] - 0x40)));
 }
 
-UdsEcu uds_ecu_from_responder(const UdsTarget& t, uint32_t rx_id)
+UdsEcu UdsEcuFromResponder(const UdsTarget& t, uint32_t rx_id)
 {
     UdsEcu e{.iface = t.iface, .extended = t.extended, .rx_id = rx_id};
     if (t.extended)
@@ -1196,7 +1196,7 @@ UdsEcu uds_ecu_from_responder(const UdsTarget& t, uint32_t rx_id)
     return e;
 }
 
-bool uds_learner_add(UdsLearner& l, const UdsEcu& ecu)
+bool UdsLearnerAdd(UdsLearner& l, const UdsEcu& ecu)
 {
     for (UdsEcu& e : l.ecus)
     {
@@ -1226,14 +1226,14 @@ bool uds_learner_add(UdsLearner& l, const UdsEcu& ecu)
     return true;
 }
 
-bool uds_learn(UdsLearner& l, const BusMessage& frame)
+bool UdsLearn(UdsLearner& l, const BusMessage& frame)
 {
-    if (frame.type != BusType::CAN || is_error_frame(frame) || has_flag(frame, bus_flag::rtr))
+    if (frame.type != BusType::kCan || IsErrorFrame(frame) || HasFlag(frame, bus_flag::kRtr))
     {
         return false;
     }
     const int ae = l.addr_ext ? 1 : 0;
-    if (has_flag(frame, bus_flag::extended))
+    if (HasFlag(frame, bus_flag::kExtended))
     {
         // Track J1939 source addresses (low byte) as sweep candidates, 0xFE/0xFF aside.
         const uint8_t sa = static_cast<uint8_t>(frame.id & 0xFF);
@@ -1246,21 +1246,21 @@ bool uds_learn(UdsLearner& l, const BusMessage& frame)
             }
         }
     }
-    const auto payload = first_payload(frame, ae);
+    const auto payload = FirstPayload(frame, ae);
     if (!payload)
     {
         return false;
     }
     const std::span<const uint8_t> p = *payload;
-    const uint32_t id = can_id(frame);
-    const bool response = p[0] == 0x7F || (p[0] >= 0x40 && is_request_sid(static_cast<uint8_t>(p[0] - 0x40)));
+    const uint32_t id = CanId(frame);
+    const bool response = p[0] == 0x7F || (p[0] >= 0x40 && IsRequestSid(static_cast<uint8_t>(p[0] - 0x40)));
     const uint8_t sid = p[0] == 0x7F ? (p.size() >= 2 ? p[1] : 0) : response ? static_cast<uint8_t>(p[0] - 0x40) : p[0];
-    if (!is_request_sid(sid))
+    if (!IsRequestSid(sid))
     {
         return false;
     }
 
-    if (has_flag(frame, bus_flag::extended))
+    if (HasFlag(frame, bus_flag::kExtended))
     {
         // Normal fixed addressing, 0x18DA<TA><SA>: an answer names both ends.
         if (((id >> 16) & 0xFF) != 0xDA || !response)
@@ -1269,14 +1269,14 @@ bool uds_learn(UdsLearner& l, const BusMessage& frame)
         }
         const uint32_t ecu = id & 0xFF;
         const uint32_t tester = (id >> 8) & 0xFF;
-        return uds_learner_add(l, {.iface = frame.iface, .extended = true,
+        return UdsLearnerAdd(l, {.iface = frame.iface, .extended = true,
                                    .tx_id = (id & 0x1FFF0000u) | (ecu << 8) | tester, .rx_id = id});
     }
 
-    std::erase_if(l.pending, [&](const UdsLearner::Pending& q) { return frame.ts_ns - q.ts_ns > pairing_window_ns; });
+    std::erase_if(l.pending, [&](const UdsLearner::Pending& q) { return frame.ts_ns - q.ts_ns > kPairingWindowNs; });
     if (!response)
     {
-        if (l.pending.size() >= max_pending)
+        if (l.pending.size() >= kMaxPending)
         {
             l.pending.erase(l.pending.begin());
         }
@@ -1305,17 +1305,17 @@ bool uds_learn(UdsLearner& l, const BusMessage& frame)
     {
         l.pending.erase(match);
     }
-    return uds_learner_add(l, e);
+    return UdsLearnerAdd(l, e);
 }
 
-int parse_code_lines(std::string_view text, std::map<uint32_t, std::string>& out)
+int ParseCodeLines(std::string_view text, std::map<uint32_t, std::string>& out)
 {
     int n = 0;
     for (std::size_t at = 0; at < text.size();)
     {
         std::size_t end = text.find('\n', at);
         end = end == std::string_view::npos ? text.size() : end;
-        const std::string_view line = trim(text.substr(at, end - at));
+        const std::string_view line = Trim(text.substr(at, end - at));
         at = end + 1;
         if (line.empty() || line.front() == '#')
         {
@@ -1328,7 +1328,7 @@ int parse_code_lines(std::string_view text, std::map<uint32_t, std::string>& out
             code.remove_prefix(2);
         }
         uint32_t id = 0;
-        if (!parse_number(code, id, 16))
+        if (!ParseNumber(code, id, 16))
         {
             continue;
         }
@@ -1343,9 +1343,9 @@ namespace
 {
 
 // The first blank-separated word of `rest`, removed from it ("" when rest is empty).
-std::string_view next_word(std::string_view& rest)
+std::string_view NextWord(std::string_view& rest)
 {
-    rest = trim(rest);
+    rest = Trim(rest);
     const std::size_t blank = rest.find_first_of(" \t");
     const std::string_view word = rest.substr(0, blank);
     rest = blank == std::string_view::npos ? std::string_view() : rest.substr(blank);
@@ -1353,10 +1353,10 @@ std::string_view next_word(std::string_view& rest)
 }
 
 // "u8" / "u16" / "u24" / "u32" / "time" -> the field's size (and time flag); false for anything else.
-bool parse_field_type(std::string_view type_name, UdsExtField& field)
+bool ParseFieldType(std::string_view type_name, UdsExtField& field)
 {
-    static constexpr std::pair<std::string_view, uint8_t> sizes[] = {{"u8", 1}, {"u16", 2}, {"u24", 3}, {"u32", 4}, {"time", 4}};
-    for (const auto& [name, size] : sizes)
+    static constexpr std::pair<std::string_view, uint8_t> kSizes[] = {{"u8", 1}, {"u16", 2}, {"u24", 3}, {"u32", 4}, {"time", 4}};
+    for (const auto& [name, size] : kSizes)
     {
         if (type_name == name)
         {
@@ -1369,7 +1369,7 @@ bool parse_field_type(std::string_view type_name, UdsExtField& field)
 }
 
 // "*0.25-40": every "*scale", "+offset" or "-offset" in turn.
-void parse_field_modifiers(std::string_view modifiers, UdsExtField& field)
+void ParseFieldModifiers(std::string_view modifiers, UdsExtField& field)
 {
     while (!modifiers.empty())
     {
@@ -1377,7 +1377,7 @@ void parse_field_modifiers(std::string_view modifiers, UdsExtField& field)
         const std::size_t next = modifiers.find_first_of("*+-", 1);
         const std::string_view number_text = modifiers.substr(1, next == std::string_view::npos ? next : next - 1);
         double number = 0.0;
-        if (parse_number(number_text, number))
+        if (ParseNumber(number_text, number))
         {
             if (sign == '*')
             {
@@ -1393,7 +1393,7 @@ void parse_field_modifiers(std::string_view modifiers, UdsExtField& field)
 }
 
 // "<name>:<type>[*scale][+offset]" -> field; false when the word is not of that form.
-bool parse_field(std::string_view word, UdsExtField& field)
+bool ParseField(std::string_view word, UdsExtField& field)
 {
     const std::size_t colon = word.find(':');
     if (colon == std::string_view::npos)
@@ -1405,13 +1405,13 @@ bool parse_field(std::string_view word, UdsExtField& field)
     const std::size_t first_modifier = type_and_modifiers.find_first_of("*+-");
     if (first_modifier != std::string_view::npos)
     {
-        parse_field_modifiers(type_and_modifiers.substr(first_modifier), field);
+        ParseFieldModifiers(type_and_modifiers.substr(first_modifier), field);
     }
-    return parse_field_type(type_and_modifiers.substr(0, first_modifier), field);
+    return ParseFieldType(type_and_modifiers.substr(0, first_modifier), field);
 }
 
 // " name value" for one field read big endian from bytes (bytes.size() >= field.size).
-void append_field_value(std::string& out, const UdsExtField& field, std::span<const uint8_t> bytes)
+void AppendFieldValue(std::string& out, const UdsExtField& field, std::span<const uint8_t> bytes)
 {
     uint64_t raw = 0;
     for (std::size_t i = 0; i < field.size; ++i)
@@ -1435,7 +1435,7 @@ void append_field_value(std::string& out, const UdsExtField& field, std::span<co
 
 // One extended data record at the front of `bytes`: appends its line and returns how many bytes it
 // took, 0 when its layout is unknown (the rest cannot be split then).
-std::size_t append_extended_record(std::string& out, std::span<const uint8_t> bytes, const UdsDtcDefs& defs)
+std::size_t AppendExtendedRecord(std::string& out, std::span<const uint8_t> bytes, const UdsDtcDefs& defs)
 {
     const uint8_t record_number = bytes[0];
     const auto layout = defs.ext.find(record_number);
@@ -1447,7 +1447,7 @@ std::size_t append_extended_record(std::string& out, std::span<const uint8_t> by
     std::size_t at = 1;
     for (const UdsExtField& field : layout->second.fields)
     {
-        append_field_value(out, field, bytes.subspan(at));
+        AppendFieldValue(out, field, bytes.subspan(at));
         at += field.size;
     }
     return at;
@@ -1455,7 +1455,7 @@ std::size_t append_extended_record(std::string& out, std::span<const uint8_t> by
 
 // One snapshot record at the front of `bytes`: record number, number of DIDs, then DID (2 bytes)
 // + value each. Appends its line and returns the bytes taken, 0 when a DID has no definition.
-std::size_t append_snapshot_record(std::string& out, std::span<const uint8_t> bytes, const UdsDtcDefs& defs)
+std::size_t AppendSnapshotRecord(std::string& out, std::span<const uint8_t> bytes, const UdsDtcDefs& defs)
 {
     if (bytes.size() < 2)
     {
@@ -1477,7 +1477,7 @@ std::size_t append_snapshot_record(std::string& out, std::span<const uint8_t> by
         {
             return 0;
         }
-        append_field_value(line, field->second, bytes.subspan(at + 2));
+        AppendFieldValue(line, field->second, bytes.subspan(at + 2));
         at += 2 + field->second.size;
     }
     out += line;
@@ -1486,7 +1486,7 @@ std::size_t append_snapshot_record(std::string& out, std::span<const uint8_t> by
 
 } // namespace
 
-int parse_dtc_defs(std::string_view text, UdsDtcDefs& out)
+int ParseDtcDefs(std::string_view text, UdsDtcDefs& out)
 {
     int defined = 0;
     for (std::size_t at = 0; at < text.size();)
@@ -1496,7 +1496,7 @@ int parse_dtc_defs(std::string_view text, UdsDtcDefs& out)
         std::string_view rest = text.substr(at, end - at);
         at = end + 1;
 
-        const std::string_view keyword = next_word(rest);
+        const std::string_view keyword = NextWord(rest);
         const bool extended = keyword == "ext";
         const bool snapshot = keyword == "snap";
         if (!extended && !snapshot)
@@ -1504,15 +1504,15 @@ int parse_dtc_defs(std::string_view text, UdsDtcDefs& out)
             continue;
         }
         uint32_t id = 0; // the record number (ext) or the DID (snap)
-        if (!parse_number(next_word(rest), id, 16) || id > (extended ? 0xFFu : 0xFFFFu))
+        if (!ParseNumber(NextWord(rest), id, 16) || id > (extended ? 0xFFu : 0xFFFFu))
         {
             continue;
         }
         UdsExtRecord record;
-        for (std::string_view word = next_word(rest); !word.empty(); word = next_word(rest))
+        for (std::string_view word = NextWord(rest); !word.empty(); word = NextWord(rest))
         {
             UdsExtField field;
-            if (parse_field(word, field))
+            if (ParseField(word, field))
             {
                 record.size += field.size;
                 record.fields.push_back(std::move(field));
@@ -1535,22 +1535,22 @@ int parse_dtc_defs(std::string_view text, UdsDtcDefs& out)
     return defined;
 }
 
-std::string uds_dtc_record_text(std::span<const uint8_t> response, const UdsDtcDefs& defs)
+std::string UdsDtcRecordText(std::span<const uint8_t> response, const UdsDtcDefs& defs)
 {
     if (response.size() < 6 || response[0] != 0x59 || (response[1] != 0x04 && response[1] != 0x06))
     {
-        return uds_describe({}, response);
+        return UdsDescribe({}, response);
     }
     const bool snapshot = response[1] == 0x04;
-    std::string out = "DTC " + dtc_entry(response.subspan(2, 4));
+    std::string out = "DTC " + DtcEntry(response.subspan(2, 4));
     std::span<const uint8_t> rest = response.subspan(6);
     while (!rest.empty())
     {
-        const std::size_t taken = snapshot ? append_snapshot_record(out, rest, defs) : append_extended_record(out, rest, defs);
+        const std::size_t taken = snapshot ? AppendSnapshotRecord(out, rest, defs) : AppendExtendedRecord(out, rest, defs);
         if (taken == 0) // no definition for this record: its length is unknown, the rest stays hex
         {
             const std::size_t header = std::min<std::size_t>(snapshot ? 2 : 1, rest.size()); // record number (+ DID count)
-            out += std::format("\n  {} 0x{:02X}: {}", snapshot ? "snapshot" : "record", rest[0], hex_bytes(rest.subspan(header)));
+            out += std::format("\n  {} 0x{:02X}: {}", snapshot ? "snapshot" : "record", rest[0], HexBytes(rest.subspan(header)));
             break;
         }
         rest = rest.subspan(taken);

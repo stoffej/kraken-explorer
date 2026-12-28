@@ -38,13 +38,13 @@
 
 // Whole-string conversion: fails on empty input or trailing characters.
 template <typename T>
-[[nodiscard]] bool parse_number(std::string_view s, T& value, int base = 10)
+[[nodiscard]] bool ParseNumber(std::string_view s, T& value, int base = 10)
 {
     const char* end = s.data() + s.size();
     std::from_chars_result r{};
     if constexpr (std::is_floating_point_v<T>)
     {
-        r = float_from_chars(s.data(), end, value);
+        r = FloatFromChars(s.data(), end, value);
     }
     else
     {
@@ -53,28 +53,28 @@ template <typename T>
     return r.ec == std::errc{} && r.ptr == end;
 }
 
-[[nodiscard]] constexpr char ascii_lower(char c) noexcept
+[[nodiscard]] constexpr char AsciiLower(char c) noexcept
 {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
 // ASCII case-insensitive equality.
-[[nodiscard]] constexpr bool iequals(std::string_view a, std::string_view b) noexcept
+[[nodiscard]] constexpr bool Iequals(std::string_view a, std::string_view b) noexcept
 {
-    return std::ranges::equal(a, b, {}, ascii_lower, ascii_lower);
+    return std::ranges::equal(a, b, {}, AsciiLower, AsciiLower);
 }
 
 // Strips leading and trailing whitespace.
-[[nodiscard]] constexpr std::string_view trim(std::string_view s) noexcept
+[[nodiscard]] constexpr std::string_view Trim(std::string_view s) noexcept
 {
-    constexpr std::string_view space = " \t\n\r\f\v";
-    const auto first = s.find_first_not_of(space);
-    return first == std::string_view::npos ? std::string_view{} : s.substr(first, s.find_last_not_of(space) - first + 1);
+    constexpr std::string_view kSpace = " \t\n\r\f\v";
+    const auto first = s.find_first_not_of(kSpace);
+    return first == std::string_view::npos ? std::string_view{} : s.substr(first, s.find_last_not_of(kSpace) - first + 1);
 }
 
 // Elapsed seconds the way people read them: "12.345" below a minute, then "4:05.250",
 // "3:04:05.250" and "2d 03:04:05.250". decimals: digits after the seconds' point.
-inline void append_duration(std::string& out, double seconds, int decimals = 3)
+inline void AppendDuration(std::string& out, double seconds, int decimals = 3)
 {
     if (seconds < 0.0)
     {
@@ -112,30 +112,30 @@ inline void append_duration(std::string& out, double seconds, int decimals = 3)
     }
 }
 
-[[nodiscard]] inline std::string format_duration(double seconds, int decimals = 3)
+[[nodiscard]] inline std::string FormatDuration(double seconds, int decimals = 3)
 {
     std::string out;
-    append_duration(out, seconds, decimals);
+    AppendDuration(out, seconds, decimals);
     return out;
 }
 
 // The inverse, for input fields: "90", "1:30", "1:02:03.5", "2d 1:02:03", "2d"; nullopt when malformed.
 // After days two fields are h:m ("1d 0:10" = 10 minutes), as days are always shown with hh:mm:ss.
-[[nodiscard]] inline std::optional<double> parse_duration(std::string_view s)
+[[nodiscard]] inline std::optional<double> ParseDuration(std::string_view s)
 {
-    s = trim(s);
+    s = Trim(s);
     double total = 0.0;
     bool days = false;
     if (const auto d = s.find('d'); d != std::string_view::npos)
     {
         long long count = 0;
-        if (!parse_number(trim(s.substr(0, d)), count) || count < 0)
+        if (!ParseNumber(Trim(s.substr(0, d)), count) || count < 0)
         {
             return std::nullopt;
         }
         total = static_cast<double>(count) * 86400.0;
         days = true;
-        s = trim(s.substr(d + 1));
+        s = Trim(s.substr(d + 1));
         if (s.empty())
         {
             return total;
@@ -147,7 +147,7 @@ inline void append_duration(std::string& out, double seconds, int decimals = 3)
     for (;;)
     {
         const auto colon = s.find(':');
-        if (++fields > 3 || !parse_number(s.substr(0, colon), part) || part < 0.0 || !std::isfinite(part))
+        if (++fields > 3 || !ParseNumber(s.substr(0, colon), part) || part < 0.0 || !std::isfinite(part))
         {
             return std::nullopt; // "inf" and "nan" parse as numbers but are no time
         }
@@ -161,7 +161,7 @@ inline void append_duration(std::string& out, double seconds, int decimals = 3)
 }
 
 // Thousands grouped with a space for readability: 1234567 -> "1 234 567".
-inline void append_grouped(std::string& out, uint64_t n)
+inline void AppendGrouped(std::string& out, uint64_t n)
 {
     const std::string digits = std::to_string(n);
     for (std::size_t i = 0; i < digits.size(); ++i)

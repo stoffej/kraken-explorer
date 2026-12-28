@@ -22,7 +22,7 @@
 #ifdef __APPLE__
 // macOS has only the POSIX B* constants up to B230400: the port is configured at 9600 and the
 // real rate set with IOSSIOSPEED afterwards (speed_t is the rate itself on Darwin).
-static speed_t to_speed(int baud)
+static speed_t ToSpeed(int baud)
 {
     switch (baud)
     {
@@ -33,7 +33,7 @@ static speed_t to_speed(int baud)
     }
 }
 #else
-static speed_t to_speed(int baud)
+static speed_t ToSpeed(int baud)
 {
     switch (baud)
     {
@@ -55,15 +55,15 @@ static speed_t to_speed(int baud)
 }
 #endif
 
-static std::string errno_text()
+static std::string ErrnoText()
 {
     return std::strerror(errno);
 }
 
-bool serial_open(SerialPort &port, const std::string &name, int baud)
+bool SerialOpen(SerialPort &port, const std::string &name, int baud)
 {
-    serial_close(port);
-    const speed_t speed = to_speed(baud);
+    SerialClose(port);
+    const speed_t speed = ToSpeed(baud);
     if (speed == B0)
     {
         port.error = name + ": unsupported baud rate " + std::to_string(baud);
@@ -73,7 +73,7 @@ bool serial_open(SerialPort &port, const std::string &name, int baud)
     const int fd = ::open(name.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
     {
-        port.error = name + ": " + errno_text();
+        port.error = name + ": " + ErrnoText();
         return false;
     }
     termios tio{};
@@ -98,7 +98,7 @@ bool serial_open(SerialPort &port, const std::string &name, int baud)
 #endif
     )
     {
-        port.error = name + ": " + errno_text();
+        port.error = name + ": " + ErrnoText();
         ::close(fd);
         return false;
     }
@@ -107,16 +107,16 @@ bool serial_open(SerialPort &port, const std::string &name, int baud)
     return true;
 }
 
-void serial_close(SerialPort &port) noexcept
+void SerialClose(SerialPort &port) noexcept
 {
-    if (serial_is_open(port))
+    if (SerialIsOpen(port))
     {
         ::close(port.fd);
     }
     port.fd = -1;
 }
 
-bool serial_write(SerialPort &port, const void *data, size_t size)
+bool SerialWrite(SerialPort &port, const void *data, size_t size)
 {
     const auto *p = static_cast<const char *>(data);
     while (size > 0)
@@ -128,7 +128,7 @@ bool serial_write(SerialPort &port, const void *data, size_t size)
         }
         if (n <= 0)
         {
-            port.error = errno_text();
+            port.error = ErrnoText();
             return false;
         }
         p += n;
@@ -139,7 +139,7 @@ bool serial_write(SerialPort &port, const void *data, size_t size)
 
 #ifdef __APPLE__
 // select(), not poll(): Darwin's poll(2) "does not support devices" (BUGS), and a tty is one.
-long serial_read(SerialPort &port, void *data, size_t size, std::chrono::milliseconds timeout)
+long SerialRead(SerialPort &port, void *data, size_t size, std::chrono::milliseconds timeout)
 {
     if (port.fd >= FD_SETSIZE)
     {
@@ -158,13 +158,13 @@ long serial_read(SerialPort &port, void *data, size_t size, std::chrono::millise
     }
     if (r < 0)
     {
-        port.error = errno_text();
+        port.error = ErrnoText();
         return -1;
     }
     const ssize_t n = ::read(port.fd, data, size);
     if (n < 0)
     {
-        port.error = errno_text();
+        port.error = ErrnoText();
         return -1;
     }
     if (n == 0) // readable without data: the device is gone
@@ -175,7 +175,7 @@ long serial_read(SerialPort &port, void *data, size_t size, std::chrono::millise
     return static_cast<long>(n);
 }
 #else
-long serial_read(SerialPort &port, void *data, size_t size, std::chrono::milliseconds timeout)
+long SerialRead(SerialPort &port, void *data, size_t size, std::chrono::milliseconds timeout)
 {
     pollfd pfd{.fd = static_cast<int>(port.fd), .events = POLLIN, .revents = 0};
     const int r = ::poll(&pfd, 1, static_cast<int>(timeout.count()));
@@ -185,13 +185,13 @@ long serial_read(SerialPort &port, void *data, size_t size, std::chrono::millise
     }
     if (r < 0 || (pfd.revents & (POLLERR | POLLNVAL)))
     {
-        port.error = r < 0 ? errno_text() : "port error";
+        port.error = r < 0 ? ErrnoText() : "port error";
         return -1;
     }
     const ssize_t n = ::read(pfd.fd, data, size);
     if (n < 0)
     {
-        port.error = errno_text();
+        port.error = ErrnoText();
         return -1;
     }
     if (n == 0 && (pfd.revents & POLLHUP))
@@ -203,7 +203,7 @@ long serial_read(SerialPort &port, void *data, size_t size, std::chrono::millise
 }
 #endif
 
-void serial_clear(SerialPort &port) noexcept
+void SerialClear(SerialPort &port) noexcept
 {
     ::tcflush(port.fd, TCIFLUSH);
 }
@@ -211,7 +211,7 @@ void serial_clear(SerialPort &port) noexcept
 #ifdef __APPLE__
 // A string or number property of a registry entry; opts searches up the parents (the USB
 // device a serial interface belongs to). Empty or 0 when there is none.
-static std::string registry_string(io_object_t entry, CFStringRef key, IOOptionBits opts)
+static std::string RegistryString(io_object_t entry, CFStringRef key, IOOptionBits opts)
 {
     std::string out;
     CFTypeRef v = IORegistryEntrySearchCFProperty(entry, kIOServicePlane, key, kCFAllocatorDefault, opts);
@@ -228,7 +228,7 @@ static std::string registry_string(io_object_t entry, CFStringRef key, IOOptionB
     return out;
 }
 
-static uint16_t registry_u16(io_object_t entry, CFStringRef key, IOOptionBits opts)
+static uint16_t RegistryU16(io_object_t entry, CFStringRef key, IOOptionBits opts)
 {
     int value = 0;
     CFTypeRef v = IORegistryEntrySearchCFProperty(entry, kIOServicePlane, key, kCFAllocatorDefault, opts);
@@ -246,7 +246,7 @@ static uint16_t registry_u16(io_object_t entry, CFStringRef key, IOOptionBits op
 
 // Every IOSerialBSDClient by its callout device (/dev/cu.*: unlike /dev/tty.* its open() does
 // not wait for carrier detect), with VID/PID/serial of the USB device above it.
-std::vector<SerialPortInfo> serial_list_ports()
+std::vector<SerialPortInfo> SerialListPorts()
 {
     std::vector<SerialPortInfo> ports;
     io_iterator_t it = 0;
@@ -258,10 +258,10 @@ std::vector<SerialPortInfo> serial_list_ports()
     while (const io_object_t service = IOIteratorNext(it))
     {
         SerialPortInfo info;
-        info.name = registry_string(service, CFSTR(kIOCalloutDeviceKey), 0);
-        info.vid = registry_u16(service, CFSTR("idVendor"), up);
-        info.pid = registry_u16(service, CFSTR("idProduct"), up);
-        info.serial = registry_string(service, CFSTR("USB Serial Number"), up);
+        info.name = RegistryString(service, CFSTR(kIOCalloutDeviceKey), 0);
+        info.vid = RegistryU16(service, CFSTR("idVendor"), up);
+        info.pid = RegistryU16(service, CFSTR("idProduct"), up);
+        info.serial = RegistryString(service, CFSTR("USB Serial Number"), up);
         IOObjectRelease(service);
         if (!info.name.empty())
         {
@@ -272,7 +272,7 @@ std::vector<SerialPortInfo> serial_list_ports()
     return ports;
 }
 #else
-static std::string read_line(const std::filesystem::path &p)
+static std::string ReadLine(const std::filesystem::path &p)
 {
     std::ifstream f(p);
     std::string s;
@@ -280,7 +280,7 @@ static std::string read_line(const std::filesystem::path &p)
     return s;
 }
 
-std::vector<SerialPortInfo> serial_list_ports()
+std::vector<SerialPortInfo> SerialListPorts()
 {
     namespace fs = std::filesystem;
     std::vector<SerialPortInfo> ports;
@@ -295,7 +295,7 @@ std::vector<SerialPortInfo> serial_list_ports()
         // The 32 legacy ttyS placeholders: 8250 ports with no UART behind them (type 0 = PORT_UNKNOWN).
         // Checked via the device path, since newer kernels bind them to the serial-base "port" driver.
         const fs::path real = fs::canonical(dev, ec);
-        if (real.string().find("serial8250") != std::string::npos && read_line(e.path() / "type") == "0")
+        if (real.string().find("serial8250") != std::string::npos && ReadLine(e.path() / "type") == "0")
         {
             continue;
         }
@@ -306,9 +306,9 @@ std::vector<SerialPortInfo> serial_list_ports()
         {
             if (fs::exists(p / "idVendor", ec))
             {
-                info.vid = static_cast<uint16_t>(std::stoul("0" + read_line(p / "idVendor"), nullptr, 16));
-                info.pid = static_cast<uint16_t>(std::stoul("0" + read_line(p / "idProduct"), nullptr, 16));
-                info.serial = read_line(p / "serial");
+                info.vid = static_cast<uint16_t>(std::stoul("0" + ReadLine(p / "idVendor"), nullptr, 16));
+                info.pid = static_cast<uint16_t>(std::stoul("0" + ReadLine(p / "idProduct"), nullptr, 16));
+                info.serial = ReadLine(p / "serial");
                 break;
             }
         }
@@ -318,7 +318,7 @@ std::vector<SerialPortInfo> serial_list_ports()
 }
 #endif
 
-bool serial_is_open(const SerialPort &port) noexcept
+bool SerialIsOpen(const SerialPort &port) noexcept
 {
     return port.fd != -1;
 }
