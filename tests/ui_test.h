@@ -57,9 +57,9 @@ struct UiTest
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | (docking ? ImGuiConfigFlags_DockingEnable : 0);
         // No renderer backend: ImGui 1.92 then wants a pre-built atlas (RendererHasTextures off).
         unsigned char* pixels = nullptr;
-        int w = 0;
-        int h = 0;
-        io.Fonts->GetTexDataAsAlpha8(&pixels, &w, &h);
+        int width = 0;
+        int height = 0;
+        io.Fonts->GetTexDataAsAlpha8(&pixels, &width, &height);
         // The clipboard stays inside the test: on Windows ImGui's default is the real one, shared
         // with every other test process and whatever the user copies meanwhile.
         ImGuiPlatformIO& pio = ImGui::GetPlatformIO();

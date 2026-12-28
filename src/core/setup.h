@@ -107,6 +107,6 @@ bool SetupAddCanDb(SetupNetwork& net, const std::string& path);
 [[nodiscard]] int SetupNetworkOf(const Setup& setup, uint16_t iface);
 // Looks `m` up in the databases of the network of `m.iface` (standard and extended ids
 // are distinct). Frames from an interface in no network search every network, first wins.
-[[nodiscard]] const CanDbMessage* SetupFindCanMessage(const Setup& setup, const BusMessage& m);
-[[nodiscard]] const LinFrame* SetupFindLinFrame(const Setup& setup, const BusMessage& m);
+[[nodiscard]] const CanDbMessage* SetupFindCanMessage(const Setup& setup, const BusMessage& message);
+[[nodiscard]] const LinFrame* SetupFindLinFrame(const Setup& setup, const BusMessage& message);
 [[nodiscard]] SetupNetwork* SetupFindNetwork(Setup& setup, std::string_view name);

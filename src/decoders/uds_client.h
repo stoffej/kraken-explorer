@@ -101,9 +101,9 @@ struct UdsClient
 // RxConsumer: queues received frames for the requests waiting on them. Cheap when none waits.
 void UdsClientRx(void* client, const BusMessage& msg);
 // Ends every running and future request with an error: before the threads that call them join.
-void UdsClientCancel(UdsClient& c);
+void UdsClientCancel(UdsClient& client);
 
-[[nodiscard]] UdsResult UdsRequest(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] UdsResult UdsRequest(UdsClient& client, const UdsSend& send, const UdsTarget& target,
                                     std::span<const uint8_t> request, const UdsTiming& timing = {});
 
 // Sends request as a single frame to t.tx_id and returns every response to it within window,
@@ -113,13 +113,13 @@ struct UdsResponder
     uint32_t rx_id = 0;
     std::vector<uint8_t> response;
 };
-[[nodiscard]] std::vector<UdsResponder> UdsFunctional(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] std::vector<UdsResponder> UdsFunctional(UdsClient& client, const UdsSend& send, const UdsTarget& target,
                                                        std::span<const uint8_t> request,
                                                        std::chrono::milliseconds window);
 
 // Functional TesterPresent on 11-bit (0x7DF) and 29-bit (0x18DB33<tester>), every ECU that answers
 // within window, by UdsEcuFromResponder. transport lends padding, fd, brs, tx_len, tx_ae, rx_ae.
-[[nodiscard]] std::vector<struct UdsEcu> UdsScan(UdsClient& c, const UdsSend& send, uint16_t iface,
+[[nodiscard]] std::vector<struct UdsEcu> UdsScan(UdsClient& client, const UdsSend& send, uint16_t iface,
                                                    std::chrono::milliseconds window, const UdsTarget& transport = {},
                                                    uint8_t tester = 0xF2);
 
@@ -138,7 +138,7 @@ struct UdsSweep
     std::vector<uint8_t> request = {0x3E, 0x00}; // one single frame
     std::chrono::milliseconds wait{50};   // answers are collected this long after each request
 };
-[[nodiscard]] std::vector<struct UdsEcu> RunUdsSweep(UdsClient& c, const UdsSend& send, const UdsSweep& sweep,
+[[nodiscard]] std::vector<struct UdsEcu> RunUdsSweep(UdsClient& client, const UdsSend& send, const UdsSweep& sweep,
                                                     const std::function<void(const struct UdsEcu&)>& on_found = {},
                                                     const std::atomic<bool>* stop = nullptr);
 
@@ -152,7 +152,7 @@ struct UdsServiceProbe
     uint8_t nrc = 0;       // 0: positive response
     [[nodiscard]] bool Supported() const { return answered && nrc != 0x11; }
 };
-[[nodiscard]] std::vector<UdsServiceProbe> UdsServiceScan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] std::vector<UdsServiceProbe> UdsServiceScan(UdsClient& client, const UdsSend& send, const UdsTarget& target,
                                                             const UdsTiming& timing = {},
                                                             const std::atomic<bool>* stop = nullptr);
 
@@ -162,7 +162,7 @@ struct UdsDidValue
     uint16_t did = 0;
     std::vector<uint8_t> data;
 };
-[[nodiscard]] std::vector<UdsDidValue> UdsDidScan(UdsClient& c, const UdsSend& send, const UdsTarget& t,
+[[nodiscard]] std::vector<UdsDidValue> UdsDidScan(UdsClient& client, const UdsSend& send, const UdsTarget& target,
                                                     uint16_t first, uint16_t last, const UdsTiming& timing = {},
                                                     const std::function<void(const UdsDidValue&)>& on_found = {},
                                                     const std::atomic<bool>* stop = nullptr);
@@ -241,11 +241,11 @@ struct UdsLearner
 };
 
 // Learns from one frame (RX or TX echo) of the traffic. True when ecus changed.
-bool UdsLearn(UdsLearner& l, const BusMessage& frame);
+bool UdsLearn(UdsLearner& uds_learner, const BusMessage& frame);
 // Adds or refines an ECU (same iface, id width and rx_id: an exact tx_id replaces a guess, a
 // name or service list is taken over).
 // True when ecus changed.
-bool UdsLearnerAdd(UdsLearner& l, const UdsEcu& ecu);
+bool UdsLearnerAdd(UdsLearner& uds_learner, const UdsEcu& ecu);
 // The ECU behind a responder of a functional request sent with t: 29-bit 0x18DA<TA><SA> is
 // exact, 11-bit is the OBD convention (request = response - 8), marked guessed.
-[[nodiscard]] UdsEcu UdsEcuFromResponder(const UdsTarget& t, uint32_t rx_id);
+[[nodiscard]] UdsEcu UdsEcuFromResponder(const UdsTarget& target, uint32_t rx_id);

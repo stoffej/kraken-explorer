@@ -121,8 +121,8 @@ bool TextContextMenu(ImGuiID id, std::string& text, bool read_only)
 bool ImGui::InputText(const char* label, std::string* str, ImGuiInputTextFlags flags, ImGuiInputTextCallback callback, void* user_data)
 {
     IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
-    CallbackData cb{str, callback, user_data};
-    const bool edited = InputText(label, str->data(), str->capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, ResizeCallback, &cb);
+    CallbackData callback_data{str, callback, user_data};
+    const bool edited = InputText(label, str->data(), str->capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, ResizeCallback, &callback_data);
     return TextContextMenu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
 }
 
@@ -130,9 +130,9 @@ bool ImGui::InputTextMultiline(const char* label, std::string* str, const ImVec2
                                ImGuiInputTextCallback callback, void* user_data)
 {
     IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
-    CallbackData cb{str, callback, user_data};
+    CallbackData callback_data{str, callback, user_data};
     const bool edited = InputTextMultiline(label, str->data(), str->capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize,
-                                           ResizeCallback, &cb);
+                                           ResizeCallback, &callback_data);
     return TextContextMenu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
 }
 
@@ -140,8 +140,8 @@ bool ImGui::InputTextWithHint(const char* label, const char* hint, std::string* 
                               ImGuiInputTextCallback callback, void* user_data)
 {
     IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
-    CallbackData cb{str, callback, user_data};
+    CallbackData callback_data{str, callback, user_data};
     const bool edited = InputTextWithHint(label, hint, str->data(), str->capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize,
-                                          ResizeCallback, &cb);
+                                          ResizeCallback, &callback_data);
     return TextContextMenu(GetItemID(), *str, (flags & ImGuiInputTextFlags_ReadOnly) != 0) || edited;
 }

@@ -20,17 +20,17 @@ namespace
 
 BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes)
 {
-    BusMessage m{.id = id, .len = static_cast<uint8_t>(bytes.size())};
-    std::ranges::copy(bytes, m.data.begin());
-    return m;
+    BusMessage message{.id = id, .len = static_cast<uint8_t>(bytes.size())};
+    std::ranges::copy(bytes, message.data.begin());
+    return message;
 }
 
-double Phys(const CanDbMessage& msg, std::string_view name, const BusMessage& m)
+double Phys(const CanDbMessage& msg, std::string_view name, const BusMessage& message)
 {
     const CanDbSignal* sig = CanDbFindSignal(msg, name);
     REQUIRE(sig != nullptr);
-    REQUIRE(CanSignalPresent(msg, *sig, m));
-    return CanSignalExtractPhysical(*sig, m);
+    REQUIRE(CanSignalPresent(msg, *sig, message));
+    return CanSignalExtractPhysical(*sig, message);
 }
 
 } // namespace
@@ -59,13 +59,13 @@ TEST_CASE("parses a PCAN symbol file like cantools")
         CHECK_FALSE(CanDbFindSignal(*msg, "Torque")->is_unsigned);
         CHECK(CanDbFindSignal(*msg, "Temp")->unit == "C");
 
-        const BusMessage m = Frame(0x123, {0x34, 0x12, 0xab, 0xcd, 0x9c, 0x3f, 0x00, 0xd8});
-        CHECK(Phys(*msg, "Speed", m) == doctest::Approx(46.6));
-        CHECK(Phys(*msg, "Rpm", m) == doctest::Approx(10995.25));
-        CHECK(Phys(*msg, "Torque", m) == doctest::Approx(-150.0));
-        CHECK(Phys(*msg, "Temp", m) == doctest::Approx(-80.0));
+        const BusMessage message = Frame(0x123, {0x34, 0x12, 0xab, 0xcd, 0x9c, 0x3f, 0x00, 0xd8});
+        CHECK(Phys(*msg, "Speed", message) == doctest::Approx(46.6));
+        CHECK(Phys(*msg, "Rpm", message) == doctest::Approx(10995.25));
+        CHECK(Phys(*msg, "Torque", message) == doctest::Approx(-150.0));
+        CHECK(Phys(*msg, "Temp", message) == doctest::Approx(-80.0));
         const CanDbSignal* gear = CanDbFindSignal(*msg, "Gear");
-        CHECK(CanSignalExtractRaw(*gear, m) == 3);
+        CHECK(CanSignalExtractRaw(*gear, message) == 3);
         CHECK(CanSignalValueName(*gear, 3) == "Drive");
         CHECK(CanSignalValueName(*gear, 1) == "Reverse");
     }
@@ -83,9 +83,9 @@ TEST_CASE("parses a PCAN symbol file like cantools")
         CHECK(Phys(*msg, "A", p1) == doctest::Approx(4660));
         CHECK_FALSE(CanSignalPresent(*msg, *CanDbFindSignal(*msg, "B"), p1));
 
-        const BusMessage p2 = Frame(0x18FF0010, {0x02, 0xfe, 0, 0, 0, 0, 0, 0});
-        CHECK(Phys(*msg, "B", p2) == doctest::Approx(-4));
-        CHECK_FALSE(CanSignalPresent(*msg, *CanDbFindSignal(*msg, "A"), p2));
+        const BusMessage message = Frame(0x18FF0010, {0x02, 0xfe, 0, 0, 0, 0, 0, 0});
+        CHECK(Phys(*msg, "B", message) == doctest::Approx(-4));
+        CHECK_FALSE(CanSignalPresent(*msg, *CanDbFindSignal(*msg, "A"), message));
     }
 
     SUBCASE("float (Intel and Motorola) and double signals")
@@ -107,10 +107,10 @@ TEST_CASE("parses a PCAN symbol file like cantools")
         CanSignalInjectPhysical(*CanDbFindSignal(*floats, "G"), enc, -273.15);
         CHECK(enc.data == f.data);
 
-        BusMessage d = Frame(0x201, {0, 0, 0, 0, 0, 0, 0, 0});
-        CanSignalInjectPhysical(*CanDbFindSignal(*dbl, "D"), d, 1e10);
-        CHECK(d.data == Frame(0x201, {0x00, 0x00, 0x00, 0x20, 0x5f, 0xa0, 0x02, 0x42}).data);
-        CHECK(Phys(*dbl, "D", d) == 1e10);
+        BusMessage message = Frame(0x201, {0, 0, 0, 0, 0, 0, 0, 0});
+        CanSignalInjectPhysical(*CanDbFindSignal(*dbl, "D"), message, 1e10);
+        CHECK(message.data == Frame(0x201, {0x00, 0x00, 0x00, 0x20, 0x5f, 0xa0, 0x02, 0x42}).data);
+        CHECK(Phys(*dbl, "D", message) == 1e10);
     }
 }
 

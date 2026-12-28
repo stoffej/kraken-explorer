@@ -29,4 +29,4 @@
 
 // Converts a device->host bus frame (not a SET_DATA_ACK) to a LIN BusMessage.
 // Sets everything except iface and ts_ns.
-void LindeFrameToMessage(const lin_usb_host_frame_t& frame, BusMessage& m) noexcept;
+void LindeFrameToMessage(const lin_usb_host_frame_t& frame, BusMessage& message) noexcept;

@@ -31,7 +31,7 @@ enum class ConditionOp : uint8_t
     kCount
 };
 
-[[nodiscard]] bool ConditionHolds(ConditionOp op, double value, double threshold) noexcept;
+[[nodiscard]] bool ConditionHolds(ConditionOp condition_op, double value, double threshold) noexcept;
 
 inline constexpr uint16_t kLogConditionAnyIface = UINT16_MAX;
 
@@ -94,30 +94,30 @@ enum class TriggerState : uint8_t
     kArmed,
     kTriggered
 };
-[[nodiscard]] TriggerState ConditionalLoggingState(const ConditionalLogging& cl) noexcept;
+[[nodiscard]] TriggerState ConditionalLoggingState(const ConditionalLogging& logging) noexcept;
 // "Armed: waiting for trigger" / "Triggered: logging"; "" when off.
-[[nodiscard]] const char* TriggerStateLabel(TriggerState s) noexcept;
+[[nodiscard]] const char* TriggerStateLabel(TriggerState trigger) noexcept;
 
 inline constexpr std::chrono::milliseconds kConditionalLoggingStale{1500}; // value dropped without an update
 inline constexpr double kConditionalLoggingPreSeconds = 5.0;
 
 // Decodes the frame's signals (if its message is in the setup), re-evaluates, writes a CSV
 // row while the conditions hold. `ts` = frame time in seconds, `now` for the stale check.
-void ConditionalLoggingProcess(ConditionalLogging& cl, const Setup& setup, const BusMessage& m,
+void ConditionalLoggingProcess(ConditionalLogging& logging, const Setup& setup, const BusMessage& message,
                                  std::chrono::steady_clock::time_point now);
 // Drops values older than kConditionalLoggingStale and re-evaluates. Returns true if any was dropped.
-bool ConditionalLoggingTimeout(ConditionalLogging& cl, std::chrono::steady_clock::time_point now);
+bool ConditionalLoggingTimeout(ConditionalLogging& logging, std::chrono::steady_clock::time_point now);
 // Re-evaluates the conditions; on a rising edge opens the CSV (header if new) and flushes the
 // pre-buffer, on a falling edge closes it.
-void ConditionalLoggingEvaluate(ConditionalLogging& cl);
+void ConditionalLoggingEvaluate(ConditionalLogging& logging);
 // Replaces the configuration; disabling closes the file and clears the runtime state.
-void ConditionalLoggingApply(ConditionalLogging& cl, ConditionalLoggingConfig config);
+void ConditionalLoggingApply(ConditionalLogging& logging, ConditionalLoggingConfig config);
 // Removes conditions / columns whose signal is no longer in the setup (workspace or DBC changed).
-void ConditionalLoggingPrune(ConditionalLogging& cl, const Setup& setup);
+void ConditionalLoggingPrune(ConditionalLogging& logging, const Setup& setup);
 
 // Once per frame after the trace was drained: new trace rows, stale check, setup changes.
-void ConditionalLoggingFrame(App& app, ConditionalLogging& cl);
+void ConditionalLoggingFrame(App& app, ConditionalLogging& logging);
 // Opens the dialog on a copy of the current configuration.
-void ConditionalLoggingOpen(ConditionalLogging& cl);
-// The "Conditional Logging Configuration" window while cl.open.
-void DrawConditionalLogging(App& app, ConditionalLogging& cl);
+void ConditionalLoggingOpen(ConditionalLogging& logging);
+// The "Conditional Logging Configuration" window while logging.open.
+void DrawConditionalLogging(App& app, ConditionalLogging& logging);

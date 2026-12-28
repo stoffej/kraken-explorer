@@ -22,9 +22,9 @@ static void DrawFrame(App& app, const WorkspaceTab& tab)
     ImGui::EndFrame();
 }
 
-static void Key(ImGuiKey k, bool down)
+static void Key(ImGuiKey key, bool down)
 {
-    ImGui::GetIO().AddKeyEvent(k, down);
+    ImGui::GetIO().AddKeyEvent(key, down);
 }
 
 TEST_CASE("the console text box shows the runs joined, clears with the console, and copies")
@@ -54,12 +54,12 @@ TEST_CASE("the console text box shows the runs joined, clears with the console, 
         DrawFrame(app, tab); // activation is processed when the item is drawn again
         DrawFrame(app, tab); // the active box requests its Ctrl+A / Ctrl+C routes; granted a frame later
         ImGui::SetClipboardText("");
-        for (const ImGuiKey k : {ImGuiKey_A, ImGuiKey_C})
+        for (const ImGuiKey key : {ImGuiKey_A, ImGuiKey_C})
         {
             Key(ImGuiMod_Ctrl, true);
-            Key(k, true);
+            Key(key, true);
             DrawFrame(app, tab);
-            Key(k, false);
+            Key(key, false);
             Key(ImGuiMod_Ctrl, false);
             DrawFrame(app, tab);
         }

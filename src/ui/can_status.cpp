@@ -65,27 +65,27 @@ std::string BitrateText(const Setup& setup, const Iface& iface, const IfaceStats
     }
     for (const auto& net : setup.networks)
     {
-        for (const auto& si : net.interfaces)
+        for (const auto& setup_interface : net.interfaces)
         {
-            if (si.driver != iface.ops->name || si.name != iface.info.name)
+            if (setup_interface.driver != iface.ops->name || setup_interface.name != iface.info.name)
             {
                 continue;
             }
-            if (!si.configure)
+            if (!setup_interface.configure)
             {
                 return kNoBitrate;
             }
             std::string out;
-            if (si.bus_type == BusType::kLin)
+            if (setup_interface.bus_type == BusType::kLin)
             {
-                AppendRate(out, si.lin_baudrate);
+                AppendRate(out, setup_interface.lin_baudrate);
                 return out;
             }
-            AppendRate(out, si.bitrate, si.is_custom_bitrate);
-            if (si.can_fd)
+            AppendRate(out, setup_interface.bitrate, setup_interface.is_custom_bitrate);
+            if (setup_interface.can_fd)
             {
                 out += " / ";
-                AppendRate(out, si.fd_bitrate, si.is_custom_fd_bitrate);
+                AppendRate(out, setup_interface.fd_bitrate, setup_interface.is_custom_fd_bitrate);
             }
             return out;
         }
@@ -114,23 +114,23 @@ ImVec4 StateColor(IfaceState state)
 }
 
 // Picks up link changes made outside Kraken Explorer (`ip link` in a terminal) and after our commands.
-void RefreshLinks(App& app, CanStatusState& s)
+void RefreshLinks(App& app, CanStatusState& can_status)
 {
     const auto now = std::chrono::steady_clock::now();
-    if (now - s.link_polled < kLinkInterval)
+    if (now - can_status.link_polled < kLinkInterval)
     {
         return;
     }
-    s.link_polled = now;
-    s.link_exists.resize(app.ifaces.size(), 1);
-    s.bitrate.resize(app.ifaces.size());
-    s.sort_dirty = true; // names change on a reload
+    can_status.link_polled = now;
+    can_status.link_exists.resize(app.ifaces.size(), 1);
+    can_status.bitrate.resize(app.ifaces.size());
+    can_status.sort_dirty = true; // names change on a reload
     for (auto& iface : app.ifaces)
     {
-        s.bitrate[iface.index] = BitrateText(app.setup, iface, iface.index < s.rows.size() ? s.rows[iface.index].stats : IfaceStats{});
+        can_status.bitrate[iface.index] = BitrateText(app.setup, iface, iface.index < can_status.rows.size() ? can_status.rows[iface.index].stats : IfaceStats{});
         if (IsSocketcan(iface))
         {
-            s.link_exists[iface.index] = SocketcanLinkExists(iface.info.name);
+            can_status.link_exists[iface.index] = SocketcanLinkExists(iface.info.name);
             iface.info.up = SocketcanLinkUp(iface.info.name);
         }
     }
@@ -141,11 +141,11 @@ unsigned SetupBitrate(const Setup& setup, int index)
 {
     for (const auto& net : setup.networks)
     {
-        for (const auto& si : net.interfaces)
+        for (const auto& setup_interface : net.interfaces)
         {
-            if (si.iface == index)
+            if (setup_interface.iface == index)
             {
-                return si.bus_type == BusType::kLin ? si.lin_baudrate : si.bitrate;
+                return setup_interface.bus_type == BusType::kLin ? setup_interface.lin_baudrate : setup_interface.bitrate;
             }
         }
     }
@@ -156,11 +156,11 @@ SetupInterface* SetupSocketcan(Setup& setup, const std::string& name)
 {
     for (auto& net : setup.networks)
     {
-        for (auto& si : net.interfaces)
+        for (auto& setup_interface : net.interfaces)
         {
-            if (si.driver == "SocketCAN" && si.name == name)
+            if (setup_interface.driver == "SocketCAN" && setup_interface.name == name)
             {
-                return &si;
+                return &setup_interface;
             }
         }
     }
@@ -170,18 +170,18 @@ SetupInterface* SetupSocketcan(Setup& setup, const std::string& name)
 // Bit timing for `ip link set ... up`: the setup's, else the SetupInterface defaults (500k / 87.5%).
 IfaceConfig SetupTiming(Setup& setup, const std::string& name)
 {
-    const SetupInterface* si = SetupSocketcan(setup, name);
-    return si ? *si : IfaceConfig{};
+    const SetupInterface* setup_interface = SetupSocketcan(setup, name);
+    return setup_interface ? *setup_interface : IfaceConfig{};
 }
 
-void Poll(App& app, CanStatusState& s)
+void Poll(App& app, CanStatusState& can_status)
 {
     const auto now = std::chrono::steady_clock::now();
-    s.rows.resize(app.ifaces.size());
-    s.sort_dirty = true;
+    can_status.rows.resize(app.ifaces.size());
+    can_status.sort_dirty = true;
     for (auto& iface : app.ifaces)
     {
-        CanStatusRow& row = s.rows[iface.index];
+        CanStatusRow& row = can_status.rows[iface.index];
         if (iface.failed) // link down or device gone: the listener reopens it when it is back
         {
             row = {.stats = {.state = IfaceState::kStopped}, .seen = true}; // counters from zero again then
@@ -207,13 +207,13 @@ void Poll(App& app, CanStatusState& s)
         {
             continue;
         }
-        const auto dt = std::chrono::duration<double>(now - row.load_time).count();
+        const auto elapsed_s = std::chrono::duration<double>(now - row.load_time).count();
         if (now - row.load_time < kLoadInterval)
         {
             continue;
         }
         const unsigned bitrate = row.stats.bitrate ? row.stats.bitrate : SetupBitrate(app.setup, iface.index);
-        row.load = bitrate > 0 ? std::format("{:.1f}%", std::min(100.0, static_cast<double>(row.bits - row.load_bits) / bitrate / dt * 100.0))
+        row.load = bitrate > 0 ? std::format("{:.1f}%", std::min(100.0, static_cast<double>(row.bits - row.load_bits) / bitrate / elapsed_s * 100.0))
                                : "---";
         row.load_bits = row.bits;
         row.load_time = now;
@@ -223,9 +223,9 @@ void Poll(App& app, CanStatusState& s)
 } // namespace
 
 // Status text for a failed `ip` call; "short: detail" is drawn short with detail as tooltip.
-std::string IpErrorText(IpResult r, const std::string& name)
+std::string IpErrorText(IpResult ip_result, const std::string& name)
 {
-    switch (r)
+    switch (ip_result)
     {
     case IpResult::kOk:
         return "";
@@ -275,29 +275,29 @@ void LinkDone(App& app)
 
 // Starts work on the link worker thread; false (nothing started) while another command runs.
 // The worker ends with LinkDone posted to the main thread.
-bool LinkStart(CanStatusState& s, auto&& work)
+bool LinkStart(CanStatusState& can_status, auto&& work)
 {
-    if (s.link_busy)
+    if (can_status.link_busy)
     {
         return false;
     }
-    s.link_busy = true;
-    s.link_worker = std::jthread(std::forward<decltype(work)>(work));
+    can_status.link_busy = true;
+    can_status.link_worker = std::jthread(std::forward<decltype(work)>(work));
     return true;
 }
 
-// Runs `[pkexec] ip` for op on a worker thread, then reloads the interfaces (on the main
+// Runs `[pkexec] ip` for link_op on a worker thread, then reloads the interfaces (on the main
 // thread, Command::ReloadInterfaces). Ignored while another command runs. timing: see IpLinkArgs.
-void LinkCommand(App& app, LinkOp op, const std::string& name, const IfaceConfig* timing = nullptr)
+void LinkCommand(App& app, LinkOp link_op, const std::string& name, const IfaceConfig* timing = nullptr)
 {
     LinkStart(app.can_status,
-        [&tasks = app.tasks, args = IpLinkArgs(op, name, timing), name]
+        [&tasks = app.tasks, args = IpLinkArgs(link_op, name, timing), name]
         {
-            const IpResult r = SocketcanRunIp(args); // logs stderr on failure
+            const IpResult ip_result = SocketcanRunIp(args); // logs stderr on failure
             TasksPost(tasks,
-                       [r, name](App& app)
+                       [ip_result, name](App& app)
                        {
-                           app.can_status.link_error = IpErrorText(r, name);
+                           app.can_status.link_error = IpErrorText(ip_result, name);
                            LinkDone(app);
                        });
         });
@@ -313,15 +313,15 @@ void AutobaudCommand(App& app, const std::string& name)
         {
             const AutobaudResult res = SocketcanAutobaud(name, timing);
             TasksPost(tasks,
-                       [bitrate = res.bitrate, ip = res.ip, name](App& app)
+                       [bitrate = res.bitrate, ip_result = res.ip, name](App& app)
                        {
                            app.can_status.autobaud_result = bitrate ? std::format("{:g} kbit/s", *bitrate / 1000.0)
-                                                            : ip != IpResult::kOk ? IpErrorText(ip, name)
+                                                            : ip_result != IpResult::kOk ? IpErrorText(ip_result, name)
                                                                                  : "no match";
-                           if (SetupInterface* si = bitrate ? SetupSocketcan(app.setup, name) : nullptr)
+                           if (SetupInterface* setup_interface = bitrate ? SetupSocketcan(app.setup, name) : nullptr)
                            {
-                               si->bitrate = *bitrate; // Start and Up use it from now on
-                               si->listen_only = false; // the scan left the link up active
+                               setup_interface->bitrate = *bitrate; // Start and Up use it from now on
+                               setup_interface->listen_only = false; // the scan left the link up active
                            }
                            LinkDone(app);
                        });
@@ -342,19 +342,19 @@ void AutobaudCommand(App& app, Iface& iface)
     {
         for (auto& net : setup.networks)
         {
-            for (auto& si : net.interfaces)
+            for (auto& setup_interface : net.interfaces)
             {
-                if (si.driver == driver && si.name == name)
+                if (setup_interface.driver == driver && setup_interface.name == name)
                 {
-                    return &si;
+                    return &setup_interface;
                 }
             }
         }
         return nullptr;
     };
-    const SetupInterface* si = find(app.setup);
+    const SetupInterface* setup_interface = find(app.setup);
     const bool started = LinkStart(s,
-        [&tasks = app.tasks, &iface, find, config = si != nullptr ? *si : IfaceConfig{}] // ifaces is a deque: the reference stays
+        [&tasks = app.tasks, &iface, find, config = setup_interface != nullptr ? *setup_interface : IfaceConfig{}] // ifaces is a deque: the reference stays
         {
             const std::optional<unsigned> bitrate = IfaceAutobaud(iface, config);
             TasksPost(tasks,
@@ -393,11 +393,11 @@ SetupInterface* SetupOf(Setup& setup, const Iface& iface)
     const std::string_view driver = iface.ops != nullptr ? iface.ops->name : "";
     for (auto& net : setup.networks)
     {
-        for (auto& si : net.interfaces)
+        for (auto& setup_interface : net.interfaces)
         {
-            if (si.driver == driver && si.name == iface.info.name)
+            if (setup_interface.driver == driver && setup_interface.name == iface.info.name)
             {
-                return &si;
+                return &setup_interface;
             }
         }
     }
@@ -412,26 +412,26 @@ namespace
 // new mode right away (the kernel only changes the mode on a link that is down).
 void ToggleListenOnly(App& app, const Iface& iface)
 {
-    SetupInterface* si = SetupOf(app.setup, iface);
-    if (si == nullptr)
+    SetupInterface* setup_interface = SetupOf(app.setup, iface);
+    if (setup_interface == nullptr)
     {
         return;
     }
-    si->listen_only = !si->listen_only;
+    setup_interface->listen_only = !setup_interface->listen_only;
     if (IsSocketcan(iface) && iface.info.up)
     {
         LinkStart(app.can_status,
-            [&tasks = app.tasks, name = iface.info.name, timing = *si]
+            [&tasks = app.tasks, name = iface.info.name, timing = *setup_interface]
             {
-                IpResult r = SocketcanRunIp({"link", "set", name, "down"});
-                if (r == IpResult::kOk)
+                IpResult ip_result = SocketcanRunIp({"link", "set", name, "down"});
+                if (ip_result == IpResult::kOk)
                 {
-                    r = SocketcanRunIp(IpLinkArgs(LinkOp::kUp, name, &timing));
+                    ip_result = SocketcanRunIp(IpLinkArgs(LinkOp::kUp, name, &timing));
                 }
                 TasksPost(tasks,
-                           [r, name](App& app)
+                           [ip_result, name](App& app)
                            {
-                               app.can_status.link_error = IpErrorText(r, name);
+                               app.can_status.link_error = IpErrorText(ip_result, name);
                                LinkDone(app);
                            });
             });
@@ -446,16 +446,16 @@ void DrawModeButton(App& app, const Iface& iface)
     {
         return;
     }
-    const SetupInterface* si = SetupOf(app.setup, iface);
-    if (si == nullptr)
+    const SetupInterface* setup_interface = SetupOf(app.setup, iface);
+    if (setup_interface == nullptr)
     {
         return;
     }
-    if (ImGui::SmallButton(si->listen_only ? "Passive" : "Active"))
+    if (ImGui::SmallButton(setup_interface->listen_only ? "Passive" : "Active"))
     {
         ToggleListenOnly(app, iface);
     }
-    ImGui::SetItemTooltip("%s", si->listen_only ? "Passive (listen-only): receives, never acknowledges or sends. Click for active."
+    ImGui::SetItemTooltip("%s", setup_interface->listen_only ? "Passive (listen-only): receives, never acknowledges or sends. Click for active."
                                                 : "Active: acknowledges frames and can send. Click for passive (listen-only).");
     ImGui::SameLine();
 }
@@ -470,19 +470,19 @@ bool CanToggle(const App& app, const Iface& iface)
 
 } // namespace
 
-void SortCanStatus(CanStatusState& s, const std::deque<Iface>& ifaces)
+void SortCanStatus(CanStatusState& can_status, const std::deque<Iface>& ifaces)
 {
-    s.order.resize(ifaces.size());
+    can_status.order.resize(ifaces.size());
     for (std::size_t i = 0; i < ifaces.size(); ++i)
     {
-        s.order[i] = static_cast<uint16_t>(i);
+        can_status.order[i] = static_cast<uint16_t>(i);
     }
-    const auto stats = [&s](uint16_t i) -> IfaceStats
-    { return i < s.rows.size() && s.rows[i].seen ? s.rows[i].stats : IfaceStats{}; };
+    const auto stats = [&can_status](uint16_t i) -> IfaceStats
+    { return i < can_status.rows.size() && can_status.rows[i].seen ? can_status.rows[i].stats : IfaceStats{}; };
     const auto key = [&](uint16_t i)
     {
         const IfaceStats st = stats(i);
-        switch (s.sort_key)
+        switch (can_status.sort_key)
         {
         case CanStatusSort::kState:
             return static_cast<uint64_t>(st.state);
@@ -499,20 +499,20 @@ void SortCanStatus(CanStatusState& s, const std::deque<Iface>& ifaces)
         }
         return uint64_t{0};
     };
-    std::stable_sort(s.order.begin(), s.order.end(),
-                     [&](uint16_t a, uint16_t b)
+    std::stable_sort(can_status.order.begin(), can_status.order.end(),
+                     [&](uint16_t lhs, uint16_t rhs)
                      {
-                         if (s.sort_desc)
+                         if (can_status.sort_desc)
                          {
-                             std::swap(a, b);
+                             std::swap(lhs, rhs);
                          }
-                         if (s.sort_key == CanStatusSort::kInterface)
+                         if (can_status.sort_key == CanStatusSort::kInterface)
                          {
-                             return ifaces[a].info.name < ifaces[b].info.name;
+                             return ifaces[lhs].info.name < ifaces[rhs].info.name;
                          }
-                         return key(a) < key(b);
+                         return key(lhs) < key(rhs);
                      });
-    s.sort_dirty = false;
+    can_status.sort_dirty = false;
 }
 
 void DrawLinkButtons(App& app, const Iface& iface)
@@ -645,36 +645,36 @@ void DrawNewVcanButton(App& app)
     }
 }
 
-void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
+void DrawCanStatus(App& app, CanStatusState& can_status, const WorkspaceTab& tab)
 {
     // Rows are rebuilt when a measurement starts and updated while it runs, even when hidden.
-    if (app.measuring && !s.was_measuring)
+    if (app.measuring && !can_status.was_measuring)
     {
-        s.rows.clear();
-        s.trace_done = app.trace.end;
+        can_status.rows.clear();
+        can_status.trace_done = app.trace.end;
     }
     const auto now = std::chrono::steady_clock::now();
-    if (app.measuring || s.was_measuring) // one last poll right after the stop
+    if (app.measuring || can_status.was_measuring) // one last poll right after the stop
     {
-        if (now - s.polled >= kPollInterval || !app.measuring)
+        if (now - can_status.polled >= kPollInterval || !app.measuring)
         {
-            s.polled = now;
-            Poll(app, s);
+            can_status.polled = now;
+            Poll(app, can_status);
         }
     }
-    s.was_measuring = app.measuring;
+    can_status.was_measuring = app.measuring;
     // Error frames: only the trace rows appended since the last call.
     // A file view (Replay load) is not live: its error frames are not this measurement's.
-    for (uint64_t i = app.trace.file.empty() ? std::max(s.trace_done, app.trace.begin) : app.trace.end; i < app.trace.end; ++i)
+    for (uint64_t i = app.trace.file.empty() ? std::max(can_status.trace_done, app.trace.begin) : app.trace.end; i < app.trace.end; ++i)
     {
-        const BusMessage& m = TraceAt(app.trace, i);
-        if (m.errors != 0 && m.iface < s.rows.size())
+        const BusMessage& message = TraceAt(app.trace, i);
+        if (message.errors != 0 && message.iface < can_status.rows.size())
         {
-            ++s.rows[m.iface].error_frames;
+            ++can_status.rows[message.iface].error_frames;
         }
     }
-    s.trace_done = app.trace.end;
-    RefreshLinks(app, s);
+    can_status.trace_done = app.trace.end;
+    RefreshLinks(app, can_status);
 
     if (!ImGui::Begin(WorkspaceWindowName(tab, "CAN Status").c_str()))
     {
@@ -711,58 +711,58 @@ void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
                                       | ImGuiTableFlags_Hideable;
     {
         // The width the default columns need, for the startup size-to-fit of the left dock column.
-        const ImGuiStyle& st = ImGui::GetStyle();
-        float w = st.WindowPadding.x * 2.0f + st.ScrollbarSize;
-        for (const Column& c : kColumns)
+        const ImGuiStyle& style = ImGui::GetStyle();
+        float w = style.WindowPadding.x * 2.0f + style.ScrollbarSize;
+        for (const Column& column : kColumns)
         {
-            w += c.hide ? 0.0f : c.width * ImGui::GetFontSize() + st.CellPadding.x * 2.0f;
+            w += column.hide ? 0.0f : column.width * ImGui::GetFontSize() + style.CellPadding.x * 2.0f;
         }
-        s.fit_width = w;
+        can_status.fit_width = w;
     }
     if (ImGui::BeginTable("##can_status", IM_ARRAYSIZE(kColumns), kFlags))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
-        for (const Column& c : kColumns)
+        for (const Column& column : kColumns)
         {
             // The first column carries the row's Selectable, so it cannot be hidden.
-            ImGui::TableSetupColumn(c.name,
-                                    ImGuiTableColumnFlags_WidthStretch | (c.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0)
-                                        | (c.hide ? ImGuiTableColumnFlags_DefaultHide : 0)
-                                        | (&c == kColumns ? ImGuiTableColumnFlags_NoHide : 0),
-                                    c.width, static_cast<ImGuiID>(c.sort));
+            ImGui::TableSetupColumn(column.name,
+                                    ImGuiTableColumnFlags_WidthStretch | (column.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0)
+                                        | (column.hide ? ImGuiTableColumnFlags_DefaultHide : 0)
+                                        | (&column == kColumns ? ImGuiTableColumnFlags_NoHide : 0),
+                                    column.width, static_cast<ImGuiID>(column.sort));
         }
         if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsDirty)
         {
             if (specs->SpecsCount > 0)
             {
-                s.sort_key = static_cast<CanStatusSort>(specs->Specs[0].ColumnUserID);
-                s.sort_desc = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+                can_status.sort_key = static_cast<CanStatusSort>(specs->Specs[0].ColumnUserID);
+                can_status.sort_desc = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
             }
             specs->SpecsDirty = false;
-            s.sort_dirty = true;
+            can_status.sort_dirty = true;
         }
-        if (s.sort_dirty || s.order.size() != app.ifaces.size())
+        if (can_status.sort_dirty || can_status.order.size() != app.ifaces.size())
         {
-            SortCanStatus(s, app.ifaces);
+            SortCanStatus(can_status, app.ifaces);
         }
 
         // j/k/gg/G on the display order; Enter/Space toggles the selected link like its Up/Down.
-        const int count = static_cast<int>(s.order.size());
-        int cur = static_cast<int>(std::find(s.order.begin(), s.order.end(), s.selected) - s.order.begin());
+        const int count = static_cast<int>(can_status.order.size());
+        int cur = static_cast<int>(std::find(can_status.order.begin(), can_status.order.end(), can_status.selected) - can_status.order.begin());
         cur = cur < count ? cur : -1;
         bool focus_search = false;
         int h_delta = 0;
         const int page = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().y / ImGui::GetTextLineHeightWithSpacing()));
-        const bool moved = HandleVimNav(s.vim, cur, count, page, focus_search, h_delta);
+        const bool moved = HandleVimNav(can_status.vim, cur, count, page, focus_search, h_delta);
         if (moved)
         {
-            s.selected = s.order[static_cast<std::size_t>(cur)];
+            can_status.selected = can_status.order[static_cast<std::size_t>(cur)];
         }
         if (cur >= 0 && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy) && !ImGui::GetIO().WantTextInput
             && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)
                 || ImGui::IsKeyPressed(ImGuiKey_Space, false)))
         {
-            const Iface& iface = app.ifaces[s.order[static_cast<std::size_t>(cur)]];
+            const Iface& iface = app.ifaces[can_status.order[static_cast<std::size_t>(cur)]];
             if (CanToggle(app, iface))
             {
                 ToggleLink(app, iface);
@@ -775,10 +775,10 @@ void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
             std::vector<VimYankItem> items = {{.label = "Row"},
                                               {.label = "Driver", .text = iface.ops ? iface.ops->name : ""},
                                               {.label = "Interface", .text = iface.info.name},
-                                              {.label = "Bitrate", .text = index < s.bitrate.size() ? s.bitrate[index] : kNoBitrate}};
-            if (index < s.rows.size() && s.rows[index].seen)
+                                              {.label = "Bitrate", .text = index < can_status.bitrate.size() ? can_status.bitrate[index] : kNoBitrate}};
+            if (index < can_status.rows.size() && can_status.rows[index].seen)
             {
-                const CanStatusRow& row = s.rows[index];
+                const CanStatusRow& row = can_status.rows[index];
                 items.push_back({.label = "State", .text = IfaceStateName(row.stats.state)});
                 const std::pair<const char*, uint64_t> counters[] = {
                     {"Rx Frames", row.stats.rx_frames}, {"Rx Errors", row.stats.rx_errors},
@@ -800,10 +800,10 @@ void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
         };
         if (cur >= 0 && VimYank())
         {
-            s.yank_items = yank_items_of(s.order[static_cast<std::size_t>(cur)]);
-            s.vim.yank_menu = 1;
+            can_status.yank_items = yank_items_of(can_status.order[static_cast<std::size_t>(cur)]);
+            can_status.vim.yank_menu = 1;
         }
-        VimYankMenu(s.vim, s.yank_items);
+        VimYankMenu(can_status.vim, can_status.yank_items);
 
         ImGui::TableHeadersRow();
         const auto right = [](const std::string& text)
@@ -812,23 +812,23 @@ void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
             ImGui::TextUnformatted(text.c_str());
         };
         // Every interface is listed (for its link buttons); counters only once it was measured.
-        for (const uint16_t index : s.order)
+        for (const uint16_t index : can_status.order)
         {
             const Iface& iface = app.ifaces[index];
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(index);
-            if (ImGui::Selectable("##row", s.selected == index,
+            if (ImGui::Selectable("##row", can_status.selected == index,
                                   ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
             {
-                s.selected = index;
+                can_status.selected = index;
             }
-            if (VimYankRightClick(s.vim)) // right-click: the copy menu at the mouse, as 'y'
+            if (VimYankRightClick(can_status.vim)) // right-click: the copy menu at the mouse, as 'y'
             {
-                s.selected = index;
-                s.yank_items = yank_items_of(index);
+                can_status.selected = index;
+                can_status.yank_items = yank_items_of(index);
             }
-            if (moved && s.selected == index)
+            if (moved && can_status.selected == index)
             {
                 ImGui::SetScrollHereY();
             }
@@ -845,19 +845,19 @@ void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab)
             ImGui::TableNextColumn();
             DrawLinkButtons(app, iface);
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(index < s.bitrate.size() ? s.bitrate[index].c_str() : kNoBitrate);
-            if (index >= s.rows.size() || !s.rows[index].seen)
+            ImGui::TextUnformatted(index < can_status.bitrate.size() ? can_status.bitrate[index].c_str() : kNoBitrate);
+            if (index >= can_status.rows.size() || !can_status.rows[index].seen)
             {
                 continue;
             }
-            const CanStatusRow& row = s.rows[index];
+            const CanStatusRow& row = can_status.rows[index];
             ImGui::TableNextColumn();
             ImGui::TextColored(StateColor(row.stats.state), "%s", IfaceStateName(row.stats.state));
-            for (const uint64_t v : {row.stats.rx_frames, row.stats.rx_errors, row.stats.rx_overruns, row.error_frames,
+            for (const uint64_t counter : {row.stats.rx_frames, row.stats.rx_errors, row.stats.rx_overruns, row.error_frames,
                                      row.stats.tx_frames, row.stats.tx_errors, row.stats.tx_dropped})
             {
                 ImGui::TableNextColumn();
-                right(std::to_string(v));
+                right(std::to_string(counter));
             }
             ImGui::TableNextColumn();
             right(row.load);

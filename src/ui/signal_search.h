@@ -75,14 +75,14 @@ struct SignalSearch
 // Rebuilds the entries when the setup (or the seen set, when given) changed and re-ranks
 // when the query changed. Cheap when neither did, so call it every frame. With `seen`,
 // only signals of messages in it are listed; without, every DBC/LDF signal.
-void SignalSearchUpdate(SignalSearch& s, const Setup& setup, const std::string& query, const SignalSeen* seen = nullptr);
+void SignalSearchUpdate(SignalSearch& search, const Setup& setup, const std::string& query, const SignalSeen* seen = nullptr);
 
 // Search input (hint text) bound to `query`, with a "List all signals" checkbox under it when
 // `seen` is given (off: only seen signals). Up/Down while it is active move the selection.
 // Returns the selected entry on Enter, nullptr otherwise.
-[[nodiscard]] const SignalEntry* SignalSearchInput(SignalSearch& s, const Setup& setup, const char* hint,
+[[nodiscard]] const SignalEntry* SignalSearchInput(SignalSearch& search, const Setup& setup, const char* hint,
                                                      std::string& query, bool focus = false, const SignalSeen* seen = nullptr);
 
 // Ranked flat list, "Message.Signal [unit]" with the matched characters in the accent colour.
 // Click / j / k select, double-click or Enter (list focused) returns the entry. Draw it inside a child / popup of your size.
-[[nodiscard]] const SignalEntry* SignalSearchList(SignalSearch& s);
+[[nodiscard]] const SignalEntry* SignalSearchList(SignalSearch& search);

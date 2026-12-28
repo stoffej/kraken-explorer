@@ -21,9 +21,9 @@
 namespace
 {
 
-std::string TimeText(std::chrono::system_clock::time_point t)
+std::string TimeText(std::chrono::system_clock::time_point timestamp)
 {
-    return std::format("{:%H:%M:%S}", ToLocalTime(std::chrono::floor<std::chrono::seconds>(t)));
+    return std::format("{:%H:%M:%S}", ToLocalTime(std::chrono::floor<std::chrono::seconds>(timestamp)));
 }
 
 LogFilterLevel FilterLevel(LogLevel level)
@@ -47,14 +47,14 @@ ImVec4 LevelColor(LogFilterLevel level)
     }
 }
 
-bool LinePasses(const LogWindowState& s, LogFilterLevel level, const LogEntry& e)
+bool LinePasses(const LogWindowState& log_window, LogFilterLevel level, const LogEntry& log_entry)
 {
-    return s.show[static_cast<size_t>(level)] && SmartFind(e.text, s.query) != std::string_view::npos;
+    return log_window.show[static_cast<size_t>(level)] && SmartFind(log_entry.text, log_window.query) != std::string_view::npos;
 }
 
-// text with the bytes at pos (ascending) in hi. ponytail: splits at byte positions, so a
+// text with the bytes at pos (ascending) in highlight. ponytail: splits at byte positions, so a
 // non-ASCII query can cut a UTF-8 sequence; snap segment ends to code points if that matters.
-void TextHighlighted(std::string_view text, std::span<const int> pos, const ImVec4& hi)
+void TextHighlighted(std::string_view text, std::span<const int> pos, const ImVec4& highlight)
 {
     if (pos.empty())
     {
@@ -77,7 +77,7 @@ void TextHighlighted(std::string_view text, std::span<const int> pos, const ImVe
         }
         if (matched)
         {
-            ImGui::PushStyleColor(ImGuiCol_Text, hi);
+            ImGui::PushStyleColor(ImGuiCol_Text, highlight);
         }
         ImGui::TextUnformatted(text.data() + i, text.data() + j);
         if (matched)
@@ -101,64 +101,64 @@ void ExportLog(const std::string& path)
     const std::lock_guard lock(log.mutex);
     for (size_t i = 0; i < log.entries.size(); ++i)
     {
-        const LogEntry& e = LogEntryAt(log, i);
-        out << TimeText(e.time) << '\t' << LogLevelName(e.level) << '\t' << e.text << '\n';
+        const LogEntry& log_entry = LogEntryAt(log, i);
+        out << TimeText(log_entry.time) << '\t' << LogLevelName(log_entry.level) << '\t' << log_entry.text << '\n';
     }
 }
 
 } // namespace
 
-void LogWindowUpdate(LogWindowState& s, const LogState& log)
+void LogWindowUpdate(LogWindowState& log_window, const LogState& log)
 {
     constexpr size_t kCap = LogState::kCapacity;
-    s.level_ring.resize(kCap);
+    log_window.level_ring.resize(kCap);
     const uint64_t base = log.total - log.entries.size();
     // Lines that left the ring (wrapped out or cleared) leave the counts and rows.
-    if (base >= s.done)
+    if (base >= log_window.done)
     {
-        s.counts = {};
+        log_window.counts = {};
     }
     else
     {
-        for (uint64_t a = s.base; a < base; ++a)
+        for (uint64_t a = log_window.base; a < base; ++a)
         {
-            --s.counts[s.level_ring[a % kCap]];
+            --log_window.counts[log_window.level_ring[a % kCap]];
         }
     }
-    while (!s.rows.empty() && s.rows.front() < base)
+    while (!log_window.rows.empty() && log_window.rows.front() < base)
     {
-        s.rows.pop_front();
+        log_window.rows.pop_front();
     }
-    s.base = base;
-    if (s.query != s.applied_query || s.show != s.applied_show)
+    log_window.base = base;
+    if (log_window.query != log_window.applied_query || log_window.show != log_window.applied_show)
     {
-        s.rows.clear();
-        for (uint64_t a = base; a < s.done; ++a)
+        log_window.rows.clear();
+        for (uint64_t a = base; a < log_window.done; ++a)
         {
-            const LogEntry& e = LogEntryAt(log, a - base);
-            if (LinePasses(s, FilterLevel(e.level), e))
+            const LogEntry& log_entry = LogEntryAt(log, a - base);
+            if (LinePasses(log_window, FilterLevel(log_entry.level), log_entry))
             {
-                s.rows.push_back(a);
+                log_window.rows.push_back(a);
             }
         }
-        s.applied_query = s.query;
-        s.applied_show = s.show;
+        log_window.applied_query = log_window.query;
+        log_window.applied_show = log_window.show;
     }
-    for (uint64_t a = std::max(s.done, base); a < log.total; ++a)
+    for (uint64_t a = std::max(log_window.done, base); a < log.total; ++a)
     {
-        const LogEntry& e = LogEntryAt(log, a - base);
-        const LogFilterLevel level = FilterLevel(e.level);
-        s.level_ring[a % kCap] = static_cast<uint8_t>(level);
-        ++s.counts[static_cast<size_t>(level)];
-        if (LinePasses(s, level, e))
+        const LogEntry& log_entry = LogEntryAt(log, a - base);
+        const LogFilterLevel level = FilterLevel(log_entry.level);
+        log_window.level_ring[a % kCap] = static_cast<uint8_t>(level);
+        ++log_window.counts[static_cast<size_t>(level)];
+        if (LinePasses(log_window, level, log_entry))
         {
-            s.rows.push_back(a);
+            log_window.rows.push_back(a);
         }
     }
-    s.done = log.total;
+    log_window.done = log.total;
 }
 
-void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab)
+void DrawLogWindow(LogWindowState& log_window, const WorkspaceTab& tab)
 {
     if (!ImGui::Begin(WorkspaceWindowName(tab, "Log").c_str()))
     {
@@ -168,7 +168,7 @@ void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab)
     LogState& log = GetLogState();
     {
         const std::lock_guard lock(log.mutex);
-        LogWindowUpdate(s, log);
+        LogWindowUpdate(log_window, log);
     }
     if (IconTextButton("Clear", Icon::kEditClear))
     {
@@ -185,9 +185,9 @@ void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab)
     {
         std::string all;
         const std::lock_guard lock(log.mutex);
-        for (const uint64_t r : s.rows)
+        for (const uint64_t row_index : log_window.rows)
         {
-            all += row_text(LogEntryAt(log, r - s.base));
+            all += row_text(LogEntryAt(log, row_index - log_window.base));
         }
         ImGui::SetClipboardText(all.c_str());
     }
@@ -197,10 +197,10 @@ void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab)
     ImGui::SetItemTooltip("Save the log to a file");
     if (export_clicked)
     {
-        FileDialogOpen(s.export_dialog, FileDialogMode::kSave, "Export Logs", "",
+        FileDialogOpen(log_window.export_dialog, FileDialogMode::kSave, "Export Logs", "",
                          {{"Log Files (*.log)", "*.log"}, {"Text Files (*.txt)", "*.txt"}, {"All Files", "*"}});
     }
-    for (const auto& path : FileDialogDraw(s.export_dialog))
+    for (const auto& path : FileDialogDraw(log_window.export_dialog))
     {
         ExportLog(path);
     }
@@ -208,27 +208,27 @@ void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab)
     static constexpr std::array<const char*, kLogFilterLevels> kLevelNames{"Debug", "Info", "Warn", "Error"};
     for (size_t i = 0; i < kLogFilterLevels; ++i)
     {
-        const std::string label = std::format("{} {}##lvl{}", kLevelNames[i], s.counts[i], i);
+        const std::string label = std::format("{} {}##lvl{}", kLevelNames[i], log_window.counts[i], i);
         ImGui::SameLine();
-        const bool on = s.show[i];
-        ImGui::PushStyleColor(ImGuiCol_Text, on ? LevelColor(static_cast<LogFilterLevel>(i))
+        const bool shown = log_window.show[i];
+        ImGui::PushStyleColor(ImGuiCol_Text, shown ? LevelColor(static_cast<LogFilterLevel>(i))
                                                 : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(on ? ImGuiCol_ButtonHovered : ImGuiCol_FrameBg));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(shown ? ImGuiCol_ButtonHovered : ImGuiCol_FrameBg));
         if (ImGui::Button(label.c_str()))
         {
-            s.show[i] = !on;
+            log_window.show[i] = !shown;
         }
         ImGui::PopStyleColor(2);
-        ImGui::SetItemTooltip("%s %s lines", on ? "Hide" : "Show", kLevelNames[i]);
+        ImGui::SetItemTooltip("%s %s lines", shown ? "Hide" : "Show", kLevelNames[i]);
     }
     ImGui::SameLine();
-    if (s.focus_search)
+    if (log_window.focus_search)
     {
         ImGui::SetKeyboardFocusHere();
-        s.focus_search = false;
+        log_window.focus_search = false;
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##search", "Search (/)", &s.query);
+    ImGui::InputTextWithHint("##search", "Search (/)", &log_window.query);
 
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_RowBg
                                       | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable;
@@ -244,58 +244,58 @@ void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab)
         const bool at_bottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
         const ImVec4 highlight = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
         const std::lock_guard lock(log.mutex); // log calls from other threads wait one draw
-        LogWindowUpdate(s, log);             // Clear may have run since the update above
+        LogWindowUpdate(log_window, log);             // Clear may have run since the update above
         ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(s.rows.size()));
+        clipper.Begin(static_cast<int>(log_window.rows.size()));
         while (clipper.Step())
         {
             for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
             {
-                const LogEntry& e = LogEntryAt(log, s.rows[static_cast<size_t>(row)] - s.base);
+                const LogEntry& log_entry = LogEntryAt(log, log_window.rows[static_cast<size_t>(row)] - log_window.base);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::PushID(row);
-                ImGui::Selectable(TimeText(e.time).c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
+                ImGui::Selectable(TimeText(log_entry.time).c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
                 if (ImGui::BeginPopupContextItem("##row"))
                 {
                     if (ImGui::MenuItem("Copy line"))
                     {
-                        ImGui::SetClipboardText(row_text(e).c_str());
+                        ImGui::SetClipboardText(row_text(log_entry).c_str());
                     }
                     ImGui::EndPopup();
                 }
                 ImGui::PopID();
                 ImGui::TableNextColumn();
-                const std::string_view level = LogLevelName(e.level);
-                ImGui::TextColored(LevelColor(FilterLevel(e.level)), "%.*s", static_cast<int>(level.size()), level.data());
+                const std::string_view level = LogLevelName(log_entry.level);
+                ImGui::TextColored(LevelColor(FilterLevel(log_entry.level)), "%.*s", static_cast<int>(level.size()), level.data());
                 ImGui::TableNextColumn();
-                if (!s.query.empty())
+                if (!log_window.query.empty())
                 {
-                    s.positions.clear();
-                    const std::size_t at = SmartFind(e.text, s.query);
-                    for (std::size_t k = 0; at != std::string_view::npos && k < s.query.size(); ++k)
+                    log_window.positions.clear();
+                    const std::size_t match_start = SmartFind(log_entry.text, log_window.query);
+                    for (std::size_t k = 0; match_start != std::string_view::npos && k < log_window.query.size(); ++k)
                     {
-                        s.positions.push_back(static_cast<int>(at + k));
+                        log_window.positions.push_back(static_cast<int>(match_start + k));
                     }
                 }
-                TextHighlighted(e.text, s.query.empty() ? std::span<const int>{} : s.positions, highlight);
+                TextHighlighted(log_entry.text, log_window.query.empty() ? std::span<const int>{} : log_window.positions, highlight);
             }
         }
         const float row_h = ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f;
         int line = static_cast<int>(ImGui::GetScrollY() / row_h); // top visible line
-        int h = 0;
-        if (HandleVimNav(s.vim, line, static_cast<int>(s.rows.size()), static_cast<int>(ImGui::GetWindowHeight() / row_h),
-                    s.focus_search, h))
+        int h_delta = 0;
+        if (HandleVimNav(log_window.vim, line, static_cast<int>(log_window.rows.size()), static_cast<int>(ImGui::GetWindowHeight() / row_h),
+                    log_window.focus_search, h_delta))
         {
             ImGui::SetScrollY(static_cast<float>(line) * row_h);
         }
-        if (h != 0)
+        if (h_delta != 0)
         {
-            ImGui::SetScrollX(ImGui::GetScrollX() + static_cast<float>(h) * em * 4.0f);
+            ImGui::SetScrollX(ImGui::GetScrollX() + static_cast<float>(h_delta) * em * 4.0f);
         }
-        if (log.total != s.seen_total)
+        if (log.total != log_window.seen_total)
         {
-            s.seen_total = log.total;
+            log_window.seen_total = log.total;
             if (at_bottom)
             {
                 ImGui::SetScrollHereY(1.0f); // follow new lines unless scrolled up

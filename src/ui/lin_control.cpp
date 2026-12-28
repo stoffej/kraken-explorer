@@ -28,12 +28,12 @@ std::vector<LinRow> LinRows(App& app)
     std::vector<LinRow> out;
     for (SetupNetwork& net : app.setup.networks)
     {
-        for (SetupInterface& si : net.interfaces)
+        for (SetupInterface& setup_interface : net.interfaces)
         {
-            const int index = IfacesFind(app.ifaces, si.driver, si.name);
-            if (si.bus_type == BusType::kLin && index >= 0)
+            const int index = IfacesFind(app.ifaces, setup_interface.driver, setup_interface.name);
+            if (setup_interface.bus_type == BusType::kLin && index >= 0)
             {
-                out.push_back({index, &net, &si, std::format("{}: {}", net.name, si.name)});
+                out.push_back({index, &net, &setup_interface, std::format("{}: {}", net.name, setup_interface.name)});
             }
         }
     }
@@ -52,9 +52,9 @@ std::vector<const LinScheduleTable*> ScheduleTables(const SetupNetwork& net)
     std::vector<const LinScheduleTable*> out;
     for (const auto& db : net.lin_dbs)
     {
-        for (const LinScheduleTable& t : db->schedule_tables)
+        for (const LinScheduleTable& lin_schedule_table : db->schedule_tables)
         {
-            out.push_back(&t);
+            out.push_back(&lin_schedule_table);
         }
     }
     return out;
@@ -68,7 +68,7 @@ void DrawInterfaceRows(App& app)
         ImGui::TextDisabled("No LIN interfaces configured");
         return;
     }
-    const float px = ImGui::GetFontSize() / 15.0f;
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
     ImGui::BeginDisabled(!app.measuring);
     for (const LinRow& row : rows)
     {
@@ -79,10 +79,10 @@ void DrawInterfaceRows(App& app)
         const std::vector<const LinScheduleTable*> tables = ScheduleTables(*row.net);
         if (!tables.empty())
         {
-            ImGui::SameLine(160.0f * px);
+            ImGui::SameLine(160.0f * ui_scale);
             const std::size_t current = row.intf->lin_schedule_table_index;
             const char* preview = current < tables.size() ? tables[current]->name.c_str() : "-";
-            ImGui::SetNextItemWidth(150.0f * px);
+            ImGui::SetNextItemWidth(150.0f * ui_scale);
             if (ImGui::BeginCombo("##table", preview))
             {
                 for (std::size_t i = 0; i < tables.size(); ++i)
@@ -123,23 +123,23 @@ void SendRequest(App& app, const LinDiagRequest& req)
     }
 }
 
-void DrawRequests(App& app, LinControl& lc)
+void DrawRequests(App& app, LinControl& lin_control)
 {
     ImGui::TextUnformatted("Diagnostic Requests");
-    const float px = ImGui::GetFontSize() / 15.0f;
-    const float button_w = 90.0f * px;
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
+    const float button_w = 90.0f * ui_scale;
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
     if (ImGui::BeginTable("##requests", 1, kFlags, ImVec2(-button_w - ImGui::GetStyle().ItemSpacing.x, 0.0f)))
     {
-        for (int i = 0; i < static_cast<int>(lc.requests.size()); ++i)
+        for (int i = 0; i < static_cast<int>(lin_control.requests.size()); ++i)
         {
-            const LinDiagRequest& req = lc.requests[static_cast<std::size_t>(i)];
+            const LinDiagRequest& req = lin_control.requests[static_cast<std::size_t>(i)];
             ImGui::PushID(i);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            if (ImGui::Selectable(RequestLabel(app, req).c_str(), lc.selected == i, ImGuiSelectableFlags_AllowDoubleClick))
+            if (ImGui::Selectable(RequestLabel(app, req).c_str(), lin_control.selected == i, ImGuiSelectableFlags_AllowDoubleClick))
             {
-                lc.selected = i;
+                lin_control.selected = i;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                 {
                     SendRequest(app, req);
@@ -158,32 +158,32 @@ void DrawRequests(App& app, LinControl& lc)
     ImGui::BeginGroup();
     if (ImGui::Button("Add...", ImVec2(button_w, 0.0f)))
     {
-        DiagDialogOpen(lc.dialog, nullptr);
+        DiagDialogOpen(lin_control.dialog, nullptr);
     }
-    const bool has_selection = lc.selected >= 0 && lc.selected < static_cast<int>(lc.requests.size());
+    const bool has_selection = lin_control.selected >= 0 && lin_control.selected < static_cast<int>(lin_control.requests.size());
     ImGui::BeginDisabled(!has_selection);
     if (ImGui::Button("Edit...", ImVec2(button_w, 0.0f)))
     {
-        DiagDialogOpen(lc.dialog, &lc.requests[static_cast<std::size_t>(lc.selected)]);
+        DiagDialogOpen(lin_control.dialog, &lin_control.requests[static_cast<std::size_t>(lin_control.selected)]);
     }
     if (ImGui::Button("Remove", ImVec2(button_w, 0.0f)))
     {
-        lc.requests.erase(lc.requests.begin() + lc.selected);
-        lc.selected = -1;
+        lin_control.requests.erase(lin_control.requests.begin() + lin_control.selected);
+        lin_control.selected = -1;
     }
     ImGui::EndDisabled();
     ImGui::EndGroup();
 
     LinDiagRequest result;
-    if (DrawDiagDialog(app, lc.dialog, result))
+    if (DrawDiagDialog(app, lin_control.dialog, result))
     {
-        if (lc.dialog.editing && has_selection)
+        if (lin_control.dialog.editing && has_selection)
         {
-            lc.requests[static_cast<std::size_t>(lc.selected)] = std::move(result);
+            lin_control.requests[static_cast<std::size_t>(lin_control.selected)] = std::move(result);
         }
         else
         {
-            lc.requests.push_back(std::move(result));
+            lin_control.requests.push_back(std::move(result));
         }
     }
 }
@@ -236,15 +236,15 @@ bool DrawLinIfaceCombo(const char* id, App& app, uint16_t& iface)
     return DrawIfaceCombo(id, app, iface, BusType::kLin);
 }
 
-void DrawLinControl(App& app, const WorkspaceTab& tab, LinControl& lc)
+void DrawLinControl(App& app, const WorkspaceTab& tab, LinControl& lin_control)
 {
-    if (!lc.open)
+    if (!lin_control.open)
     {
         return;
     }
-    const float px = ImGui::GetFontSize() / 15.0f;
-    ImGui::SetNextWindowSize(ImVec2(480.0f * px, 360.0f * px), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin(WorkspaceWindowName(tab, "LIN Control").c_str(), &lc.open))
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
+    ImGui::SetNextWindowSize(ImVec2(480.0f * ui_scale, 360.0f * ui_scale), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin(WorkspaceWindowName(tab, "LIN Control").c_str(), &lin_control.open))
     {
         const float rows_h = ImGui::GetContentRegionAvail().y * 0.4f;
         if (ImGui::BeginChild("##rows", ImVec2(0.0f, rows_h), ImGuiChildFlags_None))
@@ -253,16 +253,16 @@ void DrawLinControl(App& app, const WorkspaceTab& tab, LinControl& lc)
         }
         ImGui::EndChild();
         ImGui::Separator();
-        DrawRequests(app, lc);
+        DrawRequests(app, lin_control);
     }
     ImGui::End();
 }
 
-void LinControlSaveXml(const LinControl& lc, const std::deque<Iface>& ifaces, pugi::xml_node el)
+void LinControlSaveXml(const LinControl& lin_control, const std::deque<Iface>& ifaces, pugi::xml_node element)
 {
-    for (const LinDiagRequest& req : lc.requests)
+    for (const LinDiagRequest& req : lin_control.requests)
     {
-        pugi::xml_node node = el.append_child("DiagRequest");
+        pugi::xml_node node = element.append_child("DiagRequest");
         node.append_attribute("name") = req.name.c_str();
         if (req.iface < ifaces.size())
         {
@@ -274,14 +274,14 @@ void LinControlSaveXml(const LinControl& lc, const std::deque<Iface>& ifaces, pu
     }
 }
 
-void LinControlLoadXml(LinControl& lc, const std::deque<Iface>& ifaces, pugi::xml_node el)
+void LinControlLoadXml(LinControl& lin_control, const std::deque<Iface>& ifaces, pugi::xml_node element)
 {
-    lc.requests.clear();
-    lc.selected = -1;
-    for (pugi::xml_node node : el.children("DiagRequest"))
+    lin_control.requests.clear();
+    lin_control.selected = -1;
+    for (pugi::xml_node node : element.children("DiagRequest"))
     {
         const int index = IfacesFind(ifaces, node.attribute("driver").as_string(), node.attribute("interface").as_string());
-        lc.requests.push_back({
+        lin_control.requests.push_back({
             .name = node.attribute("name").as_string(),
             .iface = static_cast<uint16_t>(index >= 0 ? index : UINT16_MAX),
             .nad = static_cast<uint8_t>(node.attribute("nad").as_uint()),

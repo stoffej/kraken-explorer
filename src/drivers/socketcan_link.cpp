@@ -36,11 +36,11 @@ namespace
 std::string IpExecutable()
 {
     std::error_code ec;
-    for (const char* p : {"/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"})
+    for (const char* path : {"/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"})
     {
-        if (std::filesystem::exists(p, ec))
+        if (std::filesystem::exists(path, ec))
         {
-            return p;
+            return path;
         }
     }
     return "ip";
@@ -52,26 +52,26 @@ std::string SamplePointArg(unsigned per_mille)
 }
 
 // `ip link set <name> up type can ...` with the bit timing of c (ip-link(8) CAN syntax).
-std::vector<std::string> CanUpArgs(const std::string& name, const IfaceConfig& c)
+std::vector<std::string> CanUpArgs(const std::string& name, const IfaceConfig& config)
 {
-    std::vector<std::string> up = {"link", "set", name, "up", "type", "can",
-                                   "bitrate", std::to_string(c.bitrate), "sample-point", SamplePointArg(c.sample_point)};
-    if (c.can_fd)
+    std::vector<std::string> args = {"link", "set", name, "up", "type", "can",
+                                   "bitrate", std::to_string(config.bitrate), "sample-point", SamplePointArg(config.sample_point)};
+    if (config.can_fd)
     {
-        up.insert(up.end(), {"dbitrate", std::to_string(c.fd_bitrate), "dsample-point",
-                             SamplePointArg(c.fd_sample_point), "fd", "on"});
+        args.insert(args.end(), {"dbitrate", std::to_string(config.fd_bitrate), "dsample-point",
+                             SamplePointArg(config.fd_sample_point), "fd", "on"});
     }
     // Always explicit: the kernel keeps a ctrlmode flag until told otherwise (auto-baud sets it).
-    up.insert(up.end(), {"listen-only", c.listen_only ? "on" : "off",
-                         "restart-ms", c.auto_restart ? std::to_string(c.auto_restart_ms) : "0"});
-    return up;
+    args.insert(args.end(), {"listen-only", config.listen_only ? "on" : "off",
+                         "restart-ms", config.auto_restart ? std::to_string(config.auto_restart_ms) : "0"});
+    return args;
 }
 
 } // namespace
 
-std::vector<std::string> IpLinkArgs(LinkOp op, const std::string& name, const IfaceConfig* timing)
+std::vector<std::string> IpLinkArgs(LinkOp link_op, const std::string& name, const IfaceConfig* timing)
 {
-    switch (op)
+    switch (link_op)
     {
     case LinkOp::kUp:
         if (timing)
@@ -130,9 +130,9 @@ IpResult IpResultClassify(int exit_code, std::string_view err) noexcept
     return IpResult::kFailed;
 }
 
-bool AutobaudHit(const BaudProbe& p) noexcept
+bool AutobaudHit(const BaudProbe& baud_probe) noexcept
 {
-    return p.frames >= 2 && p.errors == 0;
+    return baud_probe.frames >= 2 && baud_probe.errors == 0;
 }
 
 #ifndef __linux__

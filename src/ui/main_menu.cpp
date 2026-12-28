@@ -108,11 +108,11 @@ void Run(App& app, Command cmd)
 
 void MenuItem(App& app, Command cmd)
 {
-    const CommandInfo& ci = Info(cmd);
+    const CommandInfo& command_info = Info(cmd);
     const int chord = CommandChord(app.menu, cmd);
     const char* shortcut = chord != ImGuiKey_None ? ImGui::GetKeyChordName(chord) : nullptr;
     const bool selected = cmd == Command::kRecord && app.menu.record_armed;
-    if (ImGui::MenuItem(ci.label, shortcut, selected, Enabled(app, cmd)))
+    if (ImGui::MenuItem(command_info.label, shortcut, selected, Enabled(app, cmd)))
     {
         Run(app, cmd);
     }
@@ -269,23 +269,23 @@ void DrawMenuBar(App& app)
 
 // Start/Stop: theme colours (ThemeButton) with the theme's rounding; disabled they fall back to
 // the theme's normal disabled button.
-void PillButton(App& app, const char* label, Icon icon, Command cmd, const ThemeButton& c, float border, float px)
+void PillButton(App& app, const char* label, Icon icon, Command cmd, const ThemeButton& theme_button, float border, float ui_scale)
 {
-    const bool on = Enabled(app, cmd);
-    if (on)
+    const bool enabled = Enabled(app, cmd);
+    if (enabled)
     {
-        ThemePushButton(c);
+        ThemePushButton(theme_button);
     }
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(15.0f * px, ImGui::GetStyle().FramePadding.y));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, on ? border : ImGui::GetStyle().FrameBorderSize);
-    ImGui::BeginDisabled(!on);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(15.0f * ui_scale, ImGui::GetStyle().FramePadding.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, enabled ? border : ImGui::GetStyle().FrameBorderSize);
+    ImGui::BeginDisabled(!enabled);
     if (IconTextButton(label, icon))
     {
         Run(app, cmd);
     }
     ImGui::EndDisabled();
     ImGui::PopStyleVar(2);
-    if (on)
+    if (enabled)
     {
         ThemePopButton();
     }
@@ -293,9 +293,9 @@ void PillButton(App& app, const char* label, Icon icon, Command cmd, const Theme
 
 void CommandTooltip(const MainMenu& menu, Command cmd)
 {
-    const CommandInfo& ci = Info(cmd);
+    const CommandInfo& command_info = Info(cmd);
     const int chord = CommandChord(menu, cmd); // the user's binding, not the default
-    const char* label = ci.label;
+    const char* label = command_info.label;
     const auto hidden = std::string_view(label).find("##"); // "Graph View##widget"
     const int len = static_cast<int>(hidden == std::string_view::npos ? std::strlen(label) : hidden);
     if (chord == ImGuiKey_None)
@@ -357,13 +357,13 @@ void DrawRecordStatus(const App& app)
     }
 }
 
-constexpr const char* kRakenLabel = "Release the Kraken";
+constexpr const char* kKrakenLabel = "Release the Kraken";
 
 // SameLineOrWrap() with a wider gap, for the start of a button group.
 // A pill's width: IconTextButton with the pill's 15 px side padding.
-float PillWidth(const char* label, float px)
+float PillWidth(const char* label, float ui_scale)
 {
-    return IconTextButtonWidth(label) - ImGui::GetStyle().FramePadding.x * 2.0f + 30.0f * px;
+    return IconTextButtonWidth(label) - ImGui::GetStyle().FramePadding.x * 2.0f + 30.0f * ui_scale;
 }
 
 void GroupGap(float next_width, float gap)
@@ -379,16 +379,16 @@ void GroupGap(float next_width, float gap)
 // the bar takes the height its content needed last frame.
 void DrawControlBar(App& app)
 {
-    const float px = ImGui::GetFontSize() / 15.0f; // ThemeLoadFonts(15 * dpi)
-    const ImVec2 pad(8.0f * px, 4.0f * px);
+    const float ui_scale = ImGui::GetFontSize() / 15.0f; // ThemeLoadFonts(15 * dpi)
+    const ImVec2 pad(8.0f * ui_scale, 4.0f * ui_scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 5.0f * px));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 5.0f * ui_scale));
     constexpr const char* kName = "##control_bar";
     const ImGuiWindow* prev = ImGui::FindWindowByName(kName);
     // Last frame's cursor extent: ContentSize is only refreshed inside Begin(), one frame later.
     const float used = prev != nullptr ? prev->DC.CursorMaxPos.y - prev->DC.CursorStartPos.y : 0.0f;
     const float content = used > 0.0f ? used : ImGui::GetFrameHeight();
-    const float sea = 8.0f * px; // the water strip under the buttons
+    const float sea = 8.0f * ui_scale; // the water strip under the buttons
     const float height = content + pad.y * 2.0f + sea;
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
                                        | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollWithMouse;
@@ -397,31 +397,31 @@ void DrawControlBar(App& app)
         // Two layers: the buttons on top (1), the sea drawn after them goes underneath (0).
         ImGui::GetWindowDrawList()->ChannelsSplit(2);
         ImGui::GetWindowDrawList()->ChannelsSetCurrent(1);
-        const float group = 20.0f * px; // gap between button groups
+        const float group = 20.0f * ui_scale; // gap between button groups
         // The Start pill is 8 px taller: centre the normal buttons of its row on it.
-        const float dy = 4.0f * px;
+        const float button_offset_y = 4.0f * ui_scale;
         const float row_y = ImGui::GetCursorPosY();
-        ImGui::SetCursorPosY(row_y + dy);
+        ImGui::SetCursorPosY(row_y + button_offset_y);
         CommandButton(app, Command::kWorkspaceOpen, Icon::kDocumentOpen, "Open");
         SameLineOrWrap(CommandButtonWidth("Save"));
         CommandButton(app, Command::kWorkspaceSave, Icon::kDocumentSave, "Save");
-        GroupGap(PillWidth(kRakenLabel, px), group);
-        if (ImGui::GetCursorPosY() == row_y + dy)
+        GroupGap(PillWidth(kKrakenLabel, ui_scale), group);
+        if (ImGui::GetCursorPosY() == row_y + button_offset_y)
         {
             ImGui::SetCursorPosY(row_y); // the pill stayed on the first row
         }
         // Measurement Start/Stop: taller than every other button (frame padding 9 px instead of 5 px).
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 9.0f * px));
-        PillButton(app, kRakenLabel, Icon::kPlaybackStart, Command::kMeasurementStart, ThemeKrakenButton(), 2.0f * px, px);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 9.0f * ui_scale));
+        PillButton(app, kKrakenLabel, Icon::kPlaybackStart, Command::kMeasurementStart, ThemeKrakenButton(), 2.0f * ui_scale, ui_scale);
         ImGui::PopStyleVar();
         CommandTooltip(app.menu, Command::kMeasurementStart);
         const float pill_y = ImGui::GetItemRectMin().y - ImGui::GetWindowPos().y + ImGui::GetScrollY();
-        SameLineOrWrap(PillWidth("Stop", px));
+        SameLineOrWrap(PillWidth("Stop", ui_scale));
         if (ImGui::GetCursorPosY() == pill_y)
         {
-            ImGui::SetCursorPosY(pill_y + dy); // the rest of the row follows Stop's y through SameLine
+            ImGui::SetCursorPosY(pill_y + button_offset_y); // the rest of the row follows Stop's y through SameLine
         }
-        PillButton(app, "Stop", Icon::kPlaybackStop, Command::kMeasurementStop, ThemeStopButton(), 1.5f * px, px);
+        PillButton(app, "Stop", Icon::kPlaybackStop, Command::kMeasurementStop, ThemeStopButton(), 1.5f * ui_scale, ui_scale);
         CommandTooltip(app.menu, Command::kMeasurementStop);
 
         const char* setup = "Setup Interface...";
@@ -442,37 +442,37 @@ void DrawControlBar(App& app)
         // Sea level: the bar floats on water. Translucent water from the crest down to the
         // bottom edge, a long faint swell behind and a sharper crest in front, each the sum of
         // two sines so the waves are irregular.
-        const ImVec2 wp = ImGui::GetWindowPos();
-        const float x1 = wp.x + ImGui::GetWindowWidth();
-        const float bottom = wp.y + ImGui::GetWindowHeight();
+        const ImVec2 window_pos = ImGui::GetWindowPos();
+        const float end_x = window_pos.x + ImGui::GetWindowWidth();
+        const float bottom = window_pos.y + ImGui::GetWindowHeight();
         const float level = bottom - sea;
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->ChannelsSetCurrent(0);
-        const float step = 3.0f * px;
+        ImDrawList* draw_list = ImGui::GetWindowDrawList();
+        draw_list->ChannelsSetCurrent(0);
+        const float step = 3.0f * ui_scale;
         const auto swell = [&](float x)
-        { return level + (std::sin(x / (26.0f * px)) * 1.6f + std::sin(x / (9.0f * px) + 1.0f) * 1.0f) * px; };
+        { return level + (std::sin(x / (26.0f * ui_scale)) * 1.6f + std::sin(x / (9.0f * ui_scale) + 1.0f) * 1.0f) * ui_scale; };
         const auto crest = [&](float x)
-        { return level + (std::sin(x / (11.0f * px) + 2.0f) * 2.2f + std::sin(x / (31.0f * px)) * 1.2f) * px; };
-        const ImDrawListFlags aa = dl->Flags;
-        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill; // adjacent quads: AA would show seams
+        { return level + (std::sin(x / (11.0f * ui_scale) + 2.0f) * 2.2f + std::sin(x / (31.0f * ui_scale)) * 1.2f) * ui_scale; };
+        const ImDrawListFlags saved_flags = draw_list->Flags;
+        draw_list->Flags &= ~ImDrawListFlags_AntiAliasedFill; // adjacent quads: AA would show seams
         const ImU32 water = ImGui::GetColorU32(ImGuiCol_CheckMark, 0.22f);
-        for (float x = wp.x; x < x1; x += step)
+        for (float x = window_pos.x; x < end_x; x += step)
         {
-            const float xn = std::min(x + step, x1);
-            dl->AddQuadFilled(ImVec2(x, crest(x)), ImVec2(xn, crest(xn)), ImVec2(xn, bottom), ImVec2(x, bottom), water);
+            const float next_x = std::min(x + step, end_x);
+            draw_list->AddQuadFilled(ImVec2(x, crest(x)), ImVec2(next_x, crest(next_x)), ImVec2(next_x, bottom), ImVec2(x, bottom), water);
         }
-        dl->Flags = aa;
-        for (float x = wp.x; x <= x1; x += step)
+        draw_list->Flags = saved_flags;
+        for (float x = window_pos.x; x <= end_x; x += step)
         {
-            dl->PathLineTo(ImVec2(x, swell(x)));
+            draw_list->PathLineTo(ImVec2(x, swell(x)));
         }
-        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.35f), ImDrawFlags_None, 1.0f * px);
-        for (float x = wp.x; x <= x1; x += step)
+        draw_list->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.35f), ImDrawFlags_None, 1.0f * ui_scale);
+        for (float x = window_pos.x; x <= end_x; x += step)
         {
-            dl->PathLineTo(ImVec2(x, crest(x)));
+            draw_list->PathLineTo(ImVec2(x, crest(x)));
         }
-        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.85f), ImDrawFlags_None, 1.5f * px);
-        dl->ChannelsMerge();
+        draw_list->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.85f), ImDrawFlags_None, 1.5f * ui_scale);
+        draw_list->ChannelsMerge();
     }
     ImGui::End();
     ImGui::PopStyleVar(2);
@@ -530,10 +530,10 @@ void DrawGetStarted(App& app)
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.5f * ImGui::GetFontSize());
         ImGui::TextUnformatted("Hi! Three steps to your first frames:");
         // Three steps, one way each; everything else is in the manual and the "?" overlay.
-        const auto step = [](int n, const char* text)
+        const auto step = [](int number, const char* text)
         {
             ImGui::Spacing();
-            ImGui::Text("%d.  %s", n, text);
+            ImGui::Text("%d.  %s", number, text);
         };
         step(1, "Connect a CAN interface. These were found:");
         ImGui::Indent();
@@ -564,7 +564,7 @@ void DrawGetStarted(App& app)
         step(2, "Start listening. Frames show up in the Trace window.");
         ImGui::Indent();
         ImGui::BeginDisabled(!Enabled(app, Command::kMeasurementStart));
-        if (ImGui::Button(kRakenLabel))
+        if (ImGui::Button(kKrakenLabel))
         {
             Run(app, Command::kMeasurementStart); // taken by AppFrame right after the menu, later this frame
             ImGui::CloseCurrentPopup();
@@ -589,9 +589,9 @@ void DrawGetStarted(App& app)
             int network = app.setup.networks.empty() ? -1 : 0;
             for (std::size_t n = 0; n < app.setup.networks.size(); ++n)
             {
-                for (const SetupInterface& si : app.setup.networks[n].interfaces)
+                for (const SetupInterface& setup_interface : app.setup.networks[n].interfaces)
                 {
-                    network = si.name == "vcan0" ? static_cast<int>(n) : network;
+                    network = setup_interface.name == "vcan0" ? static_cast<int>(n) : network;
                 }
             }
             TraceWindowAddDatabases(app, network, {ExamplesDir() + "/tentacle.dbc"});
@@ -763,8 +763,8 @@ Command CommandByLabel(std::string_view label) noexcept
 {
     for (std::size_t i = 0; i < kCommandInfo.size(); ++i)
     {
-        const std::string_view l = kCommandInfo[i].label;
-        if (l.substr(0, l.find("##")) == label)
+        const std::string_view entry_label = kCommandInfo[i].label;
+        if (entry_label.substr(0, entry_label.find("##")) == label)
         {
             return static_cast<Command>(i);
         }

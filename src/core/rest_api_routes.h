@@ -33,7 +33,7 @@ struct App;
 std::optional<std::string> RestSetupRoutes(App& app, std::string_view method, std::string_view path,
                                              std::string_view body, int& status);
 // Replay, trace filter, value search hits / raw search.
-std::optional<std::string> RestReplayRoutes(App& app, std::string_view method, std::string_view path,
+std::optional<std::string> RestReplayRoutes(App& app, std::string_view method, std::string_view full_path,
                                               std::string_view body, int& status);
 // Generator, macros, scripts, workspaces, graph export, convert.
 std::optional<std::string> RestControlRoutes(App& app, std::string_view method, std::string_view path,

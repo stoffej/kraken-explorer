@@ -82,11 +82,11 @@ void ToggleRun(TxGenerator& gen, TxCyclic& row, bool measuring)
     const bool target = !row.enabled;
     if (row.selected)
     {
-        for (TxCyclic& r : gen.rows)
+        for (TxCyclic& tx_cyclic : gen.rows)
         {
-            if (r.selected)
+            if (tx_cyclic.selected)
             {
-                SetEnabled(gen, r, target, measuring);
+                SetEnabled(gen, tx_cyclic, target, measuring);
             }
         }
     }
@@ -103,31 +103,31 @@ void ToggleRun(TxGenerator& gen, TxCyclic& row, bool measuring)
 
 // Rows an action applies to: the selected ones, else the current one.
 template <class F>
-void ForTargets(TxGenerator& gen, F&& fn)
+void ForTargets(TxGenerator& gen, F&& f)
 {
     bool any = false;
     for (TxCyclic& row : gen.rows)
     {
         if (row.selected)
         {
-            fn(row);
+            f(row);
             any = true;
         }
     }
     if (!any && gen.current >= 0 && gen.current < static_cast<int>(gen.rows.size()))
     {
-        fn(gen.rows[static_cast<std::size_t>(gen.current)]);
+        f(gen.rows[static_cast<std::size_t>(gen.current)]);
     }
 }
 
 // A button in a theme_*_button() style; disabled (on == false) it is the theme's normal disabled button.
-bool ThemedButton(const char* label, const ThemeButton& c, bool on = true)
+bool ThemedButton(const char* label, const ThemeButton& theme_button, bool enabled = true)
 {
-    if (!on)
+    if (!enabled)
     {
         return ImGui::Button(label);
     }
-    ThemePushButton(c);
+    ThemePushButton(theme_button);
     const bool pressed = ImGui::Button(label);
     ThemePopButton();
     return pressed;
@@ -136,36 +136,36 @@ bool ThemedButton(const char* label, const ThemeButton& c, bool on = true)
 // Outlined ▶ (Kraken style, start) / ■ (Stop style) toggle, filled on hover like the Qt buttons.
 bool StatusButton(bool running)
 {
-    const float h = ImGui::GetFrameHeight();
-    const ImVec2 size(h * 1.6f, h);
-    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const float height = ImGui::GetFrameHeight();
+    const ImVec2 size(height * 1.6f, height);
+    const ImVec2 top_left = ImGui::GetCursorScreenPos();
     const bool pressed = ImGui::InvisibleButton("##status", size);
     const bool hovered = ImGui::IsItemHovered(); // false while disabled
-    const ThemeButton t = running ? ThemeStopButton() : ThemeKrakenButton();
+    const ThemeButton theme_button = running ? ThemeStopButton() : ThemeKrakenButton();
     const auto col = [alpha = ImGui::GetStyle().Alpha](unsigned hex)
     {
-        ImVec4 c = ImGui::ColorConvertU32ToFloat4(ThemeU32(hex));
-        c.w = alpha;
-        return ImGui::ColorConvertFloat4ToU32(c);
+        ImVec4 color = ImGui::ColorConvertU32ToFloat4(ThemeU32(hex));
+        color.w = alpha;
+        return ImGui::ColorConvertFloat4ToU32(color);
     };
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 b(a.x + size.x, a.y + size.y);
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 bottom_right(top_left.x + size.x, top_left.y + size.y);
     const float rounding = ImGui::GetStyle().FrameRounding;
     if (hovered)
     {
-        dl->AddRectFilled(a, b, col(t.hover), rounding);
+        draw_list->AddRectFilled(top_left, bottom_right, col(theme_button.hover), rounding);
     }
-    dl->AddRect(a, b, col(t.border), rounding);
-    const ImU32 glyph = col(hovered ? t.text : t.border);
-    const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
-    const float r = h * 0.22f;
+    draw_list->AddRect(top_left, bottom_right, col(theme_button.border), rounding);
+    const ImU32 glyph = col(hovered ? theme_button.text : theme_button.border);
+    const ImVec2 center((top_left.x + bottom_right.x) * 0.5f, (top_left.y + bottom_right.y) * 0.5f);
+    const float radius = height * 0.22f;
     if (running)
     {
-        dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), glyph);
+        draw_list->AddRectFilled(ImVec2(center.x - radius, center.y - radius), ImVec2(center.x + radius, center.y + radius), glyph);
     }
     else
     {
-        dl->AddTriangleFilled(ImVec2(c.x - r, c.y - r * 1.15f), ImVec2(c.x - r, c.y + r * 1.15f), ImVec2(c.x + r * 1.2f, c.y), glyph);
+        draw_list->AddTriangleFilled(ImVec2(center.x - radius, center.y - radius * 1.15f), ImVec2(center.x - radius, center.y + radius * 1.15f), ImVec2(center.x + radius * 1.2f, center.y), glyph);
     }
     ImGui::SetItemTooltip(running ? "Stop" : "Start");
     return pressed;
@@ -179,9 +179,9 @@ void DrawSignalValue(const CanDbMessage& db, const CanDbSignal& sig, BusMessage&
 {
     const uint64_t raw = CanSignalExtractRaw(sig, msg);
     char buf[32];
-    const auto fmt = [&buf](uint64_t v)
+    const auto fmt = [&buf](uint64_t number)
     {
-        *std::format_to_n(buf, sizeof(buf) - 1, "{}", v).out = '\0';
+        *std::format_to_n(buf, sizeof(buf) - 1, "{}", number).out = '\0';
         return buf;
     };
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -207,8 +207,8 @@ void DrawSignalValue(const CanDbMessage& db, const CanDbSignal& sig, BusMessage&
         {
             for (auto s = db.signals.begin(); s != db.signals.end(); ++s)
             {
-                const bool first = s->is_muxed && std::none_of(db.signals.begin(), s, [&](const CanDbSignal& o)
-                                                                { return o.is_muxed && o.mux_value == s->mux_value; });
+                const bool first = s->is_muxed && std::none_of(db.signals.begin(), s, [&](const CanDbSignal& signal)
+                                                                { return signal.is_muxed && signal.mux_value == s->mux_value; });
                 if (first && ImGui::Selectable(fmt(s->mux_value), s->mux_value == raw) && s->mux_value != raw)
                 {
                     CanSignalInjectRaw(sig, msg, s->mux_value);
@@ -229,16 +229,16 @@ void DrawSignalValue(const CanDbMessage& db, const CanDbSignal& sig, BusMessage&
 // current multiplexer value selects).
 void DrawRowDetails(App& app, TxGenerator& gen, TxCyclic& row)
 {
-    const float px = ImGui::GetFontSize() / 15.0f;
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
     if (row.trigger == TxTrigger::kOnReceive)
     {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("On");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(150.0f * px);
+        ImGui::SetNextItemWidth(150.0f * ui_scale);
         gen.rx_dirty |= DrawIfaceCombo("##rx_iface", app, row.rx_iface);
-        SameLineOrWrap(90.0f * px);
-        ImGui::SetNextItemWidth(90.0f * px);
+        SameLineOrWrap(90.0f * ui_scale);
+        ImGui::SetNextItemWidth(90.0f * ui_scale);
         if (ImGui::InputScalar("##rx_id", ImGuiDataType_U32, &row.rx_id, nullptr, nullptr, "%03X",
                                ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase))
         {
@@ -252,11 +252,11 @@ void DrawRowDetails(App& app, TxGenerator& gen, TxCyclic& row)
             row.rx_id &= row.rx_extended ? kCanIdMaskExtended : kCanIdMaskStandard;
             gen.rx_dirty = true;
         }
-        SameLineOrWrap(ImGui::CalcTextSize("Delay (ms)").x + 90.0f * px);
+        SameLineOrWrap(ImGui::CalcTextSize("Delay (ms)").x + 90.0f * ui_scale);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Delay (ms)");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(90.0f * px);
+        ImGui::SetNextItemWidth(90.0f * ui_scale);
         if (ImGui::InputInt("##delay", &row.delay_ms, 0))
         {
             row.delay_ms = std::clamp(row.delay_ms, 0, 600000);
@@ -321,7 +321,7 @@ TxCyclic RowFromDb(const TxGenerator& gen, const CanDbMessage& db)
 
 void DrawAvailable(App& app, TxGenerator& gen)
 {
-    const float px = ImGui::GetFontSize() / 15.0f;
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
     const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
     ImGui::SeparatorText("Available Messages (DBC)");
 
@@ -330,8 +330,8 @@ void DrawAvailable(App& app, TxGenerator& gen)
     // add and edit in Message View.
     const auto uses_iface = [&](const SetupNetwork& net)
     {
-        return std::ranges::any_of(net.interfaces, [&](const SetupInterface& si)
-                                   { return IfacesFind(app.ifaces, si.driver, si.name) == gen.iface; });
+        return std::ranges::any_of(net.interfaces, [&](const SetupInterface& setup_interface)
+                                   { return IfacesFind(app.ifaces, setup_interface.driver, setup_interface.name) == gen.iface; });
     };
     const bool any_network = std::ranges::any_of(app.setup.networks, uses_iface);
     std::vector<const CanDbMessage*> messages;
@@ -387,9 +387,9 @@ void DrawAvailable(App& app, TxGenerator& gen)
             }
             // Best match first; equal scores (and an empty search) keep the database order.
             std::ranges::stable_sort(scored, std::greater{}, &std::pair<int, const CanDbMessage*>::first);
-            for (const auto& [score, m] : scored)
+            for (const auto& [score, match] : scored)
             {
-                shown.push_back(m);
+                shown.push_back(match);
             }
             // j/k/gg/G move the cursor (layout_msg) and select it alone; Enter adds it.
             const int count = static_cast<int>(shown.size());
@@ -415,16 +415,16 @@ void DrawAvailable(App& app, TxGenerator& gen)
             if (ImGui::BeginTable("##avail", 2, kFlags, ImVec2(0.0f, body_h())))
             {
                 ImGui::TableSetupScrollFreeze(0, 1);
-                ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 90.0f * px);
+                ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 90.0f * ui_scale);
                 ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
                 ImGui::TableHeadersRow();
-                for (const CanDbMessage* m : shown)
+                for (const CanDbMessage* message : shown)
                 {
-                    const std::string id = std::format("0x{:03X}", m->raw_id & kCanIdMaskExtended);
+                    const std::string id = std::format("0x{:03X}", message->raw_id & kCanIdMaskExtended);
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
-                    const bool selected = std::ranges::find(gen.avail_selected, m) != gen.avail_selected.end();
-                    ImGui::PushID(m);
+                    const bool selected = std::ranges::find(gen.avail_selected, message) != gen.avail_selected.end();
+                    ImGui::PushID(message);
                     if (ImGui::Selectable(id.c_str(), selected,
                                           ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
                     {
@@ -432,31 +432,31 @@ void DrawAvailable(App& app, TxGenerator& gen)
                         {
                             if (selected)
                             {
-                                std::erase(gen.avail_selected, m);
+                                std::erase(gen.avail_selected, message);
                             }
                             else
                             {
-                                gen.avail_selected.push_back(m);
+                                gen.avail_selected.push_back(message);
                             }
                         }
                         else
                         {
-                            gen.avail_selected.assign(1, m);
+                            gen.avail_selected.assign(1, message);
                         }
-                        gen.layout_msg = m;
+                        gen.layout_msg = message;
                         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                         {
-                            add = m;
+                            add = message;
                         }
                     }
-                    VimYankTableRow({{.label = "ID", .text = id}, {.label = "Name", .text = m->name}}, true);
-                    if (moved && m == gen.layout_msg)
+                    VimYankTableRow({{.label = "ID", .text = id}, {.label = "Name", .text = message->name}}, true);
+                    if (moved && message == gen.layout_msg)
                     {
                         ImGui::SetScrollHereY();
                     }
                     ImGui::PopID();
                     ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(m->name.c_str());
+                    ImGui::TextUnformatted(message->name.c_str());
                 }
                 VimYankEndTable();
                 if (add != nullptr)
@@ -473,7 +473,7 @@ void DrawAvailable(App& app, TxGenerator& gen)
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Zoom:");
             ImGui::SameLine();
-            ImGui::SetNextItemWidth(160.0f * px);
+            ImGui::SetNextItemWidth(160.0f * ui_scale);
             ImGui::SliderInt("##zoom", &gen.zoom, 30, 120);
             if (ImGui::BeginChild("##layout", ImVec2(0.0f, body_h()), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
             {
@@ -489,9 +489,9 @@ void DrawAvailable(App& app, TxGenerator& gen)
     ImGui::BeginDisabled(gen.avail_selected.empty());
     if (ImGui::Button("Add DBC Message"))
     {
-        for (const CanDbMessage* m : gen.avail_selected)
+        for (const CanDbMessage* message : gen.avail_selected)
         {
-            gen.rows.push_back(RowFromDb(gen, *m));
+            gen.rows.push_back(RowFromDb(gen, *message));
         }
         gen.current = static_cast<int>(gen.rows.size()) - 1; // Message View shows the last added
         gen.rx_dirty = true;
@@ -501,16 +501,16 @@ void DrawAvailable(App& app, TxGenerator& gen)
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("ID (Hex):");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f * px);
+    ImGui::SetNextItemWidth(90.0f * ui_scale);
     ImGui::InputScalar("##manual_id", ImGuiDataType_U32, &gen.manual_id, nullptr, nullptr, "%03X",
                        ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase);
     gen.manual_id = std::min(gen.manual_id, kCanIdMaskExtended);
     const ImGuiStyle& style = ImGui::GetStyle();
-    SameLineOrWrap(ImGui::CalcTextSize("DLC:").x + style.ItemSpacing.x + 90.0f * px);
+    SameLineOrWrap(ImGui::CalcTextSize("DLC:").x + style.ItemSpacing.x + 90.0f * ui_scale);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("DLC:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f * px);
+    ImGui::SetNextItemWidth(90.0f * ui_scale);
     ImGui::InputInt("##manual_dlc", &gen.manual_dlc);
     gen.manual_dlc = std::clamp(gen.manual_dlc, 0, kBusMaxDataBytes);
     SameLineOrWrap(ButtonWidth("Add Manual"));
@@ -533,7 +533,7 @@ void DrawAvailable(App& app, TxGenerator& gen)
 
 void DrawActive(App& app, TxGenerator& gen, bool root_focused)
 {
-    const float px = ImGui::GetFontSize() / 15.0f;
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
     ImGui::SeparatorText("Active Cyclic Transmissions");
     // Keys go here when this box or the bare Generator window (e.g. after Ctrl+w) has focus:
     // j/k/gg/G move the current row (selected alone), Enter expands it, Space is its ▶/■.
@@ -547,9 +547,9 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
     gen.focus_search |= focus_search;
     if (moved)
     {
-        for (TxCyclic& r : gen.rows)
+        for (TxCyclic& tx_cyclic : gen.rows)
         {
-            r.selected = false;
+            tx_cyclic.selected = false;
         }
         TxCyclic& row = gen.rows[static_cast<std::size_t>(cur)];
         row.selected = true;
@@ -576,13 +576,13 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
     if (ImGui::BeginTable("##active", 7, kFlags, ImVec2(0.0f, -footer)))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 50.0f * px);
-        ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 90.0f * px);
+        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 50.0f * ui_scale);
+        ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 90.0f * ui_scale);
         ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthFixed, 110.0f * px);
-        ImGui::TableSetupColumn("DLC", ImGuiTableColumnFlags_WidthFixed, 40.0f * px);
-        ImGui::TableSetupColumn("Trigger", ImGuiTableColumnFlags_WidthFixed, 100.0f * px);
-        ImGui::TableSetupColumn("Interval (ms)", ImGuiTableColumnFlags_WidthFixed, 100.0f * px);
+        ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthFixed, 110.0f * ui_scale);
+        ImGui::TableSetupColumn("DLC", ImGuiTableColumnFlags_WidthFixed, 40.0f * ui_scale);
+        ImGui::TableSetupColumn("Trigger", ImGuiTableColumnFlags_WidthFixed, 100.0f * ui_scale);
+        ImGui::TableSetupColumn("Interval (ms)", ImGuiTableColumnFlags_WidthFixed, 100.0f * ui_scale);
         ImGui::TableHeadersRow();
         for (std::size_t i = 0; i < gen.rows.size(); ++i)
         {
@@ -684,11 +684,11 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
                 // Applies to the whole selection when the edited row is part of it.
                 if (row.selected)
                 {
-                    for (TxCyclic& r : gen.rows)
+                    for (TxCyclic& tx_cyclic : gen.rows)
                     {
-                        if (r.selected)
+                        if (tx_cyclic.selected)
                         {
-                            SetInterval(gen, r, interval);
+                            SetInterval(gen, tx_cyclic, interval);
                         }
                     }
                 }
@@ -703,10 +703,10 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
                 // first cell to the table's right edge, with the cell clipping widened to match.
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                const ImVec2 at = ImGui::GetCursorScreenPos();
-                const float width = std::max(table_right - at.x - ImGui::GetStyle().CellPadding.x * 2.0f, 1.0f);
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                ImGui::PushClipRect({at.x, dl->GetClipRectMin().y}, {at.x + width, dl->GetClipRectMax().y}, false);
+                const ImVec2 cell_origin = ImGui::GetCursorScreenPos();
+                const float width = std::max(table_right - cell_origin.x - ImGui::GetStyle().CellPadding.x * 2.0f, 1.0f);
+                ImDrawList* draw_list = ImGui::GetWindowDrawList();
+                ImGui::PushClipRect({cell_origin.x, draw_list->GetClipRectMin().y}, {cell_origin.x + width, draw_list->GetClipRectMax().y}, false);
                 if (ImGui::BeginChild("##details", {width, 0.0f}, ImGuiChildFlags_AutoResizeY,
                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground))
                 {
@@ -721,12 +721,12 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
     }
 
     // Edit dialog (double-click on a row): the Message View editor on a copy, OK applies it.
-    const float h = ImGui::GetFrameHeightWithSpacing();
+    const float footer_height = ImGui::GetFrameHeightWithSpacing();
     if (open_edit)
     {
         ImGui::OpenPopup("Edit Message###edit");
     }
-    ImGui::SetNextWindowSize(ImVec2(750.0f * px, 480.0f * px), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(750.0f * ui_scale, 480.0f * ui_scale), ImGuiCond_Appearing);
     bool edit_open = true; // the title bar's X = Cancel
     if (ImGui::BeginPopupModal("Edit Message###edit", &edit_open))
     {
@@ -735,7 +735,7 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
         {
             const TxCyclic& row = gen.rows[static_cast<std::size_t>(gen.edit_row)];
             ImGui::Text("Edit Message: 0x%03X - %s", row.msg.id, row.name.c_str());
-            if (ImGui::BeginChild("##editor", ImVec2(0.0f, -h)))
+            if (ImGui::BeginChild("##editor", ImVec2(0.0f, -footer_height)))
             {
                 DrawRawTx(app, gen.edit_msg, row.db);
             }
@@ -775,11 +775,11 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
         ForTargets(gen, [&](TxCyclic& r) { std::generate_n(r.msg.data.begin(), r.msg.len, [&] { return static_cast<uint8_t>(rng()); }); });
     }
     ImGui::SetItemTooltip("Randomize data bytes for selected messages");
-    SameLineOrWrap(ImGui::CalcTextSize("Interval:").x + style.ItemSpacing.x + 110.0f * px);
+    SameLineOrWrap(ImGui::CalcTextSize("Interval:").x + style.ItemSpacing.x + 110.0f * ui_scale);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Interval:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(110.0f * px);
+    ImGui::SetNextItemWidth(110.0f * ui_scale);
     if (ImGui::InputInt("##interval_all", &gen.interval_ms, 10, 100))
     {
         gen.interval_ms = std::clamp(gen.interval_ms, 1, 60000);
@@ -808,7 +808,7 @@ void DrawActive(App& app, TxGenerator& gen, bool root_focused)
         const bool any = std::ranges::any_of(gen.rows, [](const TxCyclic& r) { return r.selected; });
         if (any)
         {
-            std::erase_if(gen.rows, [](const TxCyclic& r) { return r.selected; });
+            std::erase_if(gen.rows, [](const TxCyclic& tx_cyclic) { return tx_cyclic.selected; });
         }
         else if (gen.current >= 0 && gen.current < static_cast<int>(gen.rows.size()))
         {
@@ -883,13 +883,13 @@ void TxGeneratorOnRx(TxGenerator& gen, std::span<const BusMessage> msgs, TxClock
         return;
     }
     bool armed = false;
-    for (const BusMessage& m : msgs)
+    for (const BusMessage& message : msgs)
     {
-        if (HasFlag(m, bus_flag::kTx) || IsErrorFrame(m))
+        if (HasFlag(message, bus_flag::kTx) || IsErrorFrame(message))
         {
             continue; // our own sends must not re-trigger
         }
-        const auto [first, last] = gen.rx_index.equal_range(TxRxKey(m.iface, m.id, HasFlag(m, bus_flag::kExtended)));
+        const auto [first, last] = gen.rx_index.equal_range(TxRxKey(message.iface, message.id, HasFlag(message, bus_flag::kExtended)));
         for (auto it = first; it != last; ++it)
         {
             TxCyclic& row = gen.rows[it->second];
@@ -900,7 +900,7 @@ void TxGeneratorOnRx(TxGenerator& gen, std::span<const BusMessage> msgs, TxClock
                 row.pending = true;
                 // The delay runs from reception, not from this UI frame (up to a frame later).
                 // An age beyond kMaxRxAge means the timestamp is not live (replayed file): ignore it.
-                std::chrono::nanoseconds age{wall_now_ns - m.ts_ns};
+                std::chrono::nanoseconds age{wall_now_ns - message.ts_ns};
                 if (age < std::chrono::nanoseconds::zero() || age > kMaxRxAge)
                 {
                     age = {};
@@ -1017,9 +1017,9 @@ void DrawTxGenerator(App& app, const WorkspaceTab& tab, TxGenerator& gen)
     {
         for (const SetupNetwork& net : app.setup.networks)
         {
-            for (const SetupInterface& si : net.interfaces)
+            for (const SetupInterface& setup_interface : net.interfaces)
             {
-                if (const int index = IfacesFind(app.ifaces, si.driver, si.name); index >= 0 && gen.iface >= app.ifaces.size())
+                if (const int index = IfacesFind(app.ifaces, setup_interface.driver, setup_interface.name); index >= 0 && gen.iface >= app.ifaces.size())
                 {
                     gen.iface = static_cast<uint16_t>(index);
                 }
@@ -1029,19 +1029,19 @@ void DrawTxGenerator(App& app, const WorkspaceTab& tab, TxGenerator& gen)
 
     if (ImGui::Begin(WorkspaceWindowName(tab, "Generator View").c_str()))
     {
-        const float px = ImGui::GetFontSize() / 15.0f;
+        const float ui_scale = ImGui::GetFontSize() / 15.0f;
         const bool root_focused = ImGui::IsWindowFocused(); // the window itself, none of its children
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Interface:");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(std::min(220.0f * px, ImGui::GetContentRegionAvail().x));
+        ImGui::SetNextItemWidth(std::min(220.0f * ui_scale, ImGui::GetContentRegionAvail().x));
         DrawIfaceCombo("##gen_iface", app, gen.iface);
 
         // Side by side like the Qt window; stacked when too narrow for both control rows (T48),
         // the list then gets at least room for a few rows above its wrapped controls.
         // Separate ids: the resizable side-by-side child keeps its first size per id.
         const ImVec2 avail = ImGui::GetContentRegionAvail();
-        const bool stacked = avail.x < 700.0f * px;
+        const bool stacked = avail.x < 700.0f * ui_scale;
         // Proportional split so the Active box (and its Add'ed rows) never falls below the
         // fold; the children scroll when a short panel cannot fit their content.
         const float list_h = avail.y * 0.55f;
@@ -1094,31 +1094,31 @@ void TxGeneratorSaveXml(const TxGenerator& gen, const std::deque<Iface>& ifaces,
 {
     for (const TxCyclic& row : gen.rows)
     {
-        const BusMessage& m = row.msg;
+        const BusMessage& message = row.msg;
         std::string data;
-        AppendHexBytes(data, std::span(m.data).first(m.len), " ");
-        pugi::xml_node f = el.append_child("frame");
-        f.append_attribute("id") = std::format("0x{:X}", m.id).c_str();
-        f.append_attribute("name") = row.name.c_str();
-        f.append_attribute("dlc") = m.len;
-        f.append_attribute("extended") = HasFlag(m, bus_flag::kExtended) ? 1 : 0;
-        f.append_attribute("fd") = HasFlag(m, bus_flag::kFd) ? 1 : 0;
-        f.append_attribute("brs") = HasFlag(m, bus_flag::kBrs) ? 1 : 0;
-        f.append_attribute("interval") = row.interval_ms;
-        f.append_attribute("interface") = m.iface < ifaces.size() ? ifaces[m.iface].info.name.c_str() : "";
-        f.append_attribute("driver") = m.iface < ifaces.size() && ifaces[m.iface].ops != nullptr ? ifaces[m.iface].ops->name : "";
-        f.append_attribute("data") = data.c_str();
+        AppendHexBytes(data, std::span(message.data).first(message.len), " ");
+        pugi::xml_node element = el.append_child("frame");
+        element.append_attribute("id") = std::format("0x{:X}", message.id).c_str();
+        element.append_attribute("name") = row.name.c_str();
+        element.append_attribute("dlc") = message.len;
+        element.append_attribute("extended") = HasFlag(message, bus_flag::kExtended) ? 1 : 0;
+        element.append_attribute("fd") = HasFlag(message, bus_flag::kFd) ? 1 : 0;
+        element.append_attribute("brs") = HasFlag(message, bus_flag::kBrs) ? 1 : 0;
+        element.append_attribute("interval") = row.interval_ms;
+        element.append_attribute("interface") = message.iface < ifaces.size() ? ifaces[message.iface].info.name.c_str() : "";
+        element.append_attribute("driver") = message.iface < ifaces.size() && ifaces[message.iface].ops != nullptr ? ifaces[message.iface].ops->name : "";
+        element.append_attribute("data") = data.c_str();
         if (row.trigger != TxTrigger::kCyclic)
         {
-            f.append_attribute("trigger") = row.trigger == TxTrigger::kManual ? "manual" : "receive";
+            element.append_attribute("trigger") = row.trigger == TxTrigger::kManual ? "manual" : "receive";
         }
         if (row.trigger == TxTrigger::kOnReceive)
         {
-            f.append_attribute("rx_id") = std::format("0x{:X}", row.rx_id).c_str();
-            f.append_attribute("rx_extended") = row.rx_extended ? 1 : 0;
-            f.append_attribute("rx_interface") = row.rx_iface < ifaces.size() ? ifaces[row.rx_iface].info.name.c_str() : "";
-            f.append_attribute("rx_driver") = row.rx_iface < ifaces.size() && ifaces[row.rx_iface].ops != nullptr ? ifaces[row.rx_iface].ops->name : "";
-            f.append_attribute("delay") = row.delay_ms;
+            element.append_attribute("rx_id") = std::format("0x{:X}", row.rx_id).c_str();
+            element.append_attribute("rx_extended") = row.rx_extended ? 1 : 0;
+            element.append_attribute("rx_interface") = row.rx_iface < ifaces.size() ? ifaces[row.rx_iface].info.name.c_str() : "";
+            element.append_attribute("rx_driver") = row.rx_iface < ifaces.size() && ifaces[row.rx_iface].ops != nullptr ? ifaces[row.rx_iface].ops->name : "";
+            element.append_attribute("delay") = row.delay_ms;
         }
     }
 }
@@ -1129,15 +1129,15 @@ void TxGeneratorLoadXml(TxGenerator& gen, const std::deque<Iface>& ifaces, pugi:
     gen.rows.clear();
     gen.current = -1;
     gen.edit_row = -1;
-    for (const pugi::xml_node f : el.children("frame"))
+    for (const pugi::xml_node element : el.children("frame"))
     {
-        TxCyclic row{.name = f.attribute("name").as_string(), .interval_ms = std::max(1, f.attribute("interval").as_int(100))};
-        BusMessage& m = row.msg;
-        m.id = static_cast<uint32_t>(std::strtoul(f.attribute("id").as_string(), nullptr, 16)) & kCanIdMaskExtended;
-        m.flags = static_cast<uint16_t>((f.attribute("extended").as_int() != 0 ? bus_flag::kExtended : 0)
-                                        | (f.attribute("fd").as_int() != 0 ? bus_flag::kFd : 0)
-                                        | (f.attribute("brs").as_int() != 0 ? bus_flag::kBrs : 0));
-        SetLength(m, std::clamp(f.attribute("dlc").as_int(), 0, kBusMaxDataBytes));
+        TxCyclic row{.name = element.attribute("name").as_string(), .interval_ms = std::max(1, element.attribute("interval").as_int(100))};
+        BusMessage& message = row.msg;
+        message.id = static_cast<uint32_t>(std::strtoul(element.attribute("id").as_string(), nullptr, 16)) & kCanIdMaskExtended;
+        message.flags = static_cast<uint16_t>((element.attribute("extended").as_int() != 0 ? bus_flag::kExtended : 0)
+                                        | (element.attribute("fd").as_int() != 0 ? bus_flag::kFd : 0)
+                                        | (element.attribute("brs").as_int() != 0 ? bus_flag::kBrs : 0));
+        SetLength(message, std::clamp(element.attribute("dlc").as_int(), 0, kBusMaxDataBytes));
         // Qt files have no driver attribute: match the interface name on any driver then.
         // Unresolved = UINT16_MAX: sending logs an error and stops the row.
         const auto resolve = [&ifaces](std::string_view name, std::string_view driver)
@@ -1151,22 +1151,22 @@ void TxGeneratorLoadXml(TxGenerator& gen, const std::deque<Iface>& ifaces, pugi:
             }
             return static_cast<uint16_t>(UINT16_MAX);
         };
-        m.iface = resolve(f.attribute("interface").as_string(), f.attribute("driver").as_string());
-        const std::string_view trigger = f.attribute("trigger").as_string();
+        message.iface = resolve(element.attribute("interface").as_string(), element.attribute("driver").as_string());
+        const std::string_view trigger = element.attribute("trigger").as_string();
         row.trigger = trigger == "manual" ? TxTrigger::kManual : trigger == "receive" ? TxTrigger::kOnReceive : TxTrigger::kCyclic;
-        row.rx_extended = f.attribute("rx_extended").as_int() != 0;
-        row.rx_id = static_cast<uint32_t>(std::strtoul(f.attribute("rx_id").as_string(), nullptr, 16))
+        row.rx_extended = element.attribute("rx_extended").as_int() != 0;
+        row.rx_id = static_cast<uint32_t>(std::strtoul(element.attribute("rx_id").as_string(), nullptr, 16))
                     & (row.rx_extended ? kCanIdMaskExtended : kCanIdMaskStandard);
         row.rx_iface = row.trigger == TxTrigger::kOnReceive
-                           ? resolve(f.attribute("rx_interface").as_string(), f.attribute("rx_driver").as_string())
+                           ? resolve(element.attribute("rx_interface").as_string(), element.attribute("rx_driver").as_string())
                            : UINT16_MAX;
-        row.delay_ms = std::clamp(f.attribute("delay").as_int(), 0, 600000);
-        std::string_view data = f.attribute("data").as_string();
-        for (std::size_t i = 0; i < m.len && !data.empty(); ++i)
+        row.delay_ms = std::clamp(element.attribute("delay").as_int(), 0, 600000);
+        std::string_view data = element.attribute("data").as_string();
+        for (std::size_t i = 0; i < message.len && !data.empty(); ++i)
         {
-            const auto sp = data.find(' ');
-            m.data[i] = static_cast<uint8_t>(std::strtoul(std::string(data.substr(0, sp)).c_str(), nullptr, 16));
-            data = sp == std::string_view::npos ? std::string_view{} : data.substr(sp + 1);
+            const auto space = data.find(' ');
+            message.data[i] = static_cast<uint8_t>(std::strtoul(std::string(data.substr(0, space)).c_str(), nullptr, 16));
+            data = space == std::string_view::npos ? std::string_view{} : data.substr(space + 1);
         }
         gen.rows.push_back(row); // enabled = false: never auto-start on load
     }

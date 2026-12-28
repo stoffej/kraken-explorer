@@ -19,15 +19,15 @@ struct StatusBarState
 };
 
 // A message in the status bar for `seconds` (e.g. "big.log changed on disk, reloading").
-void StatusBarNotice(StatusBarState& s, std::string text, double seconds = 10.0);
+void StatusBarNotice(StatusBarState& status_bar, std::string text, double seconds = 10.0);
 
 // frames = Trace::end (counts on through clears and pruning). Re-bases while not measuring and
 // on the first call of a measurement, so the first rate covers only that measurement's frames;
 // then rate = new frames / elapsed time once at least a second has passed. No ImGui.
-void StatusBarSample(StatusBarState& s, bool measuring, uint64_t frames, std::chrono::steady_clock::time_point now);
+void StatusBarSample(StatusBarState& status_bar, bool measuring, uint64_t frames, std::chrono::steady_clock::time_point now);
 
 // Bottom side bar. Call before DrawWorkspace so it sits below the workspace tabs.
-void DrawStatusBar(App& app, StatusBarState& s);
+void DrawStatusBar(App& app, StatusBarState& status_bar);
 // Right end of the main menu bar; called by DrawMainMenu before EndMainMenuBar.
 // Draws the update pill (ui/updater) left of it; true when that was clicked.
-bool DrawMenuStatus(const App& app, const StatusBarState& s);
+bool DrawMenuStatus(const App& app, const StatusBarState& status_bar);

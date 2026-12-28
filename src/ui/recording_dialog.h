@@ -17,4 +17,4 @@ struct RecordingDialogState
     FileDialog folder_dialog; // "Browse..."
 };
 
-void DrawRecordingDialog(App& app, RecordingDialogState& s);
+void DrawRecordingDialog(App& app, RecordingDialogState& recording_dialog);

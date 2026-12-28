@@ -69,15 +69,15 @@ struct WatchWindow
 };
 
 // Appends the signal unless the list has it already (false).
-bool WatchAdd(WatchWindow& w, const Setup& setup, const SignalEntry& entry);
+bool WatchAdd(WatchWindow& watch_window, const Setup& setup, const SignalEntry& entry);
 // Forgets values, min / max and counts.
-void WatchReset(WatchWindow& w);
+void WatchReset(WatchWindow& watch_window);
 // Decodes the trace frames appended since the last call into the items' values, as
 // InstrumentPanelIngest: O(new frames x items), a file view is not live traffic.
-void WatchIngest(WatchWindow& w, const Setup& setup, const Trace& trace);
+void WatchIngest(WatchWindow& watch_window, const Setup& setup, const Trace& trace);
 
 // The "Watch" window of `tab` while w.open.
-void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& w);
+void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& watch_window);
 
-void WatchSaveXml(const WatchWindow& w, pugi::xml_node el);
-void WatchLoadXml(WatchWindow& w, pugi::xml_node el);
+void WatchSaveXml(const WatchWindow& watch_window, pugi::xml_node el);
+void WatchLoadXml(WatchWindow& watch_window, pugi::xml_node el);

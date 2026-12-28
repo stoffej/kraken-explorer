@@ -35,7 +35,7 @@ extern const DriverOps kSlcanDriver;
 extern const DriverOps kGripDriver;
 extern const DriverOps kCanblastDriver;
 extern const DriverOps kLindeDriver;
-extern const DriverOps kVaserDriver;
+extern const DriverOps kKvaserDriver;
 #ifndef __linux__
 extern const DriverOps kPcanDriver;
 #endif
@@ -51,7 +51,7 @@ constexpr const DriverOps* kDrivers[] = {
     &kGripDriver,
     &kCanblastDriver,
     &kLindeDriver,
-    &kVaserDriver,
+    &kKvaserDriver,
 #ifndef __linux__
     &kPcanDriver,
 #endif
@@ -79,8 +79,8 @@ void Listen(std::stop_token stop, Iface& iface, IfaceConfig config, std::span<co
     config.configure = false; // a reopen must not run `ip link set ...` (pkexec) again
     while (!stop.stop_requested())
     {
-        const int n = iface.ops->read(iface, buf.data(), kListenerBatch, kListenerTimeoutMs);
-        if (n < 0)
+        const int received = iface.ops->read(iface, buf.data(), kListenerBatch, kListenerTimeoutMs);
+        if (received < 0)
         {
             // Link down or device gone: closed now, opened again once it is back (tried every
             // second) like a fresh start, so the counters restart from zero. CAN Status shows
@@ -107,15 +107,15 @@ void Listen(std::stop_token stop, Iface& iface, IfaceConfig config, std::span<co
             LogInfo(std::format("Interface {} is back, listening again", iface.info.name));
             continue;
         }
-        if (n == 0)
+        if (received == 0)
         {
             continue;
         }
-        const std::span<const BusMessage> msgs(buf.data(), static_cast<std::size_t>(n));
+        const std::span<const BusMessage> msgs(buf.data(), static_cast<std::size_t>(received));
         uint64_t bits = 0;
-        for (const auto& m : msgs)
+        for (const auto& message : msgs)
         {
-            bits += BusFrameBits(m);
+            bits += BusFrameBits(message);
         }
         iface.total_bits.fetch_add(bits, std::memory_order_relaxed);
         RxDeliver(iface.inbox, consumers, msgs, wake);
@@ -124,9 +124,9 @@ void Listen(std::stop_token stop, Iface& iface, IfaceConfig config, std::span<co
 
 } // namespace
 
-const char* IfaceStateName(IfaceState s) noexcept
+const char* IfaceStateName(IfaceState iface) noexcept
 {
-    switch (s)
+    switch (iface)
     {
     case IfaceState::kOk:
         return "ok";
@@ -149,19 +149,19 @@ std::span<const DriverOps* const> AllDrivers() noexcept
     return kDrivers;
 }
 
-uint32_t BusFrameBits(const BusMessage& m) noexcept
+uint32_t BusFrameBits(const BusMessage& message) noexcept
 {
-    if (m.type == BusType::kLin)
+    if (message.type == BusType::kLin)
     {
         // Break(14) + Sync(10) + PID(10) + data bytes (10 each) + checksum(10)
-        return 44 + static_cast<uint32_t>(m.len) * 10;
+        return 44 + static_cast<uint32_t>(message.len) * 10;
     }
-    uint32_t bits = 47 + static_cast<uint32_t>(m.len) * 8;
-    if (HasFlag(m, bus_flag::kExtended))
+    uint32_t bits = 47 + static_cast<uint32_t>(message.len) * 8;
+    if (HasFlag(message, bus_flag::kExtended))
     {
         bits += 18 + 2;
     }
-    if (HasFlag(m, bus_flag::kFd))
+    if (HasFlag(message, bus_flag::kFd))
     {
         bits += 20;
     }
@@ -196,10 +196,10 @@ void IfacesEnumerate(std::deque<Iface>& ifaces)
                 continue;
             }
             // channels that disappeared stay listed, so BusMessage::iface never dangles
-            auto& i = ifaces.emplace_back();
-            i.ops = ops;
-            i.info = std::move(info);
-            i.index = static_cast<uint16_t>(ifaces.size() - 1);
+            auto& added = ifaces.emplace_back();
+            added.ops = ops;
+            added.info = std::move(info);
+            added.index = static_cast<uint16_t>(ifaces.size() - 1);
         }
     }
 }
@@ -207,15 +207,15 @@ void IfacesEnumerate(std::deque<Iface>& ifaces)
 void IfacesDefaultSetup(const std::deque<Iface>& ifaces, Setup& setup)
 {
     setup.networks.clear();
-    for (const auto& i : ifaces)
+    for (const auto& iface : ifaces)
     {
-        if (!i.info.up)
+        if (!iface.info.up)
         {
             continue; // a down can0 would only fail at Start (and ask pkexec to bring it up)
         }
         setup.networks.push_back({
             .name = std::format("Network {}", setup.networks.size() + 1),
-            .interfaces = {{.driver = i.ops->name, .name = i.info.name, .bus_type = i.info.bus_type}},
+            .interfaces = {{.driver = iface.ops->name, .name = iface.info.name, .bus_type = iface.info.bus_type}},
         });
     }
     SetupRebuildCache(setup);
@@ -226,22 +226,22 @@ int IfacesStart(std::deque<Iface>& ifaces, Setup& setup, std::span<const RxConsu
     int opened = 0;
     for (auto& network : setup.networks)
     {
-        for (auto& si : network.interfaces)
+        for (auto& setup_interface : network.interfaces)
         {
-            si.iface = IfacesFind(ifaces, si.driver, si.name);
-            if (si.iface < 0)
+            setup_interface.iface = IfacesFind(ifaces, setup_interface.driver, setup_interface.name);
+            if (setup_interface.iface < 0)
             {
-                LogWarning(std::format("Interface {}/{} not found, not listening on it", si.driver, si.name));
+                LogWarning(std::format("Interface {}/{} not found, not listening on it", setup_interface.driver, setup_interface.name));
                 continue;
             }
-            auto& iface = ifaces[static_cast<std::size_t>(si.iface)];
-            if (!si.enabled || iface.listener.joinable())
+            auto& iface = ifaces[static_cast<std::size_t>(setup_interface.iface)];
+            if (!setup_interface.enabled || iface.listener.joinable())
             {
                 continue;
             }
             {
                 std::unique_lock lock(iface.io_mutex);
-                iface.open = iface.ops->open(iface, si);
+                iface.open = iface.ops->open(iface, setup_interface);
                 if (!iface.open)
                 {
                     LogError(std::format("Could not open interface {}", iface.info.name));
@@ -253,7 +253,7 @@ int IfacesStart(std::deque<Iface>& ifaces, Setup& setup, std::span<const RxConsu
             iface.total_bits = 0;
             LogInfo(std::format("Listening on interface #{}: {}, version: {}", iface.index, iface.info.name,
                                  iface.info.version));
-            iface.listener = std::jthread(Listen, std::ref(iface), si, consumers, wake);
+            iface.listener = std::jthread(Listen, std::ref(iface), setup_interface, consumers, wake);
             ++opened;
         }
     }
@@ -262,24 +262,24 @@ int IfacesStart(std::deque<Iface>& ifaces, Setup& setup, std::span<const RxConsu
 
 LinkCount IfacesLinkCount(const std::deque<Iface>& ifaces, const Setup& setup)
 {
-    LinkCount c;
+    LinkCount link_count;
     for (const auto& network : setup.networks)
     {
-        for (const auto& si : network.interfaces)
+        for (const auto& setup_interface : network.interfaces)
         {
-            if (!si.enabled)
+            if (!setup_interface.enabled)
             {
                 continue;
             }
-            ++c.total;
-            if (si.iface >= 0 && static_cast<std::size_t>(si.iface) < ifaces.size())
+            ++link_count.total;
+            if (setup_interface.iface >= 0 && static_cast<std::size_t>(setup_interface.iface) < ifaces.size())
             {
-                const auto& iface = ifaces[static_cast<std::size_t>(si.iface)];
-                c.up += iface.open && !iface.failed.load() ? 1 : 0;
+                const auto& iface = ifaces[static_cast<std::size_t>(setup_interface.iface)];
+                link_count.up += iface.open && !iface.failed.load() ? 1 : 0;
             }
         }
     }
-    return c;
+    return link_count;
 }
 
 void IfacesStop(std::deque<Iface>& ifaces)
@@ -288,15 +288,15 @@ void IfacesStop(std::deque<Iface>& ifaces)
     {
         i.listener.request_stop();
     }
-    for (auto& i : ifaces)
+    for (auto& iface : ifaces)
     {
-        if (!i.listener.joinable())
+        if (!iface.listener.joinable())
         {
             continue;
         }
-        i.listener.join();
-        LogInfo(std::format("Closing interface: {}", i.info.name));
-        IfaceClose(i);
+        iface.listener.join();
+        LogInfo(std::format("Closing interface: {}", iface.info.name));
+        IfaceClose(iface);
     }
 }
 
@@ -316,9 +316,9 @@ std::optional<unsigned> IfaceAutobaud(Iface& iface, IfaceConfig config)
         return std::nullopt;
     }
     std::vector<unsigned> rates;
-    for (const CanTiming& t : iface.info.bitrates)
+    for (const CanTiming& can_timing : iface.info.bitrates)
     {
-        rates.push_back(t.bitrate);
+        rates.push_back(can_timing.bitrate);
     }
     std::ranges::sort(rates, std::greater{});
     rates.erase(std::unique(rates.begin(), rates.end()), rates.end());
@@ -335,25 +335,25 @@ std::optional<unsigned> IfaceAutobaud(Iface& iface, IfaceConfig config)
             iface.impl.reset();
             continue; // the driver refuses this rate: a miss
         }
-        BaudProbe p;
+        BaudProbe baud_probe;
         const auto end = std::chrono::steady_clock::now() + kWindow;
         for (auto now = std::chrono::steady_clock::now(); now < end; now = std::chrono::steady_clock::now())
         {
             const auto left = std::chrono::ceil<std::chrono::milliseconds>(end - now);
-            const int n = iface.ops->read(iface, buf.data(), static_cast<int>(buf.size()), static_cast<int>(left.count()));
-            if (n < 0)
+            const int received = iface.ops->read(iface, buf.data(), static_cast<int>(buf.size()), static_cast<int>(left.count()));
+            if (received < 0)
             {
                 break;
             }
-            for (int i = 0; i < n; ++i)
+            for (int i = 0; i < received; ++i)
             {
-                ++(buf[static_cast<std::size_t>(i)].errors != 0 ? p.errors : p.frames);
+                ++(buf[static_cast<std::size_t>(i)].errors != 0 ? baud_probe.errors : baud_probe.frames);
             }
         }
         iface.ops->close(iface);
         iface.impl.reset();
-        LogInfo(std::format("auto-baud {} at {} bit/s: {} frames, {} error frames", iface.info.name, rate, p.frames, p.errors));
-        if (AutobaudHit(p))
+        LogInfo(std::format("auto-baud {} at {} bit/s: {} frames, {} error frames", iface.info.name, rate, baud_probe.frames, baud_probe.errors));
+        if (AutobaudHit(baud_probe))
         {
             LogInfo(std::format("auto-baud {}: {} bit/s", iface.info.name, rate));
             return rate;

@@ -80,10 +80,10 @@ void DbcDropCallback(GLFWwindow* window, int count, const char** paths)
     glfwGetCursorPos(window, &x, &y);
     if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
     {
-        int wx = 0, wy = 0;
-        glfwGetWindowPos(window, &wx, &wy);
-        x += wx;
-        y += wy;
+        int window_x = 0, window_y = 0;
+        glfwGetWindowPos(window, &window_x, &window_y);
+        x += window_x;
+        y += window_y;
     }
     TraceWindowDropFiles(app, std::vector<std::string>(paths, paths + count),
                             static_cast<float>(x), static_cast<float>(y));
@@ -99,8 +99,8 @@ void DbcDropCallback(GLFWwindow* window, int count, const char** paths)
 // are masked) refresh only on the next wakeup; add a slow (1 s) tick while measuring if that matters.
 bool ReplayAnimating(const App& app)
 {
-    return InkActive(app.ink) || std::ranges::any_of(app.replays, [](const auto& kv)
-                                      { return kv.second.open && (kv.second.loader.joinable() || kv.second.running); });
+    return InkActive(app.ink) || std::ranges::any_of(app.replays, [](const auto& entry)
+                                      { return entry.second.open && (entry.second.loader.joinable() || entry.second.running); });
 }
 
 constexpr double kWatchTick = 1.0; // s: the file-change check of a loaded log, no frame drawn for it
@@ -115,10 +115,10 @@ double WaitTimeout(const App& app, double since_wake)
     // second (DrawReplay). ponytail: a 1 Hz wakeup while a file is loaded; inotify if idle power matters.
     bool loading = false;
     bool watching = false;
-    for (const auto& [uid, r] : app.replays)
+    for (const auto& [uid, replay] : app.replays)
     {
-        loading = loading || r.loader.joinable();
-        watching = watching || !r.data.path.empty();
+        loading = loading || replay.loader.joinable();
+        watching = watching || !replay.data.path.empty();
     }
     const bool busy = app.python.running || ImGui::GetCurrentContext()->SettingsDirtyTimer > 0.0f
                       || ImGui::GetIO().WantTextInput || since_wake < 2.0 || loading || UpdaterDownloading(app.updater);
@@ -133,7 +133,7 @@ namespace
 // Graph "Export to PNG" (App::PngExport): the off-screen window's draw list, rendered into a
 // framebuffer of its own size, read back and written by a thread. The FBO calls are GL 3.0, not in
 // <GL/gl.h>: fetched from GLFW once.
-void RenderPngExport(const App::PngExport& e)
+void RenderPngExport(const App::PngExport& job)
 {
     using GenFn = void (*)(GLsizei, GLuint*);
     using BindFn = void (*)(GLenum, GLuint);
@@ -147,11 +147,11 @@ void RenderPngExport(const App::PngExport& e)
     // Not on screen: out of the main viewport's draw data (the window was forced into it), in the
     // order the screen would have drawn them (a child after its parent).
     ImDrawData* screen = ImGui::GetDrawData();
-    ImDrawData dd;
+    ImDrawData draw_data;
     for (int i = 0; i < screen->CmdLists.Size;)
     {
         ImDrawList* list = screen->CmdLists[i];
-        if (std::ranges::find(e.lists, list) == e.lists.end())
+        if (std::ranges::find(job.lists, list) == job.lists.end())
         {
             ++i;
             continue;
@@ -159,9 +159,9 @@ void RenderPngExport(const App::PngExport& e)
         screen->TotalVtxCount -= list->VtxBuffer.Size;
         screen->TotalIdxCount -= list->IdxBuffer.Size;
         screen->CmdLists.erase(screen->CmdLists.Data + i);
-        dd.CmdLists.push_back(list);
-        dd.TotalVtxCount += list->VtxBuffer.Size;
-        dd.TotalIdxCount += list->IdxBuffer.Size;
+        draw_data.CmdLists.push_back(list);
+        draw_data.TotalVtxCount += list->VtxBuffer.Size;
+        draw_data.TotalIdxCount += list->IdxBuffer.Size;
     }
     screen->CmdListsCount = screen->CmdLists.Size;
     if (kGenFramebuffers == nullptr || kBindFramebuffer == nullptr || kFramebufferTexture == nullptr)
@@ -173,51 +173,51 @@ void RenderPngExport(const App::PngExport& e)
     GLuint fbo = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, kRgba8, e.w, e.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, kRgba8, job.w, job.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     kGenFramebuffers(1, &fbo);
     kBindFramebuffer(kFramebuffer, fbo);
     kFramebufferTexture(kFramebuffer, kColor0, GL_TEXTURE_2D, tex, 0);
-    glViewport(0, 0, e.w, e.h);
+    glViewport(0, 0, job.w, job.h);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    dd.Valid = true;
-    dd.CmdListsCount = dd.CmdLists.Size;
-    dd.DisplayPos = ImVec2(e.x, e.y);
-    dd.DisplaySize = ImVec2(static_cast<float>(e.w), static_cast<float>(e.h));
-    dd.FramebufferScale = ImVec2(1.0f, 1.0f);
-    dd.OwnerViewport = screen->OwnerViewport;
-    dd.Textures = screen->Textures; // glyphs at the export's font size may be new this frame
-    ImGui_ImplOpenGL3_RenderDrawData(&dd);
-    std::vector<uint8_t> rgba(static_cast<std::size_t>(e.w) * e.h * 4);
+    draw_data.Valid = true;
+    draw_data.CmdListsCount = draw_data.CmdLists.Size;
+    draw_data.DisplayPos = ImVec2(job.x, job.y);
+    draw_data.DisplaySize = ImVec2(static_cast<float>(job.w), static_cast<float>(job.h));
+    draw_data.FramebufferScale = ImVec2(1.0f, 1.0f);
+    draw_data.OwnerViewport = screen->OwnerViewport;
+    draw_data.Textures = screen->Textures; // glyphs at the export's font size may be new this frame
+    ImGui_ImplOpenGL3_RenderDrawData(&draw_data);
+    std::vector<uint8_t> rgba(static_cast<std::size_t>(job.w) * job.h * 4);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, e.w, e.h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glReadPixels(0, 0, job.w, job.h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
     kBindFramebuffer(kFramebuffer, 0);
     if (kDeleteFramebuffers != nullptr)
     {
         kDeleteFramebuffers(1, &fbo);
     }
     glDeleteTextures(1, &tex);
-    std::thread([rgba = std::move(rgba), w = e.w, h = e.h, path = e.path]() mutable
+    std::thread([rgba = std::move(rgba), width = job.w, height = job.h, path = job.path]() mutable
     {
-        const std::size_t stride = static_cast<std::size_t>(w) * 4;
-        for (int row = 0; row < h / 2; ++row) // GL rows are bottom-up
+        const std::size_t stride = static_cast<std::size_t>(width) * 4;
+        for (int row = 0; row < height / 2; ++row) // GL rows are bottom-up
         {
             std::swap_ranges(rgba.begin() + static_cast<std::ptrdiff_t>(row * stride), rgba.begin() + static_cast<std::ptrdiff_t>((row + 1) * stride),
-                             rgba.begin() + static_cast<std::ptrdiff_t>((h - 1 - row) * stride));
+                             rgba.begin() + static_cast<std::ptrdiff_t>((height - 1 - row) * stride));
         }
         // ImGui's blending over a cleared (0,0,0,0) target leaves premultiplied colour: straight for PNG.
         for (std::size_t i = 0; i < rgba.size(); i += 4)
         {
-            const unsigned a = rgba[i + 3];
-            for (std::size_t c = 0; a != 0 && a != 255 && c < 3; ++c)
+            const unsigned alpha = rgba[i + 3];
+            for (std::size_t c = 0; alpha != 0 && alpha != 255 && c < 3; ++c)
             {
-                rgba[i + c] = static_cast<uint8_t>(std::min(255u, (rgba[i + c] * 255u + a / 2) / a));
+                rgba[i + c] = static_cast<uint8_t>(std::min(255u, (rgba[i + c] * 255u + alpha / 2) / alpha));
             }
         }
         std::string error;
-        if (PngWriteFile(path, w, h, rgba, &error))
+        if (PngWriteFile(path, width, height, rgba, &error))
         {
-            LogInfo(std::format("Graph exported to {} ({}x{})", path, w, h));
+            LogInfo(std::format("Graph exported to {} ({}x{})", path, width, height));
         }
         else
         {
@@ -378,10 +378,10 @@ int main(int argc, char** argv)
         {
             WorkspaceAddTab(app.workspace);
         }
-        Replay& r = app.replays[WorkspaceCurrent(app.workspace)->uid];
-        r.open = true;
-        r.autoplay = true;
-        ReplayLoad(app, r, replay_file);
+        Replay& replay = app.replays[WorkspaceCurrent(app.workspace)->uid];
+        replay.open = true;
+        replay.autoplay = true;
+        ReplayLoad(app, replay, replay_file);
     }
     if (measure)
     {
@@ -415,14 +415,14 @@ int main(int argc, char** argv)
         else
         {
             // Idle: 0 % CPU; input, RX and posted tasks (glfwPostEmptyEvent) wake us immediately.
-            const double t0 = glfwGetTime();
-            const double timeout = WaitTimeout(app, t0 - last_wake);
+            const double wait_start = glfwGetTime();
+            const double timeout = WaitTimeout(app, wait_start - last_wake);
             timeout < 0.0 ? glfwWaitEvents() : glfwWaitEventsTimeout(timeout);
-            const double t1 = glfwGetTime();
-            const bool timed_out = timeout >= 0.0 && t1 - t0 >= timeout * 0.9;
+            const double wait_end = glfwGetTime();
+            const bool timed_out = timeout >= 0.0 && wait_end - wait_start >= timeout * 0.9;
             if (!timed_out)
             {
-                last_wake = t1; // woken early: by an event, not the timeout
+                last_wake = wait_end; // woken early: by an event, not the timeout
             }
             else if (timeout == kWatchTick && !wake_pending.load(std::memory_order_acquire))
             {
@@ -431,20 +431,20 @@ int main(int argc, char** argv)
                 // until the next input event (the REST API hung that way).
                 // Only the file watch asked for this wakeup: a stat per loaded file, no frame (a
                 // redraw a second cost 5-10 % CPU on a software GL rig, measured with perf).
-                for (auto& [uid, r] : app.replays)
+                for (auto& [uid, watched_replay] : app.replays)
                 {
-                    ReplayWatch(app, r);
+                    ReplayWatch(app, watched_replay);
                 }
                 continue;
             }
             // Coalesce everything arriving within one frame interval of the last frame into one frame.
             // Input queued by the backend's GLFW callbacks during the wait switches to the 60 fps cap.
-            const ImGuiContext& g = *ImGui::GetCurrentContext();
+            const ImGuiContext& context = *ImGui::GetCurrentContext();
             const bool fast = glfwGetTime() - last_input < kInputHold || ReplayAnimating(app);
             for (double left = 0.0;; glfwWaitEventsTimeout(left))
             {
                 const double interval =
-                    fast || !g.InputEventsQueue.empty() ? kMinFrameInterval : kRxFrameInterval;
+                    fast || !context.InputEventsQueue.empty() ? kMinFrameInterval : kRxFrameInterval;
                 left = last_frame + interval - glfwGetTime();
                 if (left <= 0.0)
                 {
@@ -474,12 +474,12 @@ int main(int argc, char** argv)
             app.png_export.reset();
         }
 
-        int w = 0;
-        int h = 0;
-        glfwGetFramebufferSize(window, &w, &h);
-        glViewport(0, 0, w, h);
-        const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
-        glClearColor(bg.x, bg.y, bg.z, 1.0f);
+        int framebuffer_width = 0;
+        int framebuffer_height = 0;
+        glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
+        glViewport(0, 0, framebuffer_width, framebuffer_height);
+        const ImVec4 background = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+        glClearColor(background.x, background.y, background.z, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
@@ -501,12 +501,12 @@ int main(int argc, char** argv)
 
     const double loop_seconds = glfwGetTime() - loop_start;
     uint64_t rx_overruns = 0; // read before AppMeasurementStop: stats are only there while open
-    for (Iface& i : app.ifaces)
+    for (Iface& iface : app.ifaces)
     {
-        IfaceStats st;
-        if (ReadIfaceStats(i, st))
+        IfaceStats stats;
+        if (ReadIfaceStats(iface, stats))
         {
-            rx_overruns += st.rx_overruns;
+            rx_overruns += stats.rx_overruns;
         }
     }
 

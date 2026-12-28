@@ -57,8 +57,8 @@ struct InkState
 
 inline constexpr float kInkLife = 4.5f; // s from the trigger to the last trace
 
-[[nodiscard]] bool InkActive(const InkState& s) noexcept;
+[[nodiscard]] bool InkActive(const InkState& ink) noexcept;
 // Splats now: fresh random blobs and tentacles over the main viewport.
-void InkTrigger(InkState& s);
+void InkTrigger(InkState& ink);
 // Watches the typed letters and draws the ink on the foreground; once per frame after the windows.
-void InkFrame(InkState& s);
+void InkFrame(InkState& ink);

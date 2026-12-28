@@ -43,33 +43,33 @@ extern const DriverOps kSocketcanDriver;
 namespace
 {
 
-void Le32(std::string& s, uint32_t v)
+void Le32(std::string& out, uint32_t value)
 {
     for (int i = 0; i < 4; ++i)
     {
-        s += static_cast<char>(v >> (8 * i));
+        out += static_cast<char>(value >> (8 * i));
     }
 }
 
-void Le16(std::string& s, uint16_t v)
+void Le16(std::string& out, uint16_t value)
 {
-    s += static_cast<char>(v);
-    s += static_cast<char>(v >> 8);
+    out += static_cast<char>(value);
+    out += static_cast<char>(value >> 8);
 }
 
 // struct can_frame with can_id in network byte order (LINKTYPE_CAN_SOCKETCAN).
 std::string SocketcanFrame(uint32_t can_id, std::vector<uint8_t> data)
 {
-    std::string s;
+    std::string frame;
     for (int i = 3; i >= 0; --i)
     {
-        s += static_cast<char>(can_id >> (8 * i));
+        frame += static_cast<char>(can_id >> (8 * i));
     }
-    s += static_cast<char>(data.size());
-    s.append(3, '\0');
+    frame += static_cast<char>(data.size());
+    frame.append(3, '\0');
     data.resize(8);
-    s.append(data.begin(), data.end());
-    return s;
+    frame.append(data.begin(), data.end());
+    return frame;
 }
 
 // Unique across processes: getpid() alone collides between PID-namespaced sandboxes that
@@ -83,17 +83,17 @@ std::filesystem::path TempTrace(std::string_view stem)
 // Loads `text` as a candump through the frame cache on the loader thread, as the Replay View
 // does (the player walks the cache's records). The mapping is the loader's default: trace only
 // unless app.ifaces has the channel.
-void LoadCandump(App& app, Replay& r, const std::string& text, std::string_view stem)
+void LoadCandump(App& app, Replay& replay, const std::string& text, std::string_view stem)
 {
     TestSetenv("XDG_CACHE_HOME", std::filesystem::temp_directory_path());
     const auto path = TempTrace(stem);
     std::ofstream(path, std::ios::binary) << text;
-    ReplayLoad(app, r, path.string());
-    while (!ReplayLoadPoll(app, r))
+    ReplayLoad(app, replay, path.string());
+    while (!ReplayLoadPoll(app, replay))
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    REQUIRE(r.data.cache != nullptr);
+    REQUIRE(replay.data.cache != nullptr);
     std::filesystem::remove(path);
 }
 
@@ -101,34 +101,34 @@ void LoadCandump(App& app, Replay& r, const std::string& text, std::string_view 
 
 TEST_CASE("candump -L lines")
 {
-    const ReplayFile f = ReplayParse("(1700000000.000000) vcan0 123#DEADBEEF\n"
+    const ReplayFile replay_file = ReplayParse("(1700000000.000000) vcan0 123#DEADBEEF\n"
                                       "(1700000000.010000) vcan0 00000456#00\n"
                                       "(1700000000.020000) vcan1 321##1AABB\n"
                                       "(1700000000.030000) vcan0 7FF#R\n"
                                       "(1700000000.040000) vcan0 20000004#0000000000000000\n"
                                       "garbage\n",
                                       TraceFileFormat::kCanDump);
-    REQUIRE(f.frames.size() == 5);
-    REQUIRE(f.channels == std::vector<std::string>{"vcan0", "vcan1"});
-    CHECK(f.frames[0].id == 0x123);
-    CHECK(f.frames[0].ts_ns == 1700000000000000000);
-    CHECK(f.frames[0].len == 4);
-    CHECK(f.frames[0].data[3] == 0xEF);
-    CHECK(!HasFlag(f.frames[0], bus_flag::kExtended));
-    CHECK(HasFlag(f.frames[1], bus_flag::kExtended)); // 8 hex digits
-    CHECK(f.frames[1].ts_ns - f.frames[0].ts_ns == 10000000);
-    CHECK(f.frames[2].iface == 1);
-    CHECK(HasFlag(f.frames[2], bus_flag::kFd));
-    CHECK(HasFlag(f.frames[2], bus_flag::kBrs));
-    CHECK(f.frames[2].len == 2);
-    CHECK(f.frames[2].data[1] == 0xBB);
-    CHECK(HasFlag(f.frames[3], bus_flag::kRtr));
-    CHECK(IsErrorFrame(f.frames[4]));
+    REQUIRE(replay_file.frames.size() == 5);
+    REQUIRE(replay_file.channels == std::vector<std::string>{"vcan0", "vcan1"});
+    CHECK(replay_file.frames[0].id == 0x123);
+    CHECK(replay_file.frames[0].ts_ns == 1700000000000000000);
+    CHECK(replay_file.frames[0].len == 4);
+    CHECK(replay_file.frames[0].data[3] == 0xEF);
+    CHECK(!HasFlag(replay_file.frames[0], bus_flag::kExtended));
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kExtended)); // 8 hex digits
+    CHECK(replay_file.frames[1].ts_ns - replay_file.frames[0].ts_ns == 10000000);
+    CHECK(replay_file.frames[2].iface == 1);
+    CHECK(HasFlag(replay_file.frames[2], bus_flag::kFd));
+    CHECK(HasFlag(replay_file.frames[2], bus_flag::kBrs));
+    CHECK(replay_file.frames[2].len == 2);
+    CHECK(replay_file.frames[2].data[1] == 0xBB);
+    CHECK(HasFlag(replay_file.frames[3], bus_flag::kRtr));
+    CHECK(IsErrorFrame(replay_file.frames[4]));
 }
 
 TEST_CASE("Vector ASC events")
 {
-    const ReplayFile f = ReplayParse("date Mon Sep 25 10:00:00.000 am 2026\n"
+    const ReplayFile replay_file = ReplayParse("date Mon Sep 25 10:00:00.000 am 2026\n"
                                       "base hex  timestamps absolute\n"
                                       "Begin TriggerBlock Mon Sep 25 10:00:00.000 am 2026\n"
                                       "   0.000000 1  123             Rx   d 2 11 22  Length = 0 BitCount = 0 ID = 291\n"
@@ -138,33 +138,33 @@ TEST_CASE("Vector ASC events")
                                       "   2.000000 1  LIN 3c Rx d 2 01 02 checksum = 4a\n"
                                       "End TriggerBlock\n",
                                       TraceFileFormat::kVectorAsc);
-    REQUIRE(f.frames.size() == 5);
-    CHECK(f.channels == std::vector<std::string>{"CH 1", "CH 2"});
-    CHECK(f.frames[0].id == 0x123);
-    CHECK(f.frames[0].data[1] == 0x22);
-    CHECK(f.frames[1].id == 0x1ABCDEF);
-    CHECK(HasFlag(f.frames[1], bus_flag::kExtended));
-    CHECK(HasFlag(f.frames[1], bus_flag::kTx));
-    CHECK(f.frames[1].iface == 1);
-    CHECK(f.frames[1].ts_ns - f.frames[0].ts_ns == 500000000);
+    REQUIRE(replay_file.frames.size() == 5);
+    CHECK(replay_file.channels == std::vector<std::string>{"CH 1", "CH 2"});
+    CHECK(replay_file.frames[0].id == 0x123);
+    CHECK(replay_file.frames[0].data[1] == 0x22);
+    CHECK(replay_file.frames[1].id == 0x1ABCDEF);
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kExtended));
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kTx));
+    CHECK(replay_file.frames[1].iface == 1);
+    CHECK(replay_file.frames[1].ts_ns - replay_file.frames[0].ts_ns == 500000000);
     // Frame times count from the header's date (local time).
     using namespace std::chrono;
     const auto date = ToSysTime(local_days{2026y / September / 25} + 10h);
-    CHECK(f.frames[0].ts_ns == duration_cast<nanoseconds>(date.time_since_epoch()).count());
-    CHECK(IsErrorFrame(f.frames[2]));
-    CHECK(HasFlag(f.frames[3], bus_flag::kFd));
-    CHECK(f.frames[3].len == 12);
-    CHECK(f.frames[3].data[11] == 0x0B);
-    CHECK(f.frames[3].iface == 0);
-    CHECK(f.frames[4].type == BusType::kLin);
-    CHECK(f.frames[4].id == 0x3C);
-    CHECK(f.frames[4].len == 2);
+    CHECK(replay_file.frames[0].ts_ns == duration_cast<nanoseconds>(date.time_since_epoch()).count());
+    CHECK(IsErrorFrame(replay_file.frames[2]));
+    CHECK(HasFlag(replay_file.frames[3], bus_flag::kFd));
+    CHECK(replay_file.frames[3].len == 12);
+    CHECK(replay_file.frames[3].data[11] == 0x0B);
+    CHECK(replay_file.frames[3].iface == 0);
+    CHECK(replay_file.frames[4].type == BusType::kLin);
+    CHECK(replay_file.frames[4].id == 0x3C);
+    CHECK(replay_file.frames[4].len == 2);
 }
 
 TEST_CASE("PEAK TRC 2.1")
 {
     // Values as python-can's can.TRCReader reads these lines (STARTTIME 45000.5 = 1678881600 s).
-    const ReplayFile f = ReplayParse(";$FILEVERSION=2.1\r\n"
+    const ReplayFile replay_file = ReplayParse(";$FILEVERSION=2.1\r\n"
                                       ";$STARTTIME=45000.5\r\n"
                                       ";$COLUMNS=N,O,T,B,I,d,R,L,D\r\n"
                                       ";   comment\r\n"
@@ -174,22 +174,22 @@ TEST_CASE("PEAK TRC 2.1")
                                       "      4      2000.000 ER 1     -    Rx -  5    04 00 08 00 00\r\n"
                                       "      5      2100.000 ST 1     -    Rx -  4    00 00 00 04\r\n",
                                       TraceFileFormat::kTrc);
-    REQUIRE(f.frames.size() == 4);
-    CHECK(f.channels == std::vector<std::string>{"CH 1", "CH 2"});
-    CHECK(f.frames[0].ts_ns == 1678881601059900000);
-    CHECK(f.frames[0].id == 0x300);
-    CHECK(f.frames[0].len == 7);
-    CHECK(f.frames[0].data[4] == 0x04);
-    CHECK(f.frames[1].iface == 1);
-    CHECK(HasFlag(f.frames[1], bus_flag::kFd));
-    CHECK(HasFlag(f.frames[1], bus_flag::kBrs));
-    CHECK(HasFlag(f.frames[1], bus_flag::kTx));
-    CHECK(f.frames[1].len == 12);
-    CHECK(f.frames[1].data[11] == 0x0C);
-    CHECK(HasFlag(f.frames[2], bus_flag::kRtr));
-    CHECK(f.frames[2].len == 2);
-    CHECK(IsErrorFrame(f.frames[3]));
-    CHECK(f.frames[3].iface == 0);
+    REQUIRE(replay_file.frames.size() == 4);
+    CHECK(replay_file.channels == std::vector<std::string>{"CH 1", "CH 2"});
+    CHECK(replay_file.frames[0].ts_ns == 1678881601059900000);
+    CHECK(replay_file.frames[0].id == 0x300);
+    CHECK(replay_file.frames[0].len == 7);
+    CHECK(replay_file.frames[0].data[4] == 0x04);
+    CHECK(replay_file.frames[1].iface == 1);
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kFd));
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kBrs));
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kTx));
+    CHECK(replay_file.frames[1].len == 12);
+    CHECK(replay_file.frames[1].data[11] == 0x0C);
+    CHECK(HasFlag(replay_file.frames[2], bus_flag::kRtr));
+    CHECK(replay_file.frames[2].len == 2);
+    CHECK(IsErrorFrame(replay_file.frames[3]));
+    CHECK(replay_file.frames[3].iface == 0);
 }
 
 TEST_CASE("pcap, LINKTYPE_CAN_SOCKETCAN")
@@ -208,13 +208,13 @@ TEST_CASE("pcap, LINKTYPE_CAN_SOCKETCAN")
     Le32(d, 16);
     Le32(d, 16);
     d += frame;
-    const ReplayFile f = ReplayParse(d, TraceFileFormat::kPcap);
-    REQUIRE(f.frames.size() == 1);
-    CHECK(f.frames[0].id == 0x1234);
-    CHECK(HasFlag(f.frames[0], bus_flag::kExtended));
-    CHECK(f.frames[0].len == 3);
-    CHECK(f.frames[0].data[2] == 3);
-    CHECK(f.frames[0].ts_ns == 10000500000);
+    const ReplayFile replay_file = ReplayParse(d, TraceFileFormat::kPcap);
+    REQUIRE(replay_file.frames.size() == 1);
+    CHECK(replay_file.frames[0].id == 0x1234);
+    CHECK(HasFlag(replay_file.frames[0], bus_flag::kExtended));
+    CHECK(replay_file.frames[0].len == 3);
+    CHECK(replay_file.frames[0].data[2] == 3);
+    CHECK(replay_file.frames[0].ts_ns == 10000500000);
 }
 
 TEST_CASE("pcapng with if_name")
@@ -250,23 +250,23 @@ TEST_CASE("pcapng with if_name")
     Le32(d, 16);
     d += SocketcanFrame(0x7FF, {0xAA});
     Le32(d, 48);
-    const ReplayFile f = ReplayParse(d, TraceFileFormat::kPcapNg);
-    REQUIRE(f.frames.size() == 1);
-    CHECK(f.channels == std::vector<std::string>{"vcan0"});
-    CHECK(f.frames[0].id == 0x7FF);
-    CHECK(f.frames[0].data[0] == 0xAA);
-    CHECK(f.frames[0].ts_ns == 2000000000);
+    const ReplayFile replay_file = ReplayParse(d, TraceFileFormat::kPcapNg);
+    REQUIRE(replay_file.frames.size() == 1);
+    CHECK(replay_file.channels == std::vector<std::string>{"vcan0"});
+    CHECK(replay_file.frames[0].id == 0x7FF);
+    CHECK(replay_file.frames[0].data[0] == 0xAA);
+    CHECK(replay_file.frames[0].ts_ns == 2000000000);
 }
 
 TEST_CASE("filter rows and plan")
 {
-    const ReplayFile f = ReplayParse("(10.000000) a 100#01\n"
+    const ReplayFile replay_file = ReplayParse("(10.000000) a 100#01\n"
                                       "(10.100000) a 200#02\n"
                                       "(10.200000) b 100#03\n"
                                       "(10.300000) a 100#04\n"
                                       "(10.400000) a 20000004#0000000000000000\n",
                                       TraceFileFormat::kCanDump);
-    std::vector<ReplayIdRow> rows = ReplayIdRows(f);
+    std::vector<ReplayIdRow> rows = ReplayIdRows(replay_file);
     REQUIRE(rows.size() == 4); // a:100, a:200, a:error, b:100
     CHECK(rows[0].count == 2);
     CHECK(rows[2].id == kReplayErrorId);
@@ -274,9 +274,9 @@ TEST_CASE("filter rows and plan")
     rows[1].rx_on = false; // a:200 off
 
     std::vector<ReplayStep> plan;
-    for (const BusMessage& m : f.frames)
+    for (const BusMessage& message : replay_file.frames)
     {
-        if (ReplayStep step; MakeReplayStep(m, f.frames.front().ts_ns, rows, {3, kReplayTraceOnly}, step))
+        if (ReplayStep step; MakeReplayStep(message, replay_file.frames.front().ts_ns, rows, {3, kReplayTraceOnly}, step))
         {
             plan.push_back(step);
         }
@@ -299,18 +299,18 @@ TEST_CASE("replay a candump file onto vcan0 with its timing")
         return;
     }
     std::deque<Iface> ifaces;
-    auto& i = ifaces.emplace_back();
-    i.ops = &kSocketcanDriver;
-    i.info.name = "vcan0";
-    i.info.details = "vcan"; // as enumerate: never `ip link set` (pkexec) the shared vcan
+    auto& iface = ifaces.emplace_back();
+    iface.ops = &kSocketcanDriver;
+    iface.info.name = "vcan0";
+    iface.info.details = "vcan"; // as enumerate: never `ip link set` (pkexec) the shared vcan
     Setup setup;
     setup.networks.push_back({.interfaces = {{.driver = "SocketCAN", .name = "vcan0"}}});
     REQUIRE(IfacesStart(ifaces, setup, {}, nullptr) == 1);
 
     const int peer = socket(PF_CAN, SOCK_RAW, CAN_RAW);
     REQUIRE(peer >= 0);
-    timeval tv{.tv_sec = 1, .tv_usec = 0};
-    setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    timeval timeout{.tv_sec = 1, .tv_usec = 0};
+    setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     sockaddr_can addr{};
     addr.can_family = AF_CAN;
     addr.can_ifindex = static_cast<int>(if_nametoindex("vcan0"));
@@ -324,24 +324,24 @@ TEST_CASE("replay a candump file onto vcan0 with its timing")
                                          "(100.150000) vcan0 5A1#{0}03\n",
                                          tag);
     App app;
-    Replay r;
-    LoadCandump(app, r, text, "replay_vcan");
-    r.mapping = {0};
+    Replay replay;
+    LoadCandump(app, replay, text, "replay_vcan");
+    replay.mapping = {0};
     Tasks tasks;
     const auto start = std::chrono::steady_clock::now();
-    ReplayStart(r, ifaces, tasks);
+    ReplayStart(replay, ifaces, tasks);
 
     std::vector<std::pair<uint8_t, std::chrono::steady_clock::duration>> got;
     while (got.size() < 3)
     {
-        can_frame fr{};
-        if (read(peer, &fr, sizeof(fr)) != CAN_MTU)
+        can_frame frame{};
+        if (read(peer, &frame, sizeof(frame)) != CAN_MTU)
         {
             break;
         }
-        if (fr.can_id == 0x5A1 && fr.len == 5 && std::format("{:02X}{:02X}{:02X}{:02X}", fr.data[0], fr.data[1], fr.data[2], fr.data[3]) == tag)
+        if (frame.can_id == 0x5A1 && frame.len == 5 && std::format("{:02X}{:02X}{:02X}{:02X}", frame.data[0], frame.data[1], frame.data[2], frame.data[3]) == tag)
         {
-            got.emplace_back(fr.data[4], std::chrono::steady_clock::now() - start);
+            got.emplace_back(frame.data[4], std::chrono::steady_clock::now() - start);
         }
     }
     close(peer);
@@ -351,14 +351,14 @@ TEST_CASE("replay a candump file onto vcan0 with its timing")
     // 150 ms file time; allow scheduling slack under the sanitizers.
     CHECK(got[2].second - got[0].second >= std::chrono::milliseconds(140));
     CHECK(got[2].second - got[0].second < std::chrono::milliseconds(400));
-    for (int t = 0; t < 100 && r.running; ++t)
+    for (int t = 0; t < 100 && replay.running; ++t)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    CHECK(!r.running);
-    CHECK(r.position == 3);
+    CHECK(!replay.running);
+    CHECK(replay.position == 3);
     CHECK(tasks.queue.empty()); // everything went out on the interface
-    ReplayStop(r);
+    ReplayStop(replay);
     IfacesStop(ifaces);
 }
 #endif
@@ -366,38 +366,38 @@ TEST_CASE("replay a candump file onto vcan0 with its timing")
 TEST_CASE("stop interrupts a long wait at once")
 {
     App app;
-    Replay r;
-    LoadCandump(app, r, "(0.0) x 1#01\n(60.0) x 1#02\n", "replay_wait");
-    r.mapping = {kReplayTraceOnly};
+    Replay replay;
+    LoadCandump(app, replay, "(0.0) x 1#01\n(60.0) x 1#02\n", "replay_wait");
+    replay.mapping = {kReplayTraceOnly};
     std::deque<Iface> ifaces;
     Tasks tasks;
-    ReplayStart(r, ifaces, tasks);
+    ReplayStart(replay, ifaces, tasks);
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    const auto t = std::chrono::steady_clock::now();
-    ReplayStop(r);
-    CHECK(std::chrono::steady_clock::now() - t < std::chrono::milliseconds(500));
-    CHECK(r.position == 1);
+    const auto before_stop = std::chrono::steady_clock::now();
+    ReplayStop(replay);
+    CHECK(std::chrono::steady_clock::now() - before_stop < std::chrono::milliseconds(500));
+    CHECK(replay.position == 1);
     CHECK(tasks.queue.size() == 1); // trace-only frame posted to the main thread
 }
 
 TEST_CASE("as fast as possible skips the file's timing and batches trace-only frames")
 {
     App app;
-    Replay r;
-    LoadCandump(app, r, "(0.0) x 1#01\n(60.0) x 1#02\n(3600.0) x 1#03\n", "replay_fast");
-    r.mapping = {kReplayTraceOnly};
-    r.fast = true;
+    Replay replay;
+    LoadCandump(app, replay, "(0.0) x 1#01\n(60.0) x 1#02\n(3600.0) x 1#03\n", "replay_fast");
+    replay.mapping = {kReplayTraceOnly};
+    replay.fast = true;
     std::deque<Iface> ifaces;
     Tasks tasks;
-    ReplayStart(r, ifaces, tasks);
-    for (int t = 0; t < 100 && r.running; ++t)
+    ReplayStart(replay, ifaces, tasks);
+    for (int t = 0; t < 100 && replay.running; ++t)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    CHECK(!r.running); // an hour of file time, done at once
-    CHECK(r.position == 3);
+    CHECK(!replay.running); // an hour of file time, done at once
+    CHECK(replay.position == 3);
     CHECK(tasks.queue.size() == 1); // one batch, not one task per frame
-    ReplayStop(r);
+    ReplayStop(replay);
     TasksDrain(tasks, app); // the live frames replace the file view
     REQUIRE(TraceSize(app.trace) == 3);
     CHECK(TraceAt(app.trace, app.trace.begin + 2).ts_ns == 3'600'000'000'000); // the file's time, not the wall clock
@@ -407,11 +407,11 @@ namespace
 {
 
 // The player is at `position`, paused there (or finished when `running` is false).
-bool WaitForPlayer(const Replay& r, std::size_t position, bool running = true)
+bool WaitForPlayer(const Replay& replay, std::size_t position, bool running = true)
 {
     for (int t = 0; t < 500; ++t)
     {
-        if (r.position == position && (running ? r.hold == kReplayPaused : !r.running))
+        if (replay.position == position && (running ? replay.hold == kReplayPaused : !replay.running))
         {
             return true;
         }
@@ -425,24 +425,24 @@ bool WaitForPlayer(const Replay& r, std::size_t position, bool running = true)
 TEST_CASE("a breakpoint on an id pauses before its frames; step and continue go on from there")
 {
     App app;
-    Replay r;
-    LoadCandump(app, r, "(0.0) x 1#01\n(0.1) x 2#02\n(0.2) x 1#03\n(0.3) x 2#04\n", "replay_break");
-    r.mapping = {kReplayTraceOnly};
-    r.fast = true;
-    REQUIRE(r.data.rows.size() == 2);
-    r.data.rows[1].brk = true; // id 2
+    Replay replay;
+    LoadCandump(app, replay, "(0.0) x 1#01\n(0.1) x 2#02\n(0.2) x 1#03\n(0.3) x 2#04\n", "replay_break");
+    replay.mapping = {kReplayTraceOnly};
+    replay.fast = true;
+    REQUIRE(replay.data.rows.size() == 2);
+    replay.data.rows[1].brk = true; // id 2
     std::deque<Iface> ifaces;
     Tasks tasks;
-    ReplayStart(r, ifaces, tasks);
-    REQUIRE(WaitForPlayer(r, 1)); // 1#01 played, held before 2#02
-    CHECK(r.running);
-    ReplaySingleStep(r);
-    REQUIRE(WaitForPlayer(r, 2)); // the breakpoint's own frame, nothing more
-    ReplayResume(r);
-    REQUIRE(WaitForPlayer(r, 3)); // 1#03, then the next frame of id 2
-    ReplayResume(r);
-    REQUIRE(WaitForPlayer(r, 4, false));
-    ReplayStop(r);
+    ReplayStart(replay, ifaces, tasks);
+    REQUIRE(WaitForPlayer(replay, 1)); // 1#01 played, held before 2#02
+    CHECK(replay.running);
+    ReplaySingleStep(replay);
+    REQUIRE(WaitForPlayer(replay, 2)); // the breakpoint's own frame, nothing more
+    ReplayResume(replay);
+    REQUIRE(WaitForPlayer(replay, 3)); // 1#03, then the next frame of id 2
+    ReplayResume(replay);
+    REQUIRE(WaitForPlayer(replay, 4, false));
+    ReplayStop(replay);
     TasksDrain(tasks, app);
     CHECK(TraceSize(app.trace) == 4);
 }
@@ -450,29 +450,29 @@ TEST_CASE("a breakpoint on an id pauses before its frames; step and continue go 
 TEST_CASE("a breakpoint by time, a step from stopped, and stop while paused")
 {
     App app;
-    Replay r;
-    LoadCandump(app, r, "(5.0) x 1#01\n(5.1) x 1#02\n(5.2) x 1#03\n(65.0) x 1#04\n", "replay_break_at");
-    r.mapping = {kReplayTraceOnly};
-    r.break_at = "junk, 0.15, 1:00";
+    Replay replay;
+    LoadCandump(app, replay, "(5.0) x 1#01\n(5.1) x 1#02\n(5.2) x 1#03\n(65.0) x 1#04\n", "replay_break_at");
+    replay.mapping = {kReplayTraceOnly};
+    replay.break_at = "junk, 0.15, 1:00";
     std::deque<Iface> ifaces;
     Tasks tasks;
-    ReplayStart(r, ifaces, tasks);
-    REQUIRE(r.play_breaks == std::vector<std::size_t>{2, 3}); // the first frame at or after each time
-    REQUIRE(WaitForPlayer(r, 2)); // with the file's timing: 0.1 s in
-    ReplayPause(r); // already paused: no effect
-    ReplayResume(r);
-    REQUIRE(WaitForPlayer(r, 3)); // held at 1:00 without waiting for it: a breakpoint is checked before the wait
-    const auto t = std::chrono::steady_clock::now();
-    ReplayStop(r);
-    CHECK(std::chrono::steady_clock::now() - t < std::chrono::milliseconds(500));
-    CHECK(!r.running);
+    ReplayStart(replay, ifaces, tasks);
+    REQUIRE(replay.play_breaks == std::vector<std::size_t>{2, 3}); // the first frame at or after each time
+    REQUIRE(WaitForPlayer(replay, 2)); // with the file's timing: 0.1 s in
+    ReplayPause(replay); // already paused: no effect
+    ReplayResume(replay);
+    REQUIRE(WaitForPlayer(replay, 3)); // held at 1:00 without waiting for it: a breakpoint is checked before the wait
+    const auto before_stop = std::chrono::steady_clock::now();
+    ReplayStop(replay);
+    CHECK(std::chrono::steady_clock::now() - before_stop < std::chrono::milliseconds(500));
+    CHECK(!replay.running);
 
-    r.break_at.clear();
-    ReplayStart(r, ifaces, tasks, kReplayStepping);
-    REQUIRE(WaitForPlayer(r, 1));
-    ReplaySingleStep(r);
-    REQUIRE(WaitForPlayer(r, 2)); // at once, not after the file's 0.1 s
-    ReplayStop(r);
+    replay.break_at.clear();
+    ReplayStart(replay, ifaces, tasks, kReplayStepping);
+    REQUIRE(WaitForPlayer(replay, 1));
+    ReplaySingleStep(replay);
+    REQUIRE(WaitForPlayer(replay, 2)); // at once, not after the file's 0.1 s
+    ReplayStop(replay);
 }
 
 namespace
@@ -491,10 +491,10 @@ std::string WriteBigCandump(const std::filesystem::path& path)
     return text;
 }
 
-bool SameFrame(const BusMessage& a, const BusMessage& b)
+bool SameFrame(const BusMessage& a, const BusMessage& message)
 {
-    return a.id == b.id && a.flags == b.flags && a.errors == b.errors && a.iface == b.iface && a.len == b.len
-        && a.dlc == b.dlc && a.type == b.type && a.ts_ns == b.ts_ns && a.data == b.data;
+    return a.id == message.id && a.flags == message.flags && a.errors == message.errors && a.iface == message.iface && a.len == message.len
+        && a.dlc == message.dlc && a.type == message.type && a.ts_ns == message.ts_ns && a.data == message.data;
 }
 
 } // namespace
@@ -508,38 +508,38 @@ TEST_CASE("replay_load parses a big file on the loader thread")
     REQUIRE(sync.frames.size() == 300000);
 
     App app;
-    Replay r;
-    r.open = true;
-    const auto t0 = std::chrono::steady_clock::now();
-    ReplayLoad(app, r, path.string());
-    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(100)); // returns at once
-    CHECK(r.loader.joinable());
-    CHECK(ReplayFrames(r.data).empty());
+    Replay replay;
+    replay.open = true;
+    const auto load_start = std::chrono::steady_clock::now();
+    ReplayLoad(app, replay, path.string());
+    CHECK(std::chrono::steady_clock::now() - load_start < std::chrono::milliseconds(100)); // returns at once
+    CHECK(replay.loader.joinable());
+    CHECK(ReplayFrames(replay.data).empty());
     float last = 0.0f;
     bool monotonic = true;
-    while (!ReplayLoadPoll(app, r) && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(60))
+    while (!ReplayLoadPoll(app, replay) && std::chrono::steady_clock::now() - load_start < std::chrono::seconds(60))
     {
-        const float f = r.load_fraction;
-        monotonic = monotonic && f >= last;
-        last = f;
+        const float fraction = replay.load_fraction;
+        monotonic = monotonic && fraction >= last;
+        last = fraction;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     CHECK(monotonic);
-    CHECK(r.load_fraction == 1.0f);
-    CHECK(!r.loader.joinable());
-    CHECK(r.data.path == path.string());
-    REQUIRE(ReplayFrames(r.data).size() == sync.frames.size());
-    CHECK(r.data.channels == sync.channels);
+    CHECK(replay.load_fraction == 1.0f);
+    CHECK(!replay.loader.joinable());
+    CHECK(replay.data.path == path.string());
+    REQUIRE(ReplayFrames(replay.data).size() == sync.frames.size());
+    CHECK(replay.data.channels == sync.channels);
     bool same = true;
     for (std::size_t i = 0; i < sync.frames.size(); ++i)
     {
-        same = same && SameFrame(FrameCacheFrame(*r.data.cache, i), sync.frames[i]);
+        same = same && SameFrame(FrameCacheFrame(*replay.data.cache, i), sync.frames[i]);
     }
     CHECK(same);
-    CHECK(r.data.rows.size() == 100);
-    CHECK(r.mapping == std::vector<int>{kReplayTraceOnly, kReplayTraceOnly});
-    CHECK(r.data.channel_lin == std::vector<char>{0, 0});
-    CHECK(r.data.info.find("300 000 messages") != std::string::npos);
+    CHECK(replay.data.rows.size() == 100);
+    CHECK(replay.mapping == std::vector<int>{kReplayTraceOnly, kReplayTraceOnly});
+    CHECK(replay.data.channel_lin == std::vector<char>{0, 0});
+    CHECK(replay.data.info.find("300 000 messages") != std::string::npos);
     std::filesystem::remove(path);
 }
 
@@ -550,26 +550,26 @@ TEST_CASE("replay_load: cancel, restart and destroy mid-load leave no threads")
     WriteBigCandump(path);
     App app;
     {
-        Replay r;
-        ReplayLoad(app, r, path.string());
+        Replay replay;
+        ReplayLoad(app, replay, path.string());
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        const auto t = std::chrono::steady_clock::now();
-        ReplayLoadCancel(r);
-        CHECK(std::chrono::steady_clock::now() - t < std::chrono::milliseconds(500));
-        CHECK(!r.loader.joinable());
-        CHECK(!ReplayLoadPoll(app, r));
-        CHECK(ReplayFrames(r.data).empty());
+        const auto before_cancel = std::chrono::steady_clock::now();
+        ReplayLoadCancel(replay);
+        CHECK(std::chrono::steady_clock::now() - before_cancel < std::chrono::milliseconds(500));
+        CHECK(!replay.loader.joinable());
+        CHECK(!ReplayLoadPoll(app, replay));
+        CHECK(ReplayFrames(replay.data).empty());
 
         // A new load cancels the running one; only the second result arrives.
-        ReplayLoad(app, r, "/nonexistent/replay.candump");
-        ReplayLoad(app, r, path.string());
-        while (!ReplayLoadPoll(app, r))
+        ReplayLoad(app, replay, "/nonexistent/replay.candump");
+        ReplayLoad(app, replay, path.string());
+        while (!ReplayLoadPoll(app, replay))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        CHECK(ReplayFrames(r.data).size() == 300000);
+        CHECK(ReplayFrames(replay.data).size() == 300000);
 
-        ReplayLoad(app, r, path.string()); // destroyed while loading: the jthread joins
+        ReplayLoad(app, replay, path.string()); // destroyed while loading: the jthread joins
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
@@ -588,26 +588,26 @@ TEST_CASE("closing the Replay window stops the playback (T87b a3 F4)")
 {
     App app;
     app.workspace.tabs.push_back({.uid = 7});
-    Replay r;
-    LoadCandump(app, r, "(0.0) x 1#01\n(60.0) x 1#02\n", "replay_close");
-    r.mapping = {kReplayTraceOnly};
-    ReplayStart(r, app.ifaces, app.tasks);
-    REQUIRE(r.running);
-    r.open = false; // the window's X
-    DrawReplay(app, app.workspace.tabs[0], r);
-    CHECK_FALSE(r.running);
-    CHECK_FALSE(r.player.joinable());
+    Replay replay;
+    LoadCandump(app, replay, "(0.0) x 1#01\n(60.0) x 1#02\n", "replay_close");
+    replay.mapping = {kReplayTraceOnly};
+    ReplayStart(replay, app.ifaces, app.tasks);
+    REQUIRE(replay.running);
+    replay.open = false; // the window's X
+    DrawReplay(app, app.workspace.tabs[0], replay);
+    CHECK_FALSE(replay.running);
+    CHECK_FALSE(replay.player.joinable());
 }
 
 namespace
 {
 
-void ReplayFrame(App& app, Replay& r)
+void ReplayFrame(App& app, Replay& replay)
 {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({900, 600});
-    DrawReplay(app, app.workspace.tabs[0], r);
+    DrawReplay(app, app.workspace.tabs[0], replay);
     ImGui::EndFrame();
 }
 
@@ -618,34 +618,34 @@ TEST_CASE("the channel checkbox in the filter table takes the click, not the tre
     UiTest ctx({1000, 700});
     App app;
     app.workspace.tabs.push_back({.uid = 8});
-    Replay r;
-    r.open = true;
-    r.data.rows = ReplayIdRows(ReplayParse("(0.0) a 100#01\n(0.1) a 200#02\n", TraceFileFormat::kCanDump));
-    r.data.channels = {"a"};
-    r.data.channel_lin = {0};
-    r.mapping = {kReplayTraceOnly};
-    REQUIRE(r.data.rows.size() == 2);
-    REQUIRE(r.data.rows[0].rx_on);
-    ReplayFrame(app, r);
-    ReplayFrame(app, r);
-    ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(app.workspace.tabs[0], "Replay").c_str());
-    REQUIRE(w != nullptr);
-    ImGuiTable* t = ImGui::TableFindByID(w->GetID("##filter"));
-    REQUIRE(t != nullptr);
-    const ImGuiStyle& st = ImGui::GetStyle();
+    Replay replay;
+    replay.open = true;
+    replay.data.rows = ReplayIdRows(ReplayParse("(0.0) a 100#01\n(0.1) a 200#02\n", TraceFileFormat::kCanDump));
+    replay.data.channels = {"a"};
+    replay.data.channel_lin = {0};
+    replay.mapping = {kReplayTraceOnly};
+    REQUIRE(replay.data.rows.size() == 2);
+    REQUIRE(replay.data.rows[0].rx_on);
+    ReplayFrame(app, replay);
+    ReplayFrame(app, replay);
+    ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(app.workspace.tabs[0], "Replay").c_str());
+    REQUIRE(window != nullptr);
+    ImGuiTable* table = ImGui::TableFindByID(window->GetID("##filter"));
+    REQUIRE(table != nullptr);
+    const ImGuiStyle& style = ImGui::GetStyle();
     // On the label of the channel checkbox ("a (CAN)"), right of the tree arrow, in the first body row.
-    const ImVec2 at{t->Columns[0].MinX + st.CellPadding.x + ImGui::GetTreeNodeToLabelSpacing() + st.ItemSpacing.x
+    const ImVec2 click_pos{table->Columns[0].MinX + style.CellPadding.x + ImGui::GetTreeNodeToLabelSpacing() + style.ItemSpacing.x
                         + ImGui::GetFrameHeight() + 12.0f,
-                    t->OuterRect.Min.y + ImGui::GetTextLineHeight() + st.CellPadding.y * 3.0f + ImGui::GetFrameHeight() * 0.5f};
+                    table->OuterRect.Min.y + ImGui::GetTextLineHeight() + style.CellPadding.y * 3.0f + ImGui::GetFrameHeight() * 0.5f};
     ImGuiIO& io = ImGui::GetIO();
-    io.AddMousePosEvent(at.x, at.y);
-    ReplayFrame(app, r);
+    io.AddMousePosEvent(click_pos.x, click_pos.y);
+    ReplayFrame(app, replay);
     io.AddMouseButtonEvent(0, true);
-    ReplayFrame(app, r);
+    ReplayFrame(app, replay);
     io.AddMouseButtonEvent(0, false);
-    ReplayFrame(app, r);
-    CHECK_FALSE(r.data.rows[0].rx_on); // unticked the whole channel
-    CHECK_FALSE(r.data.rows[1].rx_on);
+    ReplayFrame(app, replay);
+    CHECK_FALSE(replay.data.rows[0].rx_on); // unticked the whole channel
+    CHECK_FALSE(replay.data.rows[1].rx_on);
 }
 
 TEST_CASE("editing A / B (Play from / to) moves the tab's graph window and cursors there")
@@ -653,41 +653,41 @@ TEST_CASE("editing A / B (Play from / to) moves the tab's graph window and curso
     UiTest ctx({1000, 700});
     App app;
     app.workspace.tabs.push_back({.uid = 9});
-    Replay r;
-    r.open = true;
-    LoadCandump(app, r, "(100.0) a 1#01\n(110.0) a 1#02\n(160.0) a 1#03\n", "replay_ab_graph");
-    r.mapping = {kReplayTraceOnly};
-    GraphState& g = app.workspace.tabs[0].graphs.emplace_back();
-    g.start_ns = 100'000'000'000; // the file view's time base: the first frame
-    ReplayFrame(app, r);
-    ReplayFrame(app, r);
-    const double x_min0 = g.x_min;
+    Replay replay;
+    replay.open = true;
+    LoadCandump(app, replay, "(100.0) a 1#01\n(110.0) a 1#02\n(160.0) a 1#03\n", "replay_ab_graph");
+    replay.mapping = {kReplayTraceOnly};
+    GraphState& graph = app.workspace.tabs[0].graphs.emplace_back();
+    graph.start_ns = 100'000'000'000; // the file view's time base: the first frame
+    ReplayFrame(app, replay);
+    ReplayFrame(app, replay);
+    const double x_min0 = graph.x_min;
 
     const auto type_into = [&](const char* id, const char* text)
     {
-        ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(app.workspace.tabs[0], "Replay").c_str());
-        REQUIRE(w != nullptr);
-        ImGui::ActivateItemByID(w->GetID(id));
-        ReplayFrame(app, r);
+        ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(app.workspace.tabs[0], "Replay").c_str());
+        REQUIRE(window != nullptr);
+        ImGui::ActivateItemByID(window->GetID(id));
+        ReplayFrame(app, replay);
         for (const char* c = text; *c != '\0'; ++c)
         {
             ImGui::GetIO().AddInputCharacter(static_cast<ImWchar>(*c));
-            ReplayFrame(app, r);
+            ReplayFrame(app, replay);
         }
     };
     type_into("##range_from", "10");
-    CHECK(r.range_from == "10");
-    CHECK(g.x_min != x_min0);
-    CHECK(g.x_min == doctest::Approx(10.0));
-    CHECK(g.x_max == doctest::Approx(60.0)); // B open: the end of the file
-    CHECK(g.cursor_on);
-    CHECK(g.cursor_a == doctest::Approx(10.0));
-    CHECK_FALSE(g.follow);
+    CHECK(replay.range_from == "10");
+    CHECK(graph.x_min != x_min0);
+    CHECK(graph.x_min == doctest::Approx(10.0));
+    CHECK(graph.x_max == doctest::Approx(60.0)); // B open: the end of the file
+    CHECK(graph.cursor_on);
+    CHECK(graph.cursor_a == doctest::Approx(10.0));
+    CHECK_FALSE(graph.follow);
 
     type_into("##range_to", "30");
-    CHECK(g.x_min == doctest::Approx(10.0));
-    CHECK(g.x_max == doctest::Approx(30.0));
-    CHECK(g.cursor_b == doctest::Approx(30.0));
+    CHECK(graph.x_min == doctest::Approx(10.0));
+    CHECK(graph.x_max == doctest::Approx(30.0));
+    CHECK(graph.cursor_b == doctest::Approx(30.0));
 }
 
 // tests/.../gen_ref.py: python-can 4.6.1 BLFWriter (zlib containers, header v1, CAN_MESSAGE,
@@ -727,39 +727,39 @@ TEST_CASE("BLF: python-can's file, and our writer read back")
 {
     const std::string_view ref(reinterpret_cast<const char*>(kPythonCanBlf), sizeof kPythonCanBlf);
     CHECK(TraceFormatFromPath("x.blf") == TraceFileFormat::kBlf);
-    const ReplayFile f = ReplayParse(ref, TraceFileFormat::kBlf);
-    REQUIRE(f.frames.size() == 6);
-    CHECK(f.channels == std::vector<std::string>{"CH 1", "CH 2"});
-    for (std::size_t i = 0; i < f.frames.size(); ++i)
+    const ReplayFile replay_file = ReplayParse(ref, TraceFileFormat::kBlf);
+    REQUIRE(replay_file.frames.size() == 6);
+    CHECK(replay_file.channels == std::vector<std::string>{"CH 1", "CH 2"});
+    for (std::size_t i = 0; i < replay_file.frames.size(); ++i)
     {
         // python-can turns float seconds into ns: ~10 ns off in the file itself.
-        CHECK(std::abs(f.frames[i].ts_ns - (1'700'000'000'000'000'000 + static_cast<int64_t>(i) * 10'000'000)) < 1000);
+        CHECK(std::abs(replay_file.frames[i].ts_ns - (1'700'000'000'000'000'000 + static_cast<int64_t>(i) * 10'000'000)) < 1000);
     }
-    const BusMessage& std_frame = f.frames[0];
+    const BusMessage& std_frame = replay_file.frames[0];
     CHECK(std_frame.id == 0x123);
     CHECK(std_frame.len == 3);
     CHECK(std_frame.data[2] == 3);
-    CHECK(HasFlag(f.frames[1], bus_flag::kExtended));
-    CHECK(f.frames[1].id == 0x1ABCDEF0);
-    CHECK(f.frames[1].iface == 1);
-    CHECK(HasFlag(f.frames[2], bus_flag::kRtr));
-    CHECK(f.frames[2].len == 4);
-    CHECK(HasFlag(f.frames[3], bus_flag::kFd));
-    CHECK(HasFlag(f.frames[3], bus_flag::kBrs));
-    CHECK(f.frames[3].len == 20);
-    CHECK(f.frames[3].data[19] == 19);
-    CHECK(IsErrorFrame(f.frames[4]));
-    CHECK(HasFlag(f.frames[5], bus_flag::kTx));
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kExtended));
+    CHECK(replay_file.frames[1].id == 0x1ABCDEF0);
+    CHECK(replay_file.frames[1].iface == 1);
+    CHECK(HasFlag(replay_file.frames[2], bus_flag::kRtr));
+    CHECK(replay_file.frames[2].len == 4);
+    CHECK(HasFlag(replay_file.frames[3], bus_flag::kFd));
+    CHECK(HasFlag(replay_file.frames[3], bus_flag::kBrs));
+    CHECK(replay_file.frames[3].len == 20);
+    CHECK(replay_file.frames[3].data[19] == 19);
+    CHECK(IsErrorFrame(replay_file.frames[4]));
+    CHECK(HasFlag(replay_file.frames[5], bus_flag::kTx));
 
     // Our writer (stored containers) gives the same frames back.
     std::ostringstream out;
-    WriteTraceFile(out, TraceFileFormat::kBlf, f.frames, [](uint16_t) { return std::string(); });
+    WriteTraceFile(out, TraceFileFormat::kBlf, replay_file.frames, [](uint16_t) { return std::string(); });
     const ReplayFile back = ReplayParse(out.str(), TraceFileFormat::kBlf);
-    REQUIRE(back.frames.size() == f.frames.size());
-    for (std::size_t i = 0; i < f.frames.size(); ++i)
+    REQUIRE(back.frames.size() == replay_file.frames.size());
+    for (std::size_t i = 0; i < replay_file.frames.size(); ++i)
     {
-        CHECK(SameFrame(back.frames[i], f.frames[i]));
-        CHECK(back.frames[i].iface == f.frames[i].iface);
+        CHECK(SameFrame(back.frames[i], replay_file.frames[i]));
+        CHECK(back.frames[i].iface == replay_file.frames[i].iface);
     }
 }
 
@@ -768,10 +768,10 @@ TEST_CASE("BLF: LIN frames, checksum errors and sleep events round-trip through 
     constexpr int64_t kT0 = 1'700'000'000'000'000'000;
     const auto lin = [&](int i, uint32_t id, std::vector<uint8_t> data, uint16_t flags, uint16_t errors, uint16_t iface)
     {
-        BusMessage m{.id = id, .flags = flags, .errors = errors, .iface = iface, .type = BusType::kLin, .ts_ns = kT0 + i * 10'000'000};
-        SetLength(m, static_cast<int>(data.size()));
-        std::ranges::copy(data, m.data.begin());
-        return m;
+        BusMessage message{.id = id, .flags = flags, .errors = errors, .iface = iface, .type = BusType::kLin, .ts_ns = kT0 + i * 10'000'000};
+        SetLength(message, static_cast<int>(data.size()));
+        std::ranges::copy(data, message.data.begin());
+        return message;
     };
     std::vector<BusMessage> frames = {
         lin(0, 0x3C, {0, 1, 2, 3, 4, 5, 6, 7}, 0, 0, 0),
@@ -798,27 +798,27 @@ TEST_CASE("BLF: LIN frames, checksum errors and sleep events round-trip through 
 TEST_CASE("BLF: LIN_MESSAGE2, LIN_CRC_ERROR2 and LIN_SLEEP objects as Vector writes them")
 {
     // "LOGG" header: size 144, SYSTEMTIME 2023-11-14 22:13:20 (1700000000) at 40, then bare objects.
-    std::string d = "LOGG";
-    Le32(d, 144);
-    d.resize(40);
-    for (const uint16_t v : {2023, 11, 2, 14, 22, 13, 20, 0})
+    std::string file = "LOGG";
+    Le32(file, 144);
+    file.resize(40);
+    for (const uint16_t time_field : {2023, 11, 2, 14, 22, 13, 20, 0})
     {
-        Le16(d, v);
+        Le16(file, time_field);
     }
-    d.resize(144);
+    file.resize(144);
     const auto object = [&](uint32_t type, uint64_t ts_ns, std::string body)
     {
         body.resize(body.size() + body.size() % 4);
-        d += "LOBJ";
-        Le16(d, 32);                                   // header size
-        Le16(d, 1);                                    // header version
-        Le32(d, static_cast<uint32_t>(32 + body.size()));
-        Le32(d, type);
-        Le32(d, 2);                                    // flags: ns timestamps
-        Le32(d, 0);                                    // client index, object version
-        Le32(d, static_cast<uint32_t>(ts_ns));
-        Le32(d, static_cast<uint32_t>(ts_ns >> 32));
-        d += body;
+        file += "LOBJ";
+        Le16(file, 32);                                   // header size
+        Le16(file, 1);                                    // header version
+        Le32(file, static_cast<uint32_t>(32 + body.size()));
+        Le32(file, type);
+        Le32(file, 2);                                    // flags: ns timestamps
+        Le32(file, 0);                                    // client index, object version
+        Le32(file, static_cast<uint32_t>(ts_ns));
+        Le32(file, static_cast<uint32_t>(ts_ns >> 32));
+        file += body;
     };
     // LinDatabyteTimestampEvent: bus event (sof, baudrate, channel at 12), synch field (two u64),
     // descriptor (supplier, message id, nad, id at 37, dlc at 38, checksum model), 9 databyte
@@ -845,10 +845,10 @@ TEST_CASE("BLF: LIN_MESSAGE2, LIN_CRC_ERROR2 and LIN_SLEEP objects as Vector wri
     object(20, 7'000'000, sleep);
     object(13, 8'000'000, std::string(20, '\0'));      // LIN_DLC_INFO: skipped
 
-    const ReplayFile f = ReplayParse(d, TraceFileFormat::kBlf);
-    REQUIRE(f.frames.size() == 3);
-    CHECK(f.channels == std::vector<std::string>{"CH 2", "CH 1"});
-    const BusMessage& m = f.frames[0];
+    const ReplayFile replay_file = ReplayParse(file, TraceFileFormat::kBlf);
+    REQUIRE(replay_file.frames.size() == 3);
+    CHECK(replay_file.channels == std::vector<std::string>{"CH 2", "CH 1"});
+    const BusMessage& m = replay_file.frames[0];
     CHECK(m.type == BusType::kLin);
     CHECK(m.ts_ns == 1'700'000'000'005'000'000);
     CHECK(m.id == 0x3C);
@@ -858,18 +858,18 @@ TEST_CASE("BLF: LIN_MESSAGE2, LIN_CRC_ERROR2 and LIN_SLEEP objects as Vector wri
     CHECK(HasFlag(m, bus_flag::kTx));
     CHECK(m.errors == 0);
     CHECK(m.iface == 0);
-    const BusMessage& e = f.frames[1];
-    CHECK(e.type == BusType::kLin);
-    CHECK(e.errors == bus_error::kLinChecksumError);
-    CHECK(e.id == 0x22);
-    CHECK(e.len == 2);
-    CHECK(e.data[1] == 0xBB);
-    CHECK(!HasFlag(e, bus_flag::kTx));
-    CHECK(e.iface == 1);
-    CHECK(f.frames[2].type == BusType::kLin);
-    CHECK(HasFlag(f.frames[2], bus_flag::kLinWakeup));
-    CHECK(f.frames[2].len == 0);
-    CHECK(f.frames[2].ts_ns == 1'700'000'000'007'000'000);
+    const BusMessage& message = replay_file.frames[1];
+    CHECK(message.type == BusType::kLin);
+    CHECK(message.errors == bus_error::kLinChecksumError);
+    CHECK(message.id == 0x22);
+    CHECK(message.len == 2);
+    CHECK(message.data[1] == 0xBB);
+    CHECK(!HasFlag(message, bus_flag::kTx));
+    CHECK(message.iface == 1);
+    CHECK(replay_file.frames[2].type == BusType::kLin);
+    CHECK(HasFlag(replay_file.frames[2], bus_flag::kLinWakeup));
+    CHECK(replay_file.frames[2].len == 0);
+    CHECK(replay_file.frames[2].ts_ns == 1'700'000'000'007'000'000);
 }
 
 TEST_CASE("MF4: python-can's bus logging file, asammdf's DZ variant, and our own export")
@@ -882,10 +882,10 @@ TEST_CASE("MF4: python-can's bus logging file, asammdf's DZ variant, and our own
     for (const char* name : {"python_can.mf4", "python_can_dz.mf4"})
     {
         CAPTURE(name);
-        ReplayFile f = ReplayParse(read(name), TraceFileFormat::kVectorMdf);
-        REQUIRE(f.frames.size() == 6);
+        ReplayFile replay_file = ReplayParse(read(name), TraceFileFormat::kVectorMdf);
+        REQUIRE(replay_file.frames.size() == 6);
         // One channel group per frame kind: sort by time as the frame cache does.
-        std::ranges::stable_sort(f.frames, {}, &BusMessage::ts_ns);
+        std::ranges::stable_sort(replay_file.frames, {}, &BusMessage::ts_ns);
         // python-can stamps the header with the writer's local wall-clock time and no UTC offset
         // (hd_time_flags = 1), so the reader resolves it in its own zone. The file was written in
         // CEST (UTC+2), where the first frame reads as 1'700'000'000 s; elsewhere it is off by the
@@ -894,46 +894,46 @@ TEST_CASE("MF4: python-can's bus logging file, asammdf's DZ variant, and our own
         using namespace std::chrono;
         const local_seconds written{1'790'961'382s}; // the header's start time, as in the file
         first_ns -= duration_cast<nanoseconds>(written.time_since_epoch() - ToSysTime(written).time_since_epoch()).count();
-        for (std::size_t i = 0; i < f.frames.size(); ++i)
+        for (std::size_t i = 0; i < replay_file.frames.size(); ++i)
         {
-            CHECK(std::abs(f.frames[i].ts_ns - (first_ns + static_cast<int64_t>(i) * 10'000'000)) < 1000);
+            CHECK(std::abs(replay_file.frames[i].ts_ns - (first_ns + static_cast<int64_t>(i) * 10'000'000)) < 1000);
         }
-        CHECK(f.frames[0].id == 0x123);
-        CHECK(f.frames[0].len == 3);
-        CHECK(f.frames[0].data[2] == 3);
-        CHECK(HasFlag(f.frames[1], bus_flag::kExtended));
-        CHECK(f.frames[1].id == 0x1ABCDEF0);
-        CHECK(f.channels[f.frames[1].iface] == "CH 1");
-        CHECK(HasFlag(f.frames[2], bus_flag::kRtr));
-        CHECK(f.frames[2].len == 4);
-        CHECK(HasFlag(f.frames[3], bus_flag::kFd));
-        CHECK(HasFlag(f.frames[3], bus_flag::kBrs));
-        CHECK(f.frames[3].len == 20);
-        CHECK(f.frames[3].data[19] == 19);
-        CHECK(IsErrorFrame(f.frames[4]));
-        CHECK(HasFlag(f.frames[5], bus_flag::kTx));
+        CHECK(replay_file.frames[0].id == 0x123);
+        CHECK(replay_file.frames[0].len == 3);
+        CHECK(replay_file.frames[0].data[2] == 3);
+        CHECK(HasFlag(replay_file.frames[1], bus_flag::kExtended));
+        CHECK(replay_file.frames[1].id == 0x1ABCDEF0);
+        CHECK(replay_file.channels[replay_file.frames[1].iface] == "CH 1");
+        CHECK(HasFlag(replay_file.frames[2], bus_flag::kRtr));
+        CHECK(replay_file.frames[2].len == 4);
+        CHECK(HasFlag(replay_file.frames[3], bus_flag::kFd));
+        CHECK(HasFlag(replay_file.frames[3], bus_flag::kBrs));
+        CHECK(replay_file.frames[3].len == 20);
+        CHECK(replay_file.frames[3].data[19] == 19);
+        CHECK(IsErrorFrame(replay_file.frames[4]));
+        CHECK(HasFlag(replay_file.frames[5], bus_flag::kTx));
     }
 
     // Our MF4 export (CAN_ID as canid_t) reads back.
-    ReplayFile f = ReplayParse(read("python_can.mf4"), TraceFileFormat::kVectorMdf);
-    std::ranges::stable_sort(f.frames, {}, &BusMessage::ts_ns);
+    ReplayFile replay_file = ReplayParse(read("python_can.mf4"), TraceFileFormat::kVectorMdf);
+    std::ranges::stable_sort(replay_file.frames, {}, &BusMessage::ts_ns);
     std::ostringstream out;
-    WriteTraceFile(out, TraceFileFormat::kVectorMdf, f.frames, [](uint16_t) { return std::string(); });
+    WriteTraceFile(out, TraceFileFormat::kVectorMdf, replay_file.frames, [](uint16_t) { return std::string(); });
     const ReplayFile back = ReplayParse(out.str(), TraceFileFormat::kVectorMdf);
-    REQUIRE(back.frames.size() == f.frames.size());
-    for (std::size_t i = 0; i < f.frames.size(); ++i)
+    REQUIRE(back.frames.size() == replay_file.frames.size());
+    for (std::size_t i = 0; i < replay_file.frames.size(); ++i)
     {
         CAPTURE(i);
-        CHECK(back.frames[i].errors == f.frames[i].errors);
-        if (!IsErrorFrame(f.frames[i])) // an error canid_t carries its error class in the id bits
+        CHECK(back.frames[i].errors == replay_file.frames[i].errors);
+        if (!IsErrorFrame(replay_file.frames[i])) // an error canid_t carries its error class in the id bits
         {
-            CHECK(back.frames[i].id == f.frames[i].id);
-            CHECK(back.frames[i].len == f.frames[i].len);
-            CHECK(back.frames[i].data == f.frames[i].data);
-            CHECK(HasFlag(back.frames[i], bus_flag::kExtended) == HasFlag(f.frames[i], bus_flag::kExtended));
+            CHECK(back.frames[i].id == replay_file.frames[i].id);
+            CHECK(back.frames[i].len == replay_file.frames[i].len);
+            CHECK(back.frames[i].data == replay_file.frames[i].data);
+            CHECK(HasFlag(back.frames[i], bus_flag::kExtended) == HasFlag(replay_file.frames[i], bus_flag::kExtended));
         }
-        CHECK(HasFlag(back.frames[i], bus_flag::kTx) == HasFlag(f.frames[i], bus_flag::kTx));
-        CHECK(std::abs(back.frames[i].ts_ns - f.frames[i].ts_ns) < 1000);
+        CHECK(HasFlag(back.frames[i], bus_flag::kTx) == HasFlag(replay_file.frames[i], bus_flag::kTx));
+        CHECK(std::abs(back.frames[i].ts_ns - replay_file.frames[i].ts_ns) < 1000);
     }
 }
 
@@ -948,17 +948,17 @@ TEST_CASE("MF4: unfinalized as CANedge writes it (stale DT length, record cut of
     WriteTraceFile(out, TraceFileFormat::kVectorMdf, frames, [](uint16_t) { return std::string(); });
     std::string file = out.str();
     // Our DT block is the file's last: make it the open one of an unfinalized file.
-    const std::size_t dt = file.rfind("##DT");
-    REQUIRE(dt != std::string::npos);
+    const std::size_t dt_offset = file.rfind("##DT");
+    REQUIRE(dt_offset != std::string::npos);
     file.replace(0, 8, "UnFinMF ");
     file[60] = 0x05; // id_unfin_flags: cycle counters and last DT length not updated
-    file.replace(dt + 8, 8, std::string("\x18\0\0\0\0\0\0\0", 8));
-    const std::size_t record = (file.size() - dt - 24) / frames.size();
+    file.replace(dt_offset + 8, 8, std::string("\x18\0\0\0\0\0\0\0", 8));
+    const std::size_t record = (file.size() - dt_offset - 24) / frames.size();
     file.resize(file.size() - record / 2); // power cut in the middle of the last record
 
-    const ReplayFile f = ReplayParse(file, TraceFileFormat::kVectorMdf);
-    REQUIRE(f.frames.size() == 4);
-    CHECK(f.frames[3].id == 0x103);
+    const ReplayFile replay_file = ReplayParse(file, TraceFileFormat::kVectorMdf);
+    REQUIRE(replay_file.frames.size() == 4);
+    CHECK(replay_file.frames[3].id == 0x103);
 
     // A DT ending unaligned within the file's last 8 bytes: no room for a next block, so it is the
     // open one (this used to throw std::out_of_range).
@@ -966,8 +966,8 @@ TEST_CASE("MF4: unfinalized as CANedge writes it (stale DT length, record cut of
     file.replace(0, 8, "UnFinMF ");
     file[60] = 0x05;
     const uint64_t len = 24 + 3 * record; // 3 records of 78 bytes: ends 2 bytes past an 8-byte boundary
-    file.replace(dt + 8, 8, std::string(reinterpret_cast<const char*>(&len), 8));
-    file.resize(dt + len + 3);
+    file.replace(dt_offset + 8, 8, std::string(reinterpret_cast<const char*>(&len), 8));
+    file.resize(dt_offset + len + 3);
     CHECK(ReplayParse(file, TraceFileFormat::kVectorMdf).frames.size() == 3);
 }
 
@@ -983,11 +983,11 @@ TEST_CASE("MF4: DataBytes in a VLSD channel group, shared by two frame groups (C
         Le32(s, static_cast<uint32_t>(v));
         Le32(s, static_cast<uint32_t>(v >> 32));
     };
-    const auto f64 = [](std::string& s, double v)
+    const auto f64 = [](std::string& out, double value)
     {
         char raw[8];
-        std::memcpy(raw, &v, 8);
-        s.append(raw, 8);
+        std::memcpy(raw, &value, 8);
+        out.append(raw, 8);
     };
     // Header, zeroed links (set with link()), data, padded to 8 bytes. Returns the block's offset.
     const auto block = [&](std::string_view id, uint64_t links, const std::string& data)
@@ -1003,42 +1003,42 @@ TEST_CASE("MF4: DataBytes in a VLSD channel group, shared by two frame groups (C
         file.resize((file.size() + 7) & ~std::size_t{7}, '\0');
         return off;
     };
-    const auto link = [&](uint64_t blk, std::size_t i, uint64_t to)
+    const auto link = [&](uint64_t blk, std::size_t i, uint64_t target)
     {
-        std::string s;
-        le64(s, to);
-        file.replace(blk + 24 + i * 8, 8, s);
+        std::string encoded;
+        le64(encoded, target);
+        file.replace(blk + 24 + i * 8, 8, encoded);
     };
     // cn_type, cn_sync_type, cn_data_type, cn_bit_offset, cn_byte_offset, cn_bit_count; cn_tx_name.
     const auto channel = [&](std::string_view name, uint8_t type, uint8_t sync, uint8_t data_type, uint32_t byte, uint32_t bits)
     {
-        std::string d{static_cast<char>(type), static_cast<char>(sync), static_cast<char>(data_type), '\0'};
-        Le32(d, byte);
-        Le32(d, bits);
-        d.resize(72, '\0');
-        const uint64_t cn = block("CN", 8, d);
-        link(cn, 2, block("TX", 0, std::string(name) + '\0'));
-        return cn;
+        std::string data{static_cast<char>(type), static_cast<char>(sync), static_cast<char>(data_type), '\0'};
+        Le32(data, byte);
+        Le32(data, bits);
+        data.resize(72, '\0');
+        const uint64_t channel_block = block("CN", 8, data);
+        link(channel_block, 2, block("TX", 0, std::string(name) + '\0'));
+        return channel_block;
     };
     // cg_record_id, cg_cycle_count, cg_flags (bit 0: VLSD), cg_path_separator, reserved, cg_data_bytes, cg_inval_bytes.
     const auto group = [&](uint64_t record_id, uint64_t cycles, uint16_t flags, uint32_t data_bytes)
     {
-        std::string d;
-        le64(d, record_id);
-        le64(d, cycles);
-        Le16(d, flags);
-        Le16(d, 0);
-        Le32(d, 0);
-        Le32(d, data_bytes);
-        Le32(d, 0);
-        return block("CG", 6, d);
+        std::string data;
+        le64(data, record_id);
+        le64(data, cycles);
+        Le16(data, flags);
+        Le16(data, 0);
+        Le32(data, 0);
+        Le32(data, data_bytes);
+        Le32(data, 0);
+        return block("CG", 6, data);
     };
 
     constexpr int64_t kStartNs = 1'700'000'000'000'000'000;
     std::string hd_data;
     le64(hd_data, kStartNs);
     hd_data.resize(32, '\0'); // UTC, no offsets
-    const uint64_t hd = block("HD", 6, hd_data);
+    const uint64_t header_block = block("HD", 6, hd_data);
 
     std::string cc_data{'\x01', '\0'}; // cc_type 1: linear, phys = offset + factor * raw
     Le16(cc_data, 0);
@@ -1048,30 +1048,30 @@ TEST_CASE("MF4: DataBytes in a VLSD channel group, shared by two frame groups (C
     f64(cc_data, 0.0);
     f64(cc_data, 0.0);                 // offset
     f64(cc_data, 1e-9);                // factor: ns to s
-    const uint64_t cc = block("CC", 4, cc_data);
+    const uint64_t conversion_block = block("CC", 4, cc_data);
 
     // Record: u64 time (ns), u32 ID, u8 DLC, u64 offset of DataBytes in the VLSD group = 21 bytes.
-    const uint64_t t = channel("Timestamp", 2, 1, 0, 0, 64);
+    const uint64_t time_channel = channel("Timestamp", 2, 1, 0, 0, 64);
     const uint64_t id = channel("CAN_DataFrame.ID", 0, 0, 0, 8, 32);
     const uint64_t dlc = channel("CAN_DataFrame.DLC", 0, 0, 0, 12, 8);
     const uint64_t bytes = channel("CAN_DataFrame.DataBytes", 1, 0, 10, 13, 64);
-    link(t, 4, cc);
-    link(t, 0, id);
+    link(time_channel, 4, conversion_block);
+    link(time_channel, 0, id);
     link(id, 0, dlc);
     link(dlc, 0, bytes);
 
     const uint64_t cg1 = group(1, 2, 0, 21);
     const uint64_t cg3 = group(3, 2, 0, 21);
     const uint64_t vlsd = group(2, 4, 1, 0);
-    link(cg1, 1, t);
-    link(cg3, 1, t); // same channels: both groups point their DataBytes at the one VLSD group
+    link(cg1, 1, time_channel);
+    link(cg3, 1, time_channel); // same channels: both groups point their DataBytes at the one VLSD group
     link(cg1, 0, cg3);
     link(cg3, 0, vlsd);
     link(bytes, 5, vlsd);
 
-    const uint64_t dg = block("DG", 4, std::string("\x01\0\0\0\0\0\0\0", 8)); // 1-byte record ids
-    link(dg, 1, cg1);
-    link(hd, 0, dg);
+    const uint64_t data_group = block("DG", 4, std::string("\x01\0\0\0\0\0\0\0", 8)); // 1-byte record ids
+    link(data_group, 1, cg1);
+    link(header_block, 0, data_group);
 
     std::string records;
     for (uint32_t k = 0; k < 4; ++k)
@@ -1090,49 +1090,49 @@ TEST_CASE("MF4: DataBytes in a VLSD channel group, shared by two frame groups (C
         records += static_cast<char>(0xA0 + k);
         records.append(6, '\0');
     }
-    link(dg, 2, block("DT", 0, records));
+    link(data_group, 2, block("DT", 0, records));
 
-    const ReplayFile f = ReplayParse(file, TraceFileFormat::kVectorMdf);
-    REQUIRE(f.frames.size() == 4);
-    for (const BusMessage& m : f.frames)
+    const ReplayFile replay_file = ReplayParse(file, TraceFileFormat::kVectorMdf);
+    REQUIRE(replay_file.frames.size() == 4);
+    for (const BusMessage& message : replay_file.frames)
     {
-        const uint32_t k = m.id - 0x100;
+        const uint32_t k = message.id - 0x100;
         REQUIRE(k < 4);
-        CHECK(m.len == 8);
-        CHECK(m.ts_ns == kStartNs + int64_t{k} * 1'000'000);
-        CHECK(m.data[0] == k);
-        CHECK(m.data[1] == 0xA0 + k);
+        CHECK(message.len == 8);
+        CHECK(message.ts_ns == kStartNs + int64_t{k} * 1'000'000);
+        CHECK(message.data[0] == k);
+        CHECK(message.data[1] == 0xA0 + k);
     }
 }
 
 TEST_CASE("MF4: asammdf's LIN_Frame and LIN_ChecksumError groups")
 {
     std::ifstream in(std::filesystem::path(REPLAY_DATA_DIR) / "asammdf_lin.mf4", std::ios::binary);
-    ReplayFile f = ReplayParse(std::string((std::istreambuf_iterator<char>(in)), {}), TraceFileFormat::kVectorMdf);
-    REQUIRE(f.frames.size() == 4);
-    std::ranges::stable_sort(f.frames, {}, &BusMessage::ts_ns);
-    for (std::size_t i = 0; i < f.frames.size(); ++i)
+    ReplayFile replay_file = ReplayParse(std::string((std::istreambuf_iterator<char>(in)), {}), TraceFileFormat::kVectorMdf);
+    REQUIRE(replay_file.frames.size() == 4);
+    std::ranges::stable_sort(replay_file.frames, {}, &BusMessage::ts_ns);
+    for (std::size_t i = 0; i < replay_file.frames.size(); ++i)
     {
         CAPTURE(i);
-        CHECK(f.frames[i].type == BusType::kLin);
-        CHECK(std::abs(f.frames[i].ts_ns - (1'700'000'000'000'000'000 + static_cast<int64_t>(i) * 10'000'000)) < 1000);
+        CHECK(replay_file.frames[i].type == BusType::kLin);
+        CHECK(std::abs(replay_file.frames[i].ts_ns - (1'700'000'000'000'000'000 + static_cast<int64_t>(i) * 10'000'000)) < 1000);
     }
-    CHECK(f.frames[0].id == 0x3C);
-    CHECK(f.frames[0].len == 8);
-    CHECK(f.frames[0].data[7] == 7);
-    CHECK(!HasFlag(f.frames[0], bus_flag::kTx));
-    CHECK(f.channels[f.frames[0].iface] == "CH 1");
-    CHECK(f.frames[1].id == 0x10);
-    CHECK(f.frames[1].len == 2);
-    CHECK(f.frames[1].data[1] == 0xBB);
-    CHECK(HasFlag(f.frames[1], bus_flag::kTx));
-    CHECK(f.frames[2].id == 0x3F);
-    CHECK(f.frames[2].len == 4);
-    CHECK(f.channels[f.frames[2].iface] == "CH 2");
-    CHECK(f.frames[3].errors == bus_error::kLinChecksumError);
-    CHECK(f.frames[3].id == 0x22);
-    CHECK(f.frames[3].len == 3);
-    CHECK(f.frames[3].data[0] == 9);
+    CHECK(replay_file.frames[0].id == 0x3C);
+    CHECK(replay_file.frames[0].len == 8);
+    CHECK(replay_file.frames[0].data[7] == 7);
+    CHECK(!HasFlag(replay_file.frames[0], bus_flag::kTx));
+    CHECK(replay_file.channels[replay_file.frames[0].iface] == "CH 1");
+    CHECK(replay_file.frames[1].id == 0x10);
+    CHECK(replay_file.frames[1].len == 2);
+    CHECK(replay_file.frames[1].data[1] == 0xBB);
+    CHECK(HasFlag(replay_file.frames[1], bus_flag::kTx));
+    CHECK(replay_file.frames[2].id == 0x3F);
+    CHECK(replay_file.frames[2].len == 4);
+    CHECK(replay_file.channels[replay_file.frames[2].iface] == "CH 2");
+    CHECK(replay_file.frames[3].errors == bus_error::kLinChecksumError);
+    CHECK(replay_file.frames[3].id == 0x22);
+    CHECK(replay_file.frames[3].len == 3);
+    CHECK(replay_file.frames[3].data[0] == 9);
 }
 
 TEST_CASE("MF4: VLSD DataBytes (asammdf), plain and deflated SD blocks")
@@ -1141,35 +1141,35 @@ TEST_CASE("MF4: VLSD DataBytes (asammdf), plain and deflated SD blocks")
     {
         CAPTURE(name);
         std::ifstream in(std::filesystem::path(REPLAY_DATA_DIR) / name, std::ios::binary);
-        const ReplayFile f = ReplayParse(std::string((std::istreambuf_iterator<char>(in)), {}), TraceFileFormat::kVectorMdf);
-        REQUIRE(f.frames.size() == 3);
-        CHECK(f.frames[0].id == 0x123);
-        CHECK(f.frames[0].len == 3);
-        CHECK(f.frames[0].data[0] == 1);
-        CHECK(f.frames[0].data[2] == 3);
-        CHECK(f.frames[0].data[3] == 0);
-        CHECK(f.frames[1].id == 0x1ABCDEF0);
-        CHECK(HasFlag(f.frames[1], bus_flag::kExtended));
-        CHECK(f.frames[1].len == 8);
-        CHECK(f.frames[1].data[0] == 1);
-        CHECK(f.frames[1].data[7] == 8);
-        CHECK(f.frames[2].id == 0x7FF);
-        CHECK(f.frames[2].len == 1);
-        CHECK(f.frames[2].data[0] == 0xAA);
-        CHECK(HasFlag(f.frames[2], bus_flag::kTx));
-        CHECK(f.channels[f.frames[2].iface] == "CH 2");
-        CHECK(std::abs(f.frames[2].ts_ns - 1'700'000'000'020'000'000) < 1000);
+        const ReplayFile replay_file = ReplayParse(std::string((std::istreambuf_iterator<char>(in)), {}), TraceFileFormat::kVectorMdf);
+        REQUIRE(replay_file.frames.size() == 3);
+        CHECK(replay_file.frames[0].id == 0x123);
+        CHECK(replay_file.frames[0].len == 3);
+        CHECK(replay_file.frames[0].data[0] == 1);
+        CHECK(replay_file.frames[0].data[2] == 3);
+        CHECK(replay_file.frames[0].data[3] == 0);
+        CHECK(replay_file.frames[1].id == 0x1ABCDEF0);
+        CHECK(HasFlag(replay_file.frames[1], bus_flag::kExtended));
+        CHECK(replay_file.frames[1].len == 8);
+        CHECK(replay_file.frames[1].data[0] == 1);
+        CHECK(replay_file.frames[1].data[7] == 8);
+        CHECK(replay_file.frames[2].id == 0x7FF);
+        CHECK(replay_file.frames[2].len == 1);
+        CHECK(replay_file.frames[2].data[0] == 0xAA);
+        CHECK(HasFlag(replay_file.frames[2], bus_flag::kTx));
+        CHECK(replay_file.channels[replay_file.frames[2].iface] == "CH 2");
+        CHECK(std::abs(replay_file.frames[2].ts_ns - 1'700'000'000'020'000'000) < 1000);
     }
 }
 
 TEST_CASE("replay_range picks the part of the file between two times")
 {
-    const ReplayFile f = ReplayParse("(100.0) x 1#01\n(130.0) x 1#02\n(190.0) x 1#03\n(3700.0) x 1#04\n",
+    const ReplayFile replay_file = ReplayParse("(100.0) x 1#01\n(130.0) x 1#02\n(190.0) x 1#03\n(3700.0) x 1#04\n",
                                       TraceFileFormat::kCanDump);
     std::vector<FrameCacheRec> all;
-    for (const BusMessage& m : f.frames)
+    for (const BusMessage& message : replay_file.frames)
     {
-        all.push_back(FrameCacheEncode(m, 0));
+        all.push_back(FrameCacheEncode(message, 0));
     }
     CHECK(ReplayRange(all, "", "").size() == 4);
     CHECK(ReplayRange(all, "30", "").front().data[0] == 2);
@@ -1193,29 +1193,29 @@ TEST_CASE("replay bench")
     for (int round = 0; round < 2; ++round)
     {
         App app;
-        Replay r;
-        r.open = true;
-        auto t0 = std::chrono::steady_clock::now();
-        ReplayLoad(app, r, file);
-        while (!ReplayLoadPoll(app, r))
+        Replay replay;
+        replay.open = true;
+        auto phase_start = std::chrono::steady_clock::now();
+        ReplayLoad(app, replay, file);
+        while (!ReplayLoadPoll(app, replay))
         {
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
-        const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        REQUIRE(r.data.cache != nullptr);
-        const std::size_t frames = r.data.cache->recs.size();
-        r.fast = true;
+        const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - phase_start).count();
+        REQUIRE(replay.data.cache != nullptr);
+        const std::size_t frames = replay.data.cache->recs.size();
+        replay.fast = true;
         std::deque<Iface> ifaces;
         Tasks tasks;
-        t0 = std::chrono::steady_clock::now();
-        ReplayStart(r, ifaces, tasks);
-        while (r.running || !tasks.queue.empty())
+        phase_start = std::chrono::steady_clock::now();
+        ReplayStart(replay, ifaces, tasks);
+        while (replay.running || !tasks.queue.empty())
         {
             TasksDrain(tasks, app);
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
-        const double play_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        ReplayStop(r);
+        const double play_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - phase_start).count();
+        ReplayStop(replay);
         std::printf("replay %s: load %.3f s (%s), play as fast as possible %.2f s = %.1f M frames/s, %zu frames\n",
                     std::filesystem::path(file).filename().c_str(), load_s, round == 0 ? "new or cached" : "cached", play_s,
                     static_cast<double>(frames) / play_s / 1e6, frames);

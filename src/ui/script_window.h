@@ -27,7 +27,7 @@ struct ScriptWindowState
     FileDialog file_dialog;                         // Load / Save
 };
 
-void DrawScriptWindow(App& app, ScriptWindowState& s, const WorkspaceTab& tab);
+void DrawScriptWindow(App& app, ScriptWindowState& script_window, const WorkspaceTab& tab);
 
 // A read-only text box of `text` (the current font), so output can be selected and copied.
 // Scrolls to the bottom when `changed` (a frame late: the scroll clamps to last frame's height)
@@ -38,7 +38,7 @@ void DrawConsoleBox(const char* id, std::string& text, float width, float height
 [[nodiscard]] std::string ExamplesDir();
 
 // Loads a script file into the editor. Logs and returns false when it cannot be read.
-bool ScriptWindowLoadFile(ScriptWindowState& s, const std::string& path);
+bool ScriptWindowLoadFile(ScriptWindowState& script_window, const std::string& path);
 
 // Run: reloads a modified file, then starts the script.
-void ScriptWindowRun(App& app, ScriptWindowState& s);
+void ScriptWindowRun(App& app, ScriptWindowState& script_window);

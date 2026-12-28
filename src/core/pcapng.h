@@ -50,9 +50,9 @@ void AppendLe(std::vector<uint8_t>& out, T value)
     if constexpr (std::endian::native == std::endian::little)
     {
         // One resize + memcpy: a push_back per byte was a third of a 3 GB MF4 / BLF export.
-        const std::size_t at = out.size();
-        out.resize(at + sizeof(U));
-        std::memcpy(out.data() + at, &bits, sizeof(U));
+        const std::size_t old_size = out.size();
+        out.resize(old_size + sizeof(U));
+        std::memcpy(out.data() + old_size, &bits, sizeof(U));
     }
     else
     {
@@ -72,8 +72,8 @@ void PcapngAppendInterface(std::vector<uint8_t>& out, std::string_view name);
 
 // `m` as a SocketCAN can_frame (16 bytes) or canfd_frame (72 bytes), the packet
 // data of LINKTYPE_CAN_SOCKETCAN in both pcap and pcapng.
-void AppendSocketcanFrame(std::vector<uint8_t>& out, const BusMessage& m);
+void AppendSocketcanFrame(std::vector<uint8_t>& out, const BusMessage& message);
 
-// Enhanced Packet Block carrying `m` as a SocketCAN frame, microsecond timestamp.
+// Enhanced Packet Block carrying `message` as a SocketCAN frame, microsecond timestamp.
 // `iface_index` is the 0-based position of the interface's IDB in the section.
-void PcapngAppendPacket(std::vector<uint8_t>& out, const BusMessage& m, uint32_t iface_index);
+void PcapngAppendPacket(std::vector<uint8_t>& out, const BusMessage& message, uint32_t iface_index);

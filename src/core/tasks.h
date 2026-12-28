@@ -21,12 +21,12 @@ struct Tasks
 };
 
 // Queues fn for the main thread and returns immediately. Thread-safe.
-void TasksPost(Tasks& tasks, Task fn);
+void TasksPost(Tasks& tasks, Task task);
 
-// Queues fn and blocks until the main thread has run it. Exceptions thrown by fn are
+// Queues task and blocks until the main thread has run it. Exceptions thrown by task are
 // rethrown here; std::future_error (broken_promise) if the queue is dropped unrun.
-// Called on the main thread it runs fn directly instead of deadlocking.
-void TasksRunOnMainBlocking(Tasks& tasks, App& app, Task fn);
+// Called on the main thread it runs task directly instead of deadlocking.
+void TasksRunOnMainBlocking(Tasks& tasks, App& app, Task task);
 
 // Runs every queued task on the calling (main) thread. Tasks posted while draining
 // run on the next call.

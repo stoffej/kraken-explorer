@@ -26,23 +26,23 @@ std::string ToUtf8(std::string_view text)
     std::size_t i = 0;
     while (i < text.size())
     {
-        const auto c = static_cast<unsigned char>(text[i]);
-        const std::size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-        if (n == 0 || i + n > text.size()) { break; }
+        const auto lead = static_cast<unsigned char>(text[i]);
+        const std::size_t sequence_length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3 : (lead >> 3) == 0x1E ? 4 : 0;
+        if (sequence_length == 0 || i + sequence_length > text.size()) { break; }
         bool ok = true;
-        for (std::size_t k = 1; k < n; ++k) { ok = ok && (static_cast<unsigned char>(text[i + k]) >> 6) == 0x2; }
+        for (std::size_t k = 1; k < sequence_length; ++k) { ok = ok && (static_cast<unsigned char>(text[i + k]) >> 6) == 0x2; }
         if (!ok) { break; }
-        i += n;
+        i += sequence_length;
     }
     if (i == text.size()) { return std::string(text); }
     std::string out;
     out.reserve(text.size() + text.size() / 8);
-    for (const char ch : text)
+    for (const char character : text)
     {
-        const auto c = static_cast<unsigned char>(ch);
-        if (c < 0x80) { out.push_back(ch); continue; }
-        out.push_back(static_cast<char>(0xC0 | (c >> 6)));
-        out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+        const auto byte = static_cast<unsigned char>(character);
+        if (byte < 0x80) { out.push_back(character); continue; }
+        out.push_back(static_cast<char>(0xC0 | (byte >> 6)));
+        out.push_back(static_cast<char>(0x80 | (byte & 0x3F)));
     }
     return out;
 }
@@ -60,34 +60,34 @@ std::size_t CommentPos(std::string_view line)
 }
 
 // Splits on whitespace and ',' outside quotes; quotes stay in the token.
-std::vector<std::string_view> Split(std::string_view s)
+std::vector<std::string_view> Split(std::string_view text)
 {
     std::vector<std::string_view> out;
     bool quoted = false;
     std::size_t start = std::string_view::npos;
-    for (std::size_t i = 0; i <= s.size(); ++i)
+    for (std::size_t i = 0; i <= text.size(); ++i)
     {
-        const bool end = i == s.size();
-        const char c = end ? ' ' : s[i];
-        if (c == '"') { quoted = !quoted; }
-        const bool sep = end || (!quoted && (c == ' ' || c == '\t' || c == ','));
-        if (sep && start != std::string_view::npos) { out.push_back(s.substr(start, i - start)); start = std::string_view::npos; }
+        const bool end = i == text.size();
+        const char character = end ? ' ' : text[i];
+        if (character == '"') { quoted = !quoted; }
+        const bool sep = end || (!quoted && (character == ' ' || character == '\t' || character == ','));
+        if (sep && start != std::string_view::npos) { out.push_back(text.substr(start, i - start)); start = std::string_view::npos; }
         else if (!sep && start == std::string_view::npos) { start = i; }
     }
     return out;
 }
 
-std::string_view Unquote(std::string_view s)
+std::string_view Unquote(std::string_view text)
 {
-    return s.size() >= 2 && s.front() == '"' && s.back() == '"' ? s.substr(1, s.size() - 2) : s;
+    return text.size() >= 2 && text.front() == '"' && text.back() == '"' ? text.substr(1, text.size() - 2) : text;
 }
 
 // Decimal, or hex with a trailing 'h' ("1Fh").
 template <typename T>
-bool ParseInt(std::string_view s, T& v)
+bool ParseInt(std::string_view text, T& t)
 {
-    if (!s.empty() && (s.back() == 'h' || s.back() == 'H')) { return ParseNumber(s.substr(0, s.size() - 1), v, 16); }
-    return ParseNumber(s, v);
+    if (!text.empty() && (text.back() == 'h' || text.back() == 'H')) { return ParseNumber(text.substr(0, text.size() - 1), t, 16); }
+    return ParseNumber(text, t);
 }
 
 struct Line
@@ -124,9 +124,9 @@ bool ApplyType(Ctx& ctx, CanDbSignal& sig, std::string_view type, std::optional<
         sig.length = length.value_or(0);
         if (type != "signed" && type != "unsigned" && type != "string" && type != "raw")
         {
-            const auto e = ctx.enums.find(type);
-            if (e == ctx.enums.end()) { return false; }
-            sig.value_table = e->second;
+            const auto found = ctx.enums.find(type);
+            if (found == ctx.enums.end()) { return false; }
+            sig.value_table = found->second;
         }
     }
     return true;
@@ -135,24 +135,24 @@ bool ApplyType(Ctx& ctx, CanDbSignal& sig, std::string_view type, std::optional<
 // Flags and /x: attributes from tokens[i..].
 void ApplyAttrs(Ctx& ctx, CanDbSignal& sig, std::span<const std::string_view> tokens)
 {
-    for (const std::string_view t : tokens)
+    for (const std::string_view token : tokens)
     {
-        auto num = [&](std::string_view prefix, double& v)
+        auto num = [&](std::string_view prefix, double& value)
         {
-            if (t.starts_with(prefix) && !ParseNumber(t.substr(prefix.size()), v))
+            if (token.starts_with(prefix) && !ParseNumber(token.substr(prefix.size()), value))
             {
-                LogWarning(std::format("sym: bad number in '{}' of signal {}", t, sig.name));
+                LogWarning(std::format("sym: bad number in '{}' of signal {}", token, sig.name));
             }
         };
-        if (t == "-m") { sig.big_endian = true; }
-        else if (t.starts_with("/u:")) { sig.unit = Unquote(t.substr(3)); }
-        else if (t.starts_with("/e:"))
+        if (token == "-m") { sig.big_endian = true; }
+        else if (token.starts_with("/u:")) { sig.unit = Unquote(token.substr(3)); }
+        else if (token.starts_with("/e:"))
         {
-            const auto e = ctx.enums.find(t.substr(3));
-            if (e != ctx.enums.end()) { sig.value_table = e->second; }
-            else { LogWarning(std::format("sym: enum {} of signal {} is not defined", t.substr(3), sig.name)); }
+            const auto found = ctx.enums.find(token.substr(3));
+            if (found != ctx.enums.end()) { sig.value_table = found->second; }
+            else { LogWarning(std::format("sym: enum {} of signal {} is not defined", token.substr(3), sig.name)); }
         }
-        else if (t.starts_with("/ln:") && sig.comment.empty()) { sig.comment = Unquote(t.substr(4)); }
+        else if (token.starts_with("/ln:") && sig.comment.empty()) { sig.comment = Unquote(token.substr(4)); }
         else
         {
             num("/f:", sig.factor);
@@ -165,35 +165,35 @@ void ApplyAttrs(Ctx& ctx, CanDbSignal& sig, std::span<const std::string_view> to
 }
 
 // "Name type start,length flags attrs" (Var) or "Name start" (Sig reference).
-bool ParseSignal(Ctx& ctx, const Line& l, CanDbSignal& sig)
+bool ParseSignal(Ctx& ctx, const Line& line, CanDbSignal& sig)
 {
-    const auto t = Split(l.value);
-    if (l.key == "Sig")
+    const auto fields = Split(line.value);
+    if (line.key == "Sig")
     {
         uint16_t start = 0;
-        const auto def = t.size() >= 2 ? ctx.signal_defs.find(t[0]) : ctx.signal_defs.end();
-        if (def == ctx.signal_defs.end() || !ParseNumber(t[1], start)) { return false; }
+        const auto def = fields.size() >= 2 ? ctx.signal_defs.find(fields[0]) : ctx.signal_defs.end();
+        if (def == ctx.signal_defs.end() || !ParseNumber(fields[1], start)) { return false; }
         sig = def->second;
         sig.start_bit = start;
         return true;
     }
     uint16_t length = 0;
-    if (t.size() < 4 || !ParseNumber(t[2], sig.start_bit) || !ParseNumber(t[3], length)) { return false; }
-    sig.name = t[0];
-    sig.comment = l.comment;
-    if (!ApplyType(ctx, sig, t[1], length)) { return false; }
-    ApplyAttrs(ctx, sig, std::span(t).subspan(4));
+    if (fields.size() < 4 || !ParseNumber(fields[2], sig.start_bit) || !ParseNumber(fields[3], length)) { return false; }
+    sig.name = fields[0];
+    sig.comment = line.comment;
+    if (!ApplyType(ctx, sig, fields[1], length)) { return false; }
+    ApplyAttrs(ctx, sig, std::span(fields).subspan(4));
     // Motorola: .sym numbers the MSB like cantools' sym.py, which flips the bit within its
     // byte to reach the DBC start bit; CanDb's sequential index flips it back, so it is 1:1.
     return true;
 }
 
-void FlushBlock(Ctx& ctx, const Block& b)
+void FlushBlock(Ctx& ctx, const Block& block)
 {
-    if (b.name.empty()) { return; }
+    if (block.name.empty()) { return; }
     auto find = [&](std::string_view key) -> const Line*
     {
-        for (const Line& l : b.lines) { if (l.key == key) { return &l; } }
+        for (const Line& line : block.lines) { if (line.key == key) { return &line; } }
         return nullptr;
     };
 
@@ -206,28 +206,28 @@ void FlushBlock(Ctx& ctx, const Block& b)
         uint32_t raw = 0;
         if (!ParseInt(first, raw))
         {
-            LogWarning(std::format("sym: bad ID '{}' in [{}]", id->value, b.name));
+            LogWarning(std::format("sym: bad ID '{}' in [{}]", id->value, block.name));
             return;
         }
         const Line* type = find("Type");
         const bool extended = first.size() == 9 || (type && (Iequals(Trim(type->value), "Extended") || Iequals(Trim(type->value), "FDExtended")));
         if (extended) { raw |= 0x80000000u; }
         uint32_t len = 8;
-        if (const Line* l = find("Len")) { (void)ParseNumber(Trim(l->value), len); }
+        if (const Line* line = find("Len")) { (void)ParseNumber(Trim(line->value), len); }
         msg = &ctx.db.messages[raw];
-        msg->name = b.name;
+        msg->name = block.name;
         msg->raw_id = raw;
         msg->dlc = static_cast<uint8_t>(len);
         msg->comment = id->comment;
-        ctx.by_name[b.name] = raw;
+        ctx.by_name[block.name] = raw;
     }
-    else if (const auto it = ctx.by_name.find(b.name); it != ctx.by_name.end())
+    else if (const auto it = ctx.by_name.find(block.name); it != ctx.by_name.end())
     {
         msg = &ctx.db.messages[it->second];
     }
     else
     {
-        LogWarning(std::format("sym: [{}] has no ID", b.name));
+        LogWarning(std::format("sym: [{}] has no ID", block.name));
         return;
     }
 
@@ -235,30 +235,30 @@ void FlushBlock(Ctx& ctx, const Block& b)
     if (const Line* mux = find("Mux"))
     {
         // "Name start,length value [-m] [-t]"
-        const auto t = Split(mux->value);
-        CanDbSignal m{.name = t.empty() ? std::string{} : std::string(t[0]), .is_unsigned = true, .is_muxer = true, .comment = mux->comment};
+        const auto fields = Split(mux->value);
+        CanDbSignal signal{.name = fields.empty() ? std::string{} : std::string(fields[0]), .is_unsigned = true, .is_muxer = true, .comment = mux->comment};
         uint32_t value = 0;
-        if (t.size() < 4 || !ParseNumber(t[1], m.start_bit) || !ParseNumber(t[2], m.length) || !ParseInt(t[3], value))
+        if (fields.size() < 4 || !ParseNumber(fields[1], signal.start_bit) || !ParseNumber(fields[2], signal.length) || !ParseInt(fields[3], value))
         {
-            LogWarning(std::format("sym: bad Mux '{}' in [{}]", mux->value, b.name));
+            LogWarning(std::format("sym: bad Mux '{}' in [{}]", mux->value, block.name));
             return;
         }
-        m.big_endian = std::ranges::find(t, std::string_view("-m")) != t.end();
+        signal.big_endian = std::ranges::find(fields, std::string_view("-m")) != fields.end();
         if (msg->muxer < 0)
         {
-            msg->signals.push_back(std::move(m));
+            msg->signals.push_back(std::move(signal));
             msg->muxer = static_cast<int>(msg->signals.size() - 1);
         }
         mux_value = value;
     }
 
-    for (const Line& l : b.lines)
+    for (const Line& line : block.lines)
     {
-        if (l.key != "Var" && l.key != "Sig") { continue; }
+        if (line.key != "Var" && line.key != "Sig") { continue; }
         CanDbSignal sig;
-        if (!ParseSignal(ctx, l, sig))
+        if (!ParseSignal(ctx, line, sig))
         {
-            LogWarning(std::format("sym: skipped {}={} in [{}]", l.key, l.value, b.name));
+            LogWarning(std::format("sym: skipped {}={} in [{}]", line.key, line.value, block.name));
             continue;
         }
         if (mux_value)
@@ -271,36 +271,36 @@ void FlushBlock(Ctx& ctx, const Block& b)
 }
 
 // "Name(0="a", 1="b")", parentheses already balanced.
-void ParseEnum(Ctx& ctx, std::string_view v)
+void ParseEnum(Ctx& ctx, std::string_view text)
 {
-    const auto open = v.find('(');
-    const auto close = v.rfind(')');
+    const auto open = text.find('(');
+    const auto close = text.rfind(')');
     if (open == std::string_view::npos || close == std::string_view::npos || close < open) { return; }
-    auto& table = ctx.enums[std::string(Trim(v.substr(0, open)))];
-    for (const std::string_view item : Split(v.substr(open + 1, close - open - 1)))
+    auto& table = ctx.enums[std::string(Trim(text.substr(0, open)))];
+    for (const std::string_view item : Split(text.substr(open + 1, close - open - 1)))
     {
-        const auto eq = item.find('=');
+        const auto equals_pos = item.find('=');
         int64_t value = 0;
-        if (eq == std::string_view::npos || !ParseInt(item.substr(0, eq), value)) { continue; }
-        table[static_cast<uint64_t>(value)] = Unquote(item.substr(eq + 1));
+        if (equals_pos == std::string_view::npos || !ParseInt(item.substr(0, equals_pos), value)) { continue; }
+        table[static_cast<uint64_t>(value)] = Unquote(item.substr(equals_pos + 1));
     }
 }
 
 // {SIGNALS}: "Name type [length] [-m] attrs".
-void ParseSignalDef(Ctx& ctx, std::string_view v)
+void ParseSignalDef(Ctx& ctx, std::string_view text)
 {
-    const auto t = Split(v);
-    if (t.size() < 2) { return; }
-    CanDbSignal sig{.name = std::string(t[0])};
+    const auto fields = Split(text);
+    if (fields.size() < 2) { return; }
+    CanDbSignal sig{.name = std::string(fields[0])};
     std::optional<uint16_t> length;
     std::size_t next = 2;
-    if (uint16_t n = 0; t.size() > 2 && ParseNumber(t[2], n)) { length = n; next = 3; }
-    if (!ApplyType(ctx, sig, t[1], length))
+    if (uint16_t parsed_length = 0; fields.size() > 2 && ParseNumber(fields[2], parsed_length)) { length = parsed_length; next = 3; }
+    if (!ApplyType(ctx, sig, fields[1], length))
     {
-        LogWarning(std::format("sym: unknown type {} of signal {}", t[1], sig.name));
+        LogWarning(std::format("sym: unknown type {} of signal {}", fields[1], sig.name));
         return;
     }
-    ApplyAttrs(ctx, sig, std::span(t).subspan(next));
+    ApplyAttrs(ctx, sig, std::span(fields).subspan(next));
     ctx.signal_defs[sig.name] = std::move(sig);
 }
 
@@ -322,9 +322,9 @@ bool SymParse(std::string_view input, CanDb& db)
     std::size_t pos = 0;
     while (pos < text.size())
     {
-        const auto nl = text.find('\n', pos);
-        std::string_view raw = std::string_view(text).substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-        pos = nl == std::string::npos ? text.size() : nl + 1;
+        const auto newline = text.find('\n', pos);
+        std::string_view raw = std::string_view(text).substr(pos, newline == std::string::npos ? std::string::npos : newline - pos);
+        pos = newline == std::string::npos ? text.size() : newline + 1;
 
         const auto cpos = CommentPos(raw);
         const std::string_view comment = cpos == std::string_view::npos ? std::string_view{} : Trim(raw.substr(cpos + 2));
@@ -354,10 +354,10 @@ bool SymParse(std::string_view input, CanDb& db)
             block = {.name = std::string(line.substr(1, line.size() - 2))};
             continue;
         }
-        const auto eq = line.find('=');
-        if (eq == std::string_view::npos) { continue; }
-        const std::string_view key = Trim(line.substr(0, eq));
-        const std::string_view value = Trim(line.substr(eq + 1));
+        const auto equals_pos = line.find('=');
+        if (equals_pos == std::string_view::npos) { continue; }
+        const std::string_view key = Trim(line.substr(0, equals_pos));
+        const std::string_view value = Trim(line.substr(equals_pos + 1));
         // Header (FormatVersion, Title): file metadata, nothing reads it.
         if (section == "{SIGNALS}" && key == "Sig") { ParseSignalDef(ctx, value); }
         else if ((section == "{SEND}" || section == "{RECEIVE}" || section == "{SENDRECEIVE}") && !block.name.empty())
@@ -372,13 +372,13 @@ bool SymParse(std::string_view input, CanDb& db)
 
 bool SymParseFile(const std::filesystem::path& path, CanDb& db)
 {
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
     {
         LogError(std::format("error parsing sym file {}: cannot open", path.string()));
         return false;
     }
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     if (!SymParse(text, db)) { return false; }
     db.path = path.string();
     return true;

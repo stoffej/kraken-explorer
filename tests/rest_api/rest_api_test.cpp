@@ -22,9 +22,9 @@ namespace
 // A measurement start needs an openable interface since the refused-start change.
 void AddFake(App& app)
 {
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &kFakeDriver;
-    i.info.name = "fake0";
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.info.name = "fake0";
     app.setup.networks.push_back({.name = "Net"});
     app.setup.networks[0].interfaces.push_back({.driver = "Fake", .name = "fake0", .enabled = true});
 }
@@ -79,8 +79,8 @@ TEST_CASE("routes: status, measurement start/stop, trace clear, record, errors")
     CHECK(status == 200);
     CHECK(app.measuring);
     CHECK(body.find("\"measuring\":true") != std::string::npos);
-    const BusMessage m{.id = 0x123};
-    TraceAppend(app.trace, {&m, 1});
+    const BusMessage message{.id = 0x123};
+    TraceAppend(app.trace, {&message, 1});
     body = RestApiHandle(app, "GET", "/status", "", status);
     CHECK(body.find("\"trace_frames\":1") != std::string::npos);
     RestApiHandle(app, "POST", "/trace/clear", "", status);
@@ -123,12 +123,12 @@ TEST_CASE("HTTP round trip on 127.0.0.1: the request runs on the main thread")
         REQUIRE(send(fd, request.data(), static_cast<int>(request.size()), 0) == static_cast<int>(request.size()));
         for (char buf[1024];;)
         {
-            const auto n = recv(fd, buf, sizeof(buf), 0);
-            if (n <= 0)
+            const auto received = recv(fd, buf, sizeof(buf), 0);
+            if (received <= 0)
             {
                 break;
             }
-            reply.append(buf, static_cast<std::size_t>(n));
+            reply.append(buf, static_cast<std::size_t>(received));
         }
         NetClose(fd);
     });
@@ -165,12 +165,12 @@ std::string Http(App& app, const RestApi& api, const std::string& method, const 
         REQUIRE(send(fd, request.data(), static_cast<int>(request.size()), 0) == static_cast<int>(request.size()));
         for (char buf[1024];;)
         {
-            const auto n = recv(fd, buf, sizeof(buf), 0);
-            if (n <= 0)
+            const auto received = recv(fd, buf, sizeof(buf), 0);
+            if (received <= 0)
             {
                 break;
             }
-            reply.append(buf, static_cast<std::size_t>(n));
+            reply.append(buf, static_cast<std::size_t>(received));
         }
         NetClose(fd);
     });
@@ -227,8 +227,8 @@ TEST_CASE("interface, database, setup, graph, value search, commands")
 
     const std::filesystem::path dbc = std::filesystem::temp_directory_path() / "kraken_rest_api_test.dbc";
     {
-        std::ofstream f(dbc);
-        f << "VERSION \"\"\n\nBU_: N\n\nBO_ 256 Status: 8 N\n"
+        std::ofstream file(dbc);
+        file << "VERSION \"\"\n\nBU_: N\n\nBO_ 256 Status: 8 N\n"
              " SG_ Depth : 0|16@1+ (0.1,0) [0|6553.5] \"m\" N\n"
              " SG_ Rate : 16|8@1+ (1,0) [0|255] \"bpm\" N\n\n"
              "BO_ 257 Other: 8 N\n SG_ Rate : 0|8@1+ (1,0) [0|255] \"\" N\n";
@@ -271,11 +271,11 @@ TEST_CASE("interface, database, setup, graph, value search, commands")
     RestApiHandle(app, "POST", "/value_search", R"({"signal":"Nope"})", status);
     CHECK(status == 400);
     CHECK(app.value_searches[app.workspace.tabs[0].uid].query == "Nope");
-    BusMessage m{.id = 256};
-    m.data[0] = 0x10; // 0x2710 * 0.1 = 1000 m
-    m.data[1] = 0x27;
-    SetLength(m, 8);
-    TraceAppend(app.trace, {&m, 1});
+    BusMessage message{.id = 256};
+    message.data[0] = 0x10; // 0x2710 * 0.1 = 1000 m
+    message.data[1] = 0x27;
+    SetLength(message, 8);
+    TraceAppend(app.trace, {&message, 1});
     body = RestApiHandle(app, "POST", "/value_search", R"({"signal":"Status.Depth","from":999,"to":1001})", status);
     CHECK(status == 200);
     CHECK(body.find("\"hits\":1") != std::string::npos);

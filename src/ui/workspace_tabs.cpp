@@ -68,7 +68,7 @@ std::string WorkspaceUniqueTitle(const WorkspaceTabs& ws)
     for (std::size_t n = ws.tabs.size() + 1;; ++n)
     {
         std::string title = std::format("Tab {}", n);
-        if (std::ranges::none_of(ws.tabs, [&](const WorkspaceTab& t) { return t.title == title; }))
+        if (std::ranges::none_of(ws.tabs, [&](const WorkspaceTab& tab) { return tab.title == title; }))
         {
             return title;
         }
@@ -91,10 +91,10 @@ void WorkspaceCloseTab(App& app, unsigned uid)
     ws.tabs.erase(it);
     app.trace_windows.erase(uid);
     app.tx_generators.erase(uid); // joins its sender thread
-    if (const auto r = app.replays.find(uid); r != app.replays.end())
+    if (const auto replay = app.replays.find(uid); replay != app.replays.end())
     {
-        ReplayStop(r->second); // a paused player waits on its hold: the jthread's join alone would hang
-        app.replays.erase(r);
+        ReplayStop(replay->second); // a paused player waits on its hold: the jthread's join alone would hang
+        app.replays.erase(replay);
     }
     app.lin_controls.erase(uid);
     app.instrument_panels.erase(uid);
@@ -138,8 +138,8 @@ WorkspaceTab* DrawWorkspace(App& app)
         WorkspaceAddTab(ws, ws.tabs.empty() ? "Trace" : WorkspaceUniqueTitle(ws));
     }
 
-    const float px = ImGui::GetFontSize() / 15.0f;
-    const ImVec2 pad(4.0f * px, 2.0f * px);
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
+    const ImVec2 pad(4.0f * ui_scale, 2.0f * ui_scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
     const float height = ImGui::GetFrameHeight() + pad.y * 2.0f;
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
@@ -147,8 +147,8 @@ WorkspaceTab* DrawWorkspace(App& app)
     // Digit 1-9 selects that tab (yazi style), read as a typed character so any layout works.
     if (ImGuiIO& io = ImGui::GetIO(); !io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
     {
-        const auto digit = std::find_if(io.InputQueueCharacters.begin(), io.InputQueueCharacters.end(), [&](ImWchar c)
-                                        { return c >= '1' && c <= '9' && c - '1' < static_cast<int>(ws.tabs.size()); });
+        const auto digit = std::find_if(io.InputQueueCharacters.begin(), io.InputQueueCharacters.end(), [&](ImWchar character)
+                                        { return character >= '1' && character <= '9' && character - '1' < static_cast<int>(ws.tabs.size()); });
         if (digit != io.InputQueueCharacters.end())
         {
             ws.current = *digit - '1';
@@ -221,11 +221,11 @@ WorkspaceTab* DrawWorkspace(App& app)
                 {
                     const unsigned current_uid = ws.tabs[static_cast<std::size_t>(ws.current)].uid;
                     std::vector<WorkspaceTab> order;
-                    for (const ImGuiTabItem& t : bar->Tabs)
+                    for (const ImGuiTabItem& tab_item : bar->Tabs)
                     {
-                        if (const auto k = std::ranges::find(ids, t.ID); k != ids.end())
+                        if (const auto found = std::ranges::find(ids, tab_item.ID); found != ids.end())
                         {
-                            order.push_back(std::move(ws.tabs[static_cast<std::size_t>(k - ids.begin())]));
+                            order.push_back(std::move(ws.tabs[static_cast<std::size_t>(found - ids.begin())]));
                         }
                     }
                     if (order.size() == ws.tabs.size()) // every tab submitted this frame
@@ -288,19 +288,19 @@ WorkspaceTab* DrawWorkspace(App& app)
     {
         return nullptr;
     }
-    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
     if (!tab->layout_built)
     {
         // A layout restored from the ini or a workspace file already has the node; keep it.
         if (ImGui::DockBuilderGetNode(tab->dockspace) == nullptr)
         {
-            BuildDefaultLayout(*tab, vp->WorkSize);
+            BuildDefaultLayout(*tab, viewport->WorkSize);
         }
         tab->layout_built = true;
     }
     if (MenuTake(app.menu, Command::kResetLayout))
     {
-        BuildDefaultLayout(*tab, vp->WorkSize); // extra windows (Replay, Watch, ...) float until docked again
+        BuildDefaultLayout(*tab, viewport->WorkSize); // extra windows (Replay, Watch, ...) float until docked again
     }
     // Floating windows (a Replay dragged out, a window opened as its own OS window) are awkward to
     // drag back into the dock: this puts every floating window of the tab into the tabbed node.
@@ -308,21 +308,21 @@ WorkspaceTab* DrawWorkspace(App& app)
     {
         const std::string suffix = std::format("@{}", tab->uid);
         const ImGuiID target = WorkspaceDockTarget(*tab);
-        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
         {
-            const std::string_view name = w->Name;
-            if (w->Flags & ImGuiWindowFlags_ChildWindow || !name.ends_with(suffix) || !w->WasActive)
+            const std::string_view name = window->Name;
+            if (window->Flags & ImGuiWindowFlags_ChildWindow || !name.ends_with(suffix) || !window->WasActive)
             {
                 continue;
             }
-            const ImGuiDockNode* root = w->DockNode != nullptr ? ImGui::DockNodeGetRootNode(w->DockNode) : nullptr;
+            const ImGuiDockNode* root = window->DockNode != nullptr ? ImGui::DockNodeGetRootNode(window->DockNode) : nullptr;
             if (root == nullptr || root->ID != tab->dockspace)
             {
-                ImGui::DockBuilderDockWindow(w->Name, target);
+                ImGui::DockBuilderDockWindow(window->Name, target);
             }
         }
     }
-    ImGui::DockSpaceOverViewport(tab->dockspace, vp);
+    ImGui::DockSpaceOverViewport(tab->dockspace, viewport);
     // Size to fit: once CAN Status knows the width of all its columns, the left column of a fresh
     // default layout takes that width (at most 70 % of the viewport), Graph the rest.
     if (tab->column_node != 0 && app.can_status.fit_width > 0.0f)
@@ -331,9 +331,9 @@ WorkspaceTab* DrawWorkspace(App& app)
         ImGuiDockNode* graph = ImGui::DockBuilderGetNode(tab->graph_node);
         if (column != nullptr && graph != nullptr)
         {
-            const float w = std::min(app.can_status.fit_width, vp->WorkSize.x * 0.7f);
-            ImGui::DockBuilderSetNodeSize(tab->column_node, ImVec2(w, column->Size.y));
-            ImGui::DockBuilderSetNodeSize(tab->graph_node, ImVec2(vp->WorkSize.x - w, graph->Size.y));
+            const float column_width = std::min(app.can_status.fit_width, viewport->WorkSize.x * 0.7f);
+            ImGui::DockBuilderSetNodeSize(tab->column_node, ImVec2(column_width, column->Size.y));
+            ImGui::DockBuilderSetNodeSize(tab->graph_node, ImVec2(viewport->WorkSize.x - column_width, graph->Size.y));
         }
         tab->column_node = tab->graph_node = 0;
     }
@@ -344,10 +344,10 @@ WorkspaceTab* DrawWorkspace(App& app)
     {
         for (const char* title : {"Generator View", "CAN Status"})
         {
-            const ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(*tab, title).c_str());
-            if (w != nullptr && w->DockNode != nullptr && w->DockNode->TabBar != nullptr)
+            const ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(*tab, title).c_str());
+            if (window != nullptr && window->DockNode != nullptr && window->DockNode->TabBar != nullptr)
             {
-                w->DockNode->TabBar->NextSelectedTabId = w->TabId;
+                window->DockNode->TabBar->NextSelectedTabId = window->TabId;
             }
         }
         ImGui::SetWindowFocus(WorkspaceWindowName(*tab, "Trace").c_str());

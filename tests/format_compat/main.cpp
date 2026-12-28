@@ -53,10 +53,10 @@ std::string IfaceName(uint16_t iface)
 
 BusMessage Make(int64_t timestamp_us, uint16_t iface, uint32_t id, uint16_t flags, std::vector<uint8_t> data)
 {
-    BusMessage m{.id = id, .flags = flags, .iface = iface, .ts_ns = timestamp_us * 1000};
-    SetLength(m, static_cast<uint8_t>(data.size()));
-    std::copy(data.begin(), data.end(), m.data.begin());
-    return m;
+    BusMessage message{.id = id, .flags = flags, .iface = iface, .ts_ns = timestamp_us * 1000};
+    SetLength(message, static_cast<uint8_t>(data.size()));
+    std::copy(data.begin(), data.end(), message.data.begin());
+    return message;
 }
 
 // Keep in sync with SAMPLE_FRAMES in validate.py.
@@ -90,27 +90,27 @@ BusMessage BulkFrame(int i)
 
 bool Record(const fs::path& folder, TraceFileFormat format)
 {
-    Recorder r;
-    r.iface_name = IfaceName;
-    r.config = RecordingConfig{
+    Recorder recorder;
+    recorder.iface_name = IfaceName;
+    recorder.config = RecordingConfig{
         .folder = folder.string(),
         .file_name_pattern = "part_{index}",
         .format = format,
         .split_size_mb = 1,
         .stay_armed = false,
     };
-    RecorderSetArmed(r, true, false);
-    RecorderMeasurementStarting(r);
-    if (!r.recording)
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
+    if (!recorder.recording)
     {
         return false;
     }
     for (int i = 0; i < kBulkCount; ++i)
     {
-        RecorderEnqueue(r, BulkFrame(i));
+        RecorderEnqueue(recorder, BulkFrame(i));
     }
-    RecorderMeasurementStopped(r);
-    return r.frames_written == static_cast<uint64_t>(kBulkCount);
+    RecorderMeasurementStopped(recorder);
+    return recorder.frames_written == static_cast<uint64_t>(kBulkCount);
 }
 
 }

@@ -18,12 +18,12 @@ namespace
 // Toggles one bus_flag bit with a checkbox.
 bool FlagCheckbox(const char* label, BusMessage& msg, uint16_t flag)
 {
-    bool on = HasFlag(msg, flag);
-    if (!ImGui::Checkbox(label, &on))
+    bool enabled = HasFlag(msg, flag);
+    if (!ImGui::Checkbox(label, &enabled))
     {
         return false;
     }
-    msg.flags = static_cast<uint16_t>(on ? msg.flags | flag : msg.flags & ~flag);
+    msg.flags = static_cast<uint16_t>(enabled ? msg.flags | flag : msg.flags & ~flag);
     return true;
 }
 
@@ -37,14 +37,14 @@ bool DrawIfaceCombo(const char* id, App& app, uint16_t& iface, std::optional<Bus
     {
         for (const SetupNetwork& net : app.setup.networks)
         {
-            for (const SetupInterface& si : net.interfaces)
+            for (const SetupInterface& setup_interface : net.interfaces)
             {
-                const int index = IfacesFind(app.ifaces, si.driver, si.name);
-                if (index < 0 || (bus && si.bus_type != *bus))
+                const int index = IfacesFind(app.ifaces, setup_interface.driver, setup_interface.name);
+                if (index < 0 || (bus && setup_interface.bus_type != *bus))
                 {
                     continue;
                 }
-                const std::string label = std::format("{}: {}##{}", net.name, si.name, index);
+                const std::string label = std::format("{}: {}##{}", net.name, setup_interface.name, index);
                 if (ImGui::Selectable(label.c_str(), index == iface))
                 {
                     changed = iface != index;
@@ -59,15 +59,15 @@ bool DrawIfaceCombo(const char* id, App& app, uint16_t& iface, std::optional<Bus
 
 void RxIdWidthUpdate(App& app)
 {
-    for (const BusMessage& m : app.rx_scratch)
+    for (const BusMessage& message : app.rx_scratch)
     {
-        if (m.type == BusType::kCan && !HasFlag(m, bus_flag::kTx) && !IsErrorFrame(m))
+        if (message.type == BusType::kCan && !HasFlag(message, bus_flag::kTx) && !IsErrorFrame(message))
         {
-            if (m.iface >= app.rx_id_width.size())
+            if (message.iface >= app.rx_id_width.size())
             {
-                app.rx_id_width.resize(m.iface + std::size_t{1});
+                app.rx_id_width.resize(message.iface + std::size_t{1});
             }
-            ++app.rx_id_width[m.iface][HasFlag(m, bus_flag::kExtended) ? 1 : 0];
+            ++app.rx_id_width[message.iface][HasFlag(message, bus_flag::kExtended) ? 1 : 0];
         }
     }
 }
@@ -115,7 +115,7 @@ bool DrawIdWidth(const App& app, uint16_t iface, bool& extended)
 
 bool DrawRawTx(App& app, BusMessage& msg, const CanDbMessage* db)
 {
-    const float px = ImGui::GetFontSize() / 15.0f;
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
     bool changed = false;
     const bool canfd = msg.iface < app.ifaces.size() && (app.ifaces[msg.iface].info.capabilities & iface_cap::kCanfd) != 0;
 
@@ -123,7 +123,7 @@ bool DrawRawTx(App& app, BusMessage& msg, const CanDbMessage* db)
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("ID (Hex):");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f * px);
+    ImGui::SetNextItemWidth(90.0f * ui_scale);
     uint32_t id = msg.id;
     if (ImGui::InputScalar("##id", ImGuiDataType_U32, &id, nullptr, nullptr, "%X",
                            ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase))
@@ -138,7 +138,7 @@ bool DrawRawTx(App& app, BusMessage& msg, const CanDbMessage* db)
     ImGui::SameLine();
     ImGui::TextUnformatted("DLC:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(60.0f * px);
+    ImGui::SetNextItemWidth(60.0f * ui_scale);
     if (ImGui::BeginCombo("##dlc", std::to_string(msg.len).c_str()))
     {
         const int options = canfd || HasFlag(msg, bus_flag::kFd) ? 16 : 9;
@@ -191,7 +191,7 @@ bool DrawRawTx(App& app, BusMessage& msg, const CanDbMessage* db)
     ImGui::SameLine();
     ImGui::TextUnformatted("Interface:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(180.0f * px);
+    ImGui::SetNextItemWidth(180.0f * ui_scale);
     changed |= DrawIfaceCombo("##iface", app, msg.iface);
 
     // --- Data hex grid: 8 bytes per row, row header = offset ---
@@ -240,7 +240,7 @@ bool DrawRawTx(App& app, BusMessage& msg, const CanDbMessage* db)
         {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Signal", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 120.0f * px);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 120.0f * ui_scale);
             ImGui::TableSetupColumn("Unit", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableHeadersRow();
             int i = 0;

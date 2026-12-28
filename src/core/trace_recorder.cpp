@@ -38,11 +38,11 @@ using namespace std::chrono;
 namespace
 {
 
-void ReplaceAll(std::string& s, std::string_view from, std::string_view to)
+void ReplaceAll(std::string& text, std::string_view from, std::string_view to)
 {
-    for (size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size()))
+    for (size_t pos = text.find(from); pos != std::string::npos; pos = text.find(from, pos + to.size()))
     {
-        s.replace(pos, from.size(), to);
+        text.replace(pos, from.size(), to);
     }
 }
 
@@ -51,31 +51,31 @@ system_clock::time_point ToTimePoint(int64_t ts_ns)
     return system_clock::time_point(duration_cast<system_clock::duration>(nanoseconds(ts_ns)));
 }
 
-void SetIoError(Recorder& r, std::string_view what)
+void SetIoError(Recorder& recorder, std::string_view what)
 {
-    r.last_error = std::format("cannot {} {}: {}", what, r.file_path, std::strerror(errno));
+    recorder.last_error = std::format("cannot {} {}: {}", what, recorder.file_path, std::strerror(errno));
 }
 
-bool WriteChunk(Recorder& r, const std::string& chunk)
+bool WriteChunk(Recorder& recorder, const std::string& chunk)
 {
     if (chunk.empty())
     {
         return true;
     }
-    r.file.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-    if (!r.file)
+    recorder.file.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    if (!recorder.file)
     {
-        SetIoError(r, "write");
+        SetIoError(recorder, "write");
         return false;
     }
-    r.file_bytes += static_cast<int64_t>(chunk.size());
-    r.total_bytes += static_cast<int64_t>(chunk.size());
+    recorder.file_bytes += static_cast<int64_t>(chunk.size());
+    recorder.total_bytes += static_cast<int64_t>(chunk.size());
     return true;
 }
 
-std::string NextFilePath(const Recorder& r)
+std::string NextFilePath(const Recorder& recorder)
 {
-    const fs::path path = fs::path(r.active.folder) / RecorderFileName(r.active, r.session_start, r.file_index);
+    const fs::path path = fs::path(recorder.active.folder) / RecorderFileName(recorder.active, recorder.session_start, recorder.file_index);
     if (!fs::exists(path))
     {
         return path.string();
@@ -93,60 +93,60 @@ std::string NextFilePath(const Recorder& r)
     }
 }
 
-bool OpenNextFile(Recorder& r)
+bool OpenNextFile(Recorder& recorder)
 {
     std::error_code ec;
-    if (r.active.folder.empty() || (fs::create_directories(r.active.folder, ec), ec)
-        || !fs::is_directory(r.active.folder))
+    if (recorder.active.folder.empty() || (fs::create_directories(recorder.active.folder, ec), ec)
+        || !fs::is_directory(recorder.active.folder))
     {
-        r.last_error = std::format("cannot create folder '{}'", r.active.folder);
+        recorder.last_error = std::format("cannot create folder '{}'", recorder.active.folder);
         return false;
     }
 
-    ++r.file_index;
-    r.file_path = NextFilePath(r);
-    r.file.open(r.file_path, std::ios::binary | std::ios::out | std::ios::trunc);
-    if (!r.file.is_open())
+    ++recorder.file_index;
+    recorder.file_path = NextFilePath(recorder);
+    recorder.file.open(recorder.file_path, std::ios::binary | std::ios::out | std::ios::trunc);
+    if (!recorder.file.is_open())
     {
-        SetIoError(r, "open");
+        SetIoError(recorder, "open");
         return false;
     }
 
-    r.file_bytes = 0;
-    r.file_frames = 0;
-    r.pcap_interfaces.clear();
+    recorder.file_bytes = 0;
+    recorder.file_frames = 0;
+    recorder.pcap_interfaces.clear();
     return true;
 }
 
-bool FinishFile(Recorder& r)
+bool FinishFile(Recorder& recorder)
 {
-    if (!r.file.is_open())
+    if (!recorder.file.is_open())
     {
         return true;
     }
 
     std::string tail;
-    if (r.active.format == TraceFileFormat::kVectorAsc)
+    if (recorder.active.format == TraceFileFormat::kVectorAsc)
     {
         // A file without frames still gets a header so it is a valid ASC trace.
-        if (r.file_frames == 0)
+        if (recorder.file_frames == 0)
         {
             AppendAscHeader(tail, system_clock::now());
         }
         tail += kAscFooter;
         tail += '\n';
     }
-    else if (r.active.format == TraceFileFormat::kTrc && r.file_frames == 0)
+    else if (recorder.active.format == TraceFileFormat::kTrc && recorder.file_frames == 0)
     {
         AppendTrcHeader(tail, duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count());
     }
-    else if (r.active.format == TraceFileFormat::kVectorMdf && r.file_frames == 0)
+    else if (recorder.active.format == TraceFileFormat::kVectorMdf && recorder.file_frames == 0)
     {
         std::vector<uint8_t> header;
-        r.mdf = AppendMdfHeader(header, duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count(), 0, true);
+        recorder.mdf = AppendMdfHeader(header, duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count(), 0, true);
         tail.append(reinterpret_cast<const char*>(header.data()), header.size());
     }
-    else if (r.active.format == TraceFileFormat::kPcapNg && r.file_frames == 0)
+    else if (recorder.active.format == TraceFileFormat::kPcapNg && recorder.file_frames == 0)
     {
         // A pcapng file must at least contain its section header.
         std::vector<uint8_t> shb;
@@ -154,76 +154,76 @@ bool FinishFile(Recorder& r)
         tail.append(reinterpret_cast<const char*>(shb.data()), shb.size());
     }
 
-    bool ok = WriteChunk(r, tail);
+    bool ok = WriteChunk(recorder, tail);
     // MF4 is written unfinalized, so a crash leaves a readable file; a clean end finalizes it.
-    if (ok && r.active.format == TraceFileFormat::kVectorMdf && !MdfFinalize(r.file, r.mdf, r.file_frames))
+    if (ok && recorder.active.format == TraceFileFormat::kVectorMdf && !MdfFinalize(recorder.file, recorder.mdf, recorder.file_frames))
     {
-        SetIoError(r, "write");
+        SetIoError(recorder, "write");
         ok = false;
     }
-    if (ok && !r.file.flush())
+    if (ok && !recorder.file.flush())
     {
-        SetIoError(r, "write");
+        SetIoError(recorder, "write");
         ok = false;
     }
-    r.file.close();
+    recorder.file.close();
     return ok;
 }
 
 // The queued frames ordered by time. RX threads of several interfaces append interleaved and a
 // little late relative to each other, so unless `all` (end of recording) the newest
 // Recorder::kReorderWindow stays queued and is merged with what arrives until the next drain.
-std::vector<BusMessage> TakePending(Recorder& r, bool all)
+std::vector<BusMessage> TakePending(Recorder& recorder, bool all)
 {
-    const std::scoped_lock lock(r.pending_mutex);
-    std::vector<BusMessage> batch = std::exchange(r.pending, {});
+    const std::scoped_lock lock(recorder.pending_mutex);
+    std::vector<BusMessage> batch = std::exchange(recorder.pending, {});
     std::ranges::stable_sort(batch, {}, &BusMessage::ts_ns);
     if (!all && !batch.empty())
     {
         const int64_t cut = batch.back().ts_ns - std::chrono::nanoseconds(Recorder::kReorderWindow).count();
         const auto keep = std::ranges::upper_bound(batch, cut, {}, &BusMessage::ts_ns);
-        r.pending.assign(keep, batch.end());
+        recorder.pending.assign(keep, batch.end());
         batch.erase(keep, batch.end());
     }
     return batch;
 }
 
-bool WriteMessages(Recorder& r, const std::vector<BusMessage>& messages)
+bool WriteMessages(Recorder& recorder, const std::vector<BusMessage>& messages)
 {
     if (messages.empty())
     {
         return true;
     }
 
-    const int64_t split_bytes = int64_t{r.active.split_size_mb} * 1024 * 1024;
+    const int64_t split_bytes = int64_t{recorder.active.split_size_mb} * 1024 * 1024;
     std::string chunk;
     std::vector<uint8_t> bin;
 
     for (const BusMessage& m : messages)
     {
-        if (split_bytes > 0 && r.file_frames > 0 && r.file_bytes + static_cast<int64_t>(chunk.size()) >= split_bytes)
+        if (split_bytes > 0 && recorder.file_frames > 0 && recorder.file_bytes + static_cast<int64_t>(chunk.size()) >= split_bytes)
         {
-            if (!WriteChunk(r, chunk) || !FinishFile(r) || !OpenNextFile(r))
+            if (!WriteChunk(recorder, chunk) || !FinishFile(recorder) || !OpenNextFile(recorder))
             {
                 return false;
             }
             chunk.clear();
-            LogInfo(std::format("Recording continues in {}", r.file_path));
+            LogInfo(std::format("Recording continues in {}", recorder.file_path));
         }
 
-        switch (r.active.format)
+        switch (recorder.active.format)
         {
             case TraceFileFormat::kVectorAsc:
             {
-                if (r.file_frames == 0)
+                if (recorder.file_frames == 0)
                 {
                     // Like the one-shot export, times are relative to the file's first frame.
-                    r.file_start_ns = m.ts_ns;
+                    recorder.file_start_ns = m.ts_ns;
                     AppendAscHeader(chunk, ToTimePoint(m.ts_ns));
                 }
-                const auto [it, inserted] = r.channels.try_emplace(m.iface, static_cast<int>(r.channels.size()) + 1);
+                const auto [it, inserted] = recorder.channels.try_emplace(m.iface, static_cast<int>(recorder.channels.size()) + 1);
                 // Batches are sorted, but a later batch can hold a slightly older frame: clamp to 0.
-                AppendAscLine(chunk, m, std::min(r.file_start_ns, m.ts_ns), it->second);
+                AppendAscLine(chunk, m, std::min(recorder.file_start_ns, m.ts_ns), it->second);
                 chunk += '\n';
                 break;
             }
@@ -231,17 +231,17 @@ bool WriteMessages(Recorder& r, const std::vector<BusMessage>& messages)
             case TraceFileFormat::kPcapNg:
             {
                 bin.clear();
-                if (r.file_frames == 0)
+                if (recorder.file_frames == 0)
                 {
                     PcapngAppendSectionHeader(bin);
                 }
                 // Each file is its own section: interfaces are described the first
                 // time they appear in it, before their first packet.
                 const auto [it, inserted] =
-                    r.pcap_interfaces.try_emplace(m.iface, static_cast<uint32_t>(r.pcap_interfaces.size()));
+                    recorder.pcap_interfaces.try_emplace(m.iface, static_cast<uint32_t>(recorder.pcap_interfaces.size()));
                 if (inserted)
                 {
-                    PcapngAppendInterface(bin, r.iface_name(m.iface));
+                    PcapngAppendInterface(bin, recorder.iface_name(m.iface));
                 }
                 PcapngAppendPacket(bin, m, it->second);
                 chunk.append(reinterpret_cast<const char*>(bin.data()), bin.size());
@@ -251,127 +251,127 @@ bool WriteMessages(Recorder& r, const std::vector<BusMessage>& messages)
             case TraceFileFormat::kVectorMdf:
             {
                 bin.clear();
-                if (r.file_frames == 0)
+                if (recorder.file_frames == 0)
                 {
-                    r.file_start_ns = m.ts_ns;
-                    r.mdf = AppendMdfHeader(bin, m.ts_ns, 0, true);
+                    recorder.file_start_ns = m.ts_ns;
+                    recorder.mdf = AppendMdfHeader(bin, m.ts_ns, 0, true);
                 }
-                BusMessage at = m; // a later batch can hold a slightly older frame: clamp to 0
-                at.ts_ns = std::max(m.ts_ns, r.file_start_ns);
-                AppendMdfRecord(bin, at, r.file_start_ns);
+                BusMessage message = m; // a later batch can hold a slightly older frame: clamp to 0
+                message.ts_ns = std::max(m.ts_ns, recorder.file_start_ns);
+                AppendMdfRecord(bin, message, recorder.file_start_ns);
                 chunk.append(reinterpret_cast<const char*>(bin.data()), bin.size());
                 break;
             }
 
             case TraceFileFormat::kTrc:
             {
-                if (r.file_frames == 0)
+                if (recorder.file_frames == 0)
                 {
-                    r.file_start_ns = m.ts_ns;
+                    recorder.file_start_ns = m.ts_ns;
                     AppendTrcHeader(chunk, m.ts_ns);
                 }
                 if (m.type != BusType::kCan)
                 {
                     break;  // no LIN in TRC; leaves a gap in the message numbers
                 }
-                const auto [it, inserted] = r.channels.try_emplace(m.iface, static_cast<int>(r.channels.size()) + 1);
-                AppendTrcLine(chunk, m, r.file_frames + 1, r.file_start_ns, it->second);
+                const auto [it, inserted] = recorder.channels.try_emplace(m.iface, static_cast<int>(recorder.channels.size()) + 1);
+                AppendTrcLine(chunk, m, recorder.file_frames + 1, recorder.file_start_ns, it->second);
                 chunk += "\r\n";
                 break;
             }
 
             default:
-                AppendCandumpLine(chunk, m, r.iface_name(m.iface));
+                AppendCandumpLine(chunk, m, recorder.iface_name(m.iface));
                 chunk += '\n';
                 break;
         }
 
-        ++r.file_frames;
-        ++r.frames_written;
+        ++recorder.file_frames;
+        ++recorder.frames_written;
     }
 
-    if (!WriteChunk(r, chunk))
+    if (!WriteChunk(recorder, chunk))
     {
         return false;
     }
     // Flush every batch so a crash loses at most one drain interval.
-    if (!r.file.flush())
+    if (!recorder.file.flush())
     {
-        SetIoError(r, "write");
+        SetIoError(recorder, "write");
         return false;
     }
     return true;
 }
 
-void ReportFailure(Recorder& r)
+void ReportFailure(Recorder& recorder)
 {
-    r.recording = false;
+    recorder.recording = false;
     {
-        const std::scoped_lock lock(r.pending_mutex);
-        r.pending.clear();
+        const std::scoped_lock lock(recorder.pending_mutex);
+        recorder.pending.clear();
     }
-    r.file.close();
+    recorder.file.close();
 
-    LogError(std::format("Trace recording failed: {}", r.last_error));
-    r.armed = false;
+    LogError(std::format("Trace recording failed: {}", recorder.last_error));
+    recorder.armed = false;
 }
 
-void StartRecording(Recorder& r)
+void StartRecording(Recorder& recorder)
 {
-    if (r.recording)
+    if (recorder.recording)
     {
         return;
     }
 
-    r.active = r.config;
-    if (!RecorderFormatSupported(r.active.format))
+    recorder.active = recorder.config;
+    if (!RecorderFormatSupported(recorder.active.format))
     {
-        r.last_error = std::format("{} cannot be recorded continuously", TraceFormatName(r.active.format));
-        ReportFailure(r);
+        recorder.last_error = std::format("{} cannot be recorded continuously", TraceFormatName(recorder.active.format));
+        ReportFailure(recorder);
         return;
     }
 
     {
-        const std::scoped_lock lock(r.pending_mutex);
-        r.pending.clear();
-        r.dropped = 0;
+        const std::scoped_lock lock(recorder.pending_mutex);
+        recorder.pending.clear();
+        recorder.dropped = 0;
     }
-    r.session_start = floor<seconds>(ToLocalTime(system_clock::now()));
-    r.channels.clear();
-    r.file_index = 0;
-    r.total_bytes = 0;
-    r.frames_written = 0;
+    recorder.session_start = floor<seconds>(ToLocalTime(system_clock::now()));
+    recorder.channels.clear();
+    recorder.file_index = 0;
+    recorder.total_bytes = 0;
+    recorder.frames_written = 0;
 
-    if (!OpenNextFile(r))
+    if (!OpenNextFile(recorder))
     {
-        ReportFailure(r);
+        ReportFailure(recorder);
         return;
     }
 
-    r.recording = true;
-    LogInfo(std::format("Recording trace to {}", r.file_path));
+    recorder.recording = true;
+    LogInfo(std::format("Recording trace to {}", recorder.file_path));
 }
 
-void StopRecording(Recorder& r)
+void StopRecording(Recorder& recorder)
 {
-    if (!r.recording.exchange(false))
+    if (!recorder.recording.exchange(false))
     {
         return;
     }
 
-    if (!WriteMessages(r, TakePending(r, true)) || !FinishFile(r))
+    if (!WriteMessages(recorder, TakePending(recorder, true)) || !FinishFile(recorder))
     {
-        ReportFailure(r);
+        ReportFailure(recorder);
         return;
     }
 
-    LogInfo(std::format("Recording stopped: {} frames ({:.1f} MiB) in {} file(s)", r.frames_written,
-                         static_cast<double>(r.total_bytes) / (1024.0 * 1024.0), r.file_index));
+    LogInfo(std::format("Recording stopped: {} frames ({:.1f} MiB) in {} file(s)", recorder.frames_written,
+                         static_cast<double>(recorder.total_bytes) / (1024.0 * 1024.0), recorder.file_index));
 
     uint64_t dropped = 0;
     {
-        const std::scoped_lock lock(r.pending_mutex);
-        dropped = r.dropped;
+        const std::scoped_lock lock(recorder.pending_mutex);
+        dropped = recorder.dropped;
     }
     if (dropped > 0)
     {
@@ -404,73 +404,73 @@ std::string RecorderFileName(const RecordingConfig& config, local_seconds start,
     return std::format("{}.{}", name, TraceFormatExtension(config.format));
 }
 
-void RecorderSetArmed(Recorder& r, bool armed, bool measurement_running)
+void RecorderSetArmed(Recorder& recorder, bool armed, bool measurement_running)
 {
-    if (armed == r.armed)
+    if (armed == recorder.armed)
     {
         return;
     }
-    r.armed = armed;
+    recorder.armed = armed;
 
     if (!armed)
     {
-        StopRecording(r);
+        StopRecording(recorder);
     }
     else if (measurement_running)
     {
-        StartRecording(r);
+        StartRecording(recorder);
     }
 }
 
-void RecorderMeasurementStarting(Recorder& r)
+void RecorderMeasurementStarting(Recorder& recorder)
 {
-    if (r.armed)
+    if (recorder.armed)
     {
-        StartRecording(r);
+        StartRecording(recorder);
     }
 }
 
-void RecorderMeasurementAborted(Recorder& r)
+void RecorderMeasurementAborted(Recorder& recorder)
 {
-    if (!r.recording.exchange(false))
+    if (!recorder.recording.exchange(false))
     {
         return;
     }
-    r.file.close(); // no listener ran, nothing was received: drop the file rather than finish it
+    recorder.file.close(); // no listener ran, nothing was received: drop the file rather than finish it
     std::error_code ec;
-    fs::remove(r.file_path, ec);
-    LogInfo(std::format("Recording discarded, the measurement did not start: {}", r.file_path));
+    fs::remove(recorder.file_path, ec);
+    LogInfo(std::format("Recording discarded, the measurement did not start: {}", recorder.file_path));
 }
 
-void RecorderMeasurementStopped(Recorder& r)
+void RecorderMeasurementStopped(Recorder& recorder)
 {
-    StopRecording(r);
-    if (r.armed && !r.config.stay_armed)
+    StopRecording(recorder);
+    if (recorder.armed && !recorder.config.stay_armed)
     {
-        r.armed = false;
+        recorder.armed = false;
     }
 }
 
-void RecorderEnqueue(Recorder& r, const BusMessage& m)
+void RecorderEnqueue(Recorder& recorder, const BusMessage& message)
 {
-    if (!r.recording.load(std::memory_order_relaxed))
+    if (!recorder.recording.load(std::memory_order_relaxed))
     {
         return;
     }
 
-    const std::scoped_lock lock(r.pending_mutex);
-    if (r.pending.size() >= Recorder::kMaxPending)
+    const std::scoped_lock lock(recorder.pending_mutex);
+    if (recorder.pending.size() >= Recorder::kMaxPending)
     {
-        ++r.dropped;
+        ++recorder.dropped;
         return;
     }
-    r.pending.push_back(m);
+    recorder.pending.push_back(message);
 }
 
-void RecorderDrain(Recorder& r)
+void RecorderDrain(Recorder& recorder)
 {
-    if (r.recording && !WriteMessages(r, TakePending(r, false)))
+    if (recorder.recording && !WriteMessages(recorder, TakePending(recorder, false)))
     {
-        ReportFailure(r);
+        ReportFailure(recorder);
     }
 }

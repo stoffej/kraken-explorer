@@ -27,36 +27,36 @@
 // ponytail: the rules are from ISO 14229-1:2013 / 15765-2:2016 / 15765-4 as remembered, not checked
 // against the texts; correct a range here when the standard says otherwise.
 
-std::optional<uint32_t> UdsParseHexId(std::string_view s)
+std::optional<uint32_t> UdsParseHexId(std::string_view text)
 {
-    while (!s.empty() && s.front() == ' ')
+    while (!text.empty() && text.front() == ' ')
     {
-        s.remove_prefix(1);
+        text.remove_prefix(1);
     }
-    if (s.starts_with("0x") || s.starts_with("0X"))
+    if (text.starts_with("0x") || text.starts_with("0X"))
     {
-        s.remove_prefix(2);
+        text.remove_prefix(2);
     }
-    uint32_t v = 0;
-    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v, 16);
-    if (ec != std::errc{} || end != s.data() + s.size() || v > kCanIdMaskExtended)
+    uint32_t value = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value, 16);
+    if (ec != std::errc{} || end != text.data() + text.size() || value > kCanIdMaskExtended)
     {
         return std::nullopt;
     }
-    return v;
+    return value;
 }
 
-std::optional<uint8_t> UdsParseU8Hex(std::string_view s)
+std::optional<uint8_t> UdsParseU8Hex(std::string_view text)
 {
-    const auto v = UdsParseHexId(s);
-    return v && *v <= 0xFF ? std::optional<uint8_t>(static_cast<uint8_t>(*v)) : std::nullopt;
+    const auto value = UdsParseHexId(text);
+    return value && *value <= 0xFF ? std::optional<uint8_t>(static_cast<uint8_t>(*value)) : std::nullopt;
 }
 
-int UdsParseInt(std::string_view s, int fallback)
+int UdsParseInt(std::string_view text, int fallback)
 {
-    int v = 0;
-    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-    return ec == std::errc{} && end == s.data() + s.size() && v >= 0 ? v : fallback;
+    int value = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return ec == std::errc{} && end == text.data() + text.size() && value >= 0 ? value : fallback;
 }
 
 std::string UdsHintIds(uint32_t tx, uint32_t rx, bool extended)
@@ -114,12 +114,12 @@ std::string UdsHintByte(std::string_view text, uint8_t fallback, bool empty_ok)
 
 std::string UdsHintHexId(std::string_view text, uint32_t fallback, uint32_t max)
 {
-    const auto v = UdsParseHexId(text);
-    if (!v)
+    const auto value = UdsParseHexId(text);
+    if (!value)
     {
         return std::format("Not a hex number: {:X} is used.", fallback);
     }
-    if (*v > max)
+    if (*value > max)
     {
         return std::format("Above {:X}, the largest value here.", max);
     }
@@ -128,13 +128,13 @@ std::string UdsHintHexId(std::string_view text, uint32_t fallback, uint32_t max)
 
 std::string UdsHintMs(std::string_view text, int fallback, int iso, bool iso_is_min, std::string_view what)
 {
-    int v = 0;
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
-    if (ec != std::errc{} || end != text.data() + text.size() || v < 0)
+    int value = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || end != text.data() + text.size() || value < 0)
     {
         return std::format("Not a number of milliseconds: {} ms is used.", fallback);
     }
-    if (iso > 0 && (iso_is_min ? v < iso : v != iso))
+    if (iso > 0 && (iso_is_min ? value < iso : value != iso))
     {
         return iso_is_min ? std::format("Below the ISO {} of {} ms: an ECU answering within the standard can time out.", what, iso)
                           : std::format("ISO 15765-2 sets {} to {} ms.", what, iso);
@@ -144,12 +144,12 @@ std::string UdsHintMs(std::string_view text, int fallback, int iso, bool iso_is_
 
 std::string UdsHintDtcMask(std::string_view text)
 {
-    const auto v = UdsParseU8Hex(text);
-    if (!v)
+    const auto mask = UdsParseU8Hex(text);
+    if (!mask)
     {
         return "Not a hex byte (00-FF): FF is sent.";
     }
-    if (*v == 0)
+    if (*mask == 0)
     {
         return "Status mask 00 matches no DTC (ISO 14229-1 19 02): the answer is always empty.";
     }
@@ -196,22 +196,22 @@ std::string UdsHintRid(uint16_t rid)
 
 std::string UdsHintSecurityLevel(std::string_view text)
 {
-    const auto v = UdsParseU8Hex(text);
-    if (!v)
+    const auto level = UdsParseU8Hex(text);
+    if (!level)
     {
         return "Not a hex byte (00-FF): nothing can be sent.";
     }
-    const uint8_t seed = *v | 1;
+    const uint8_t seed = *level | 1;
     std::string out;
-    if ((*v & 1) == 0)
+    if ((*level & 1) == 0)
     {
         out = std::format("requestSeed uses odd sub-functions: {:02X} is sent (sendKey {:02X}).\n", seed, seed + 1);
     }
-    if (*v == 0x00 || seed == 0x7F)
+    if (*level == 0x00 || seed == 0x7F)
     {
         out += "00 and 7F are reserved by ISO 14229-1.";
     }
-    else if (*v >= 0x80)
+    else if (*level >= 0x80)
     {
         out += "Bit 7 is suppressPosRspMsgIndication: the ECU sends no seed back.";
     }
@@ -242,36 +242,36 @@ std::string UdsHintRaw(std::span<const uint8_t> req)
         return std::format("{:02X} is a positive response SID (request {:02X} + 40), not a request.", sid, sid - 0x40);
     }
     // Lengths of the services whose requests have a fixed shape.
-    const std::size_t n = req.size();
+    const std::size_t length = req.size();
     const auto need = [&](bool ok, std::string_view shape)
-    { return ok ? std::string() : std::format("{:02X} request is {}; this one has {} byte{}.", sid, shape, n, n == 1 ? "" : "s"); };
+    { return ok ? std::string() : std::format("{:02X} request is {}; this one has {} byte{}.", sid, shape, length, length == 1 ? "" : "s"); };
     switch (sid)
     {
     case 0x10:
-        return need(n == 2, "2 bytes: 10 <session>");
+        return need(length == 2, "2 bytes: 10 <session>");
     case 0x11:
-        return need(n == 2, "2 bytes: 11 <reset type>");
+        return need(length == 2, "2 bytes: 11 <reset type>");
     case 0x3E:
-        return need(n == 2, "2 bytes: 3E 00 / 3E 80");
+        return need(length == 2, "2 bytes: 3E 00 / 3E 80");
     case 0x14:
-        return need(n == 4, "4 bytes: 14 <3-byte group>");
+        return need(length == 4, "4 bytes: 14 <3-byte group>");
     case 0x22:
-        return need(n >= 3 && n % 2 == 1, "22 followed by one or more 2-byte DIDs");
+        return need(length >= 3 && length % 2 == 1, "22 followed by one or more 2-byte DIDs");
     case 0x2E:
-        return need(n >= 4, "at least 4 bytes: 2E <DID> <data>");
+        return need(length >= 4, "at least 4 bytes: 2E <DID> <data>");
     case 0x27:
-        if (n >= 2 && (req[1] & 0x7F) % 2 == 0)
+        if (length >= 2 && (req[1] & 0x7F) % 2 == 0)
         {
-            return need(n >= 3, "sendKey (even sub-function) with the key: 27 <level+1> <key>");
+            return need(length >= 3, "sendKey (even sub-function) with the key: 27 <level+1> <key>");
         }
-        return need(n >= 2, "at least 2 bytes: 27 <level>");
+        return need(length >= 2, "at least 2 bytes: 27 <level>");
     case 0x31:
-        return need(n >= 4, "at least 4 bytes: 31 <01|02|03> <routine id>");
+        return need(length >= 4, "at least 4 bytes: 31 <01|02|03> <routine id>");
     case 0x19:
     case 0x85:
-        return need(n >= 2, std::format("at least 2 bytes: {:02X} <sub-function>", sid));
+        return need(length >= 2, std::format("at least 2 bytes: {:02X} <sub-function>", sid));
     case 0x28:
-        return need(n >= 3, "at least 3 bytes: 28 <control> <communication type>");
+        return need(length >= 3, "at least 3 bytes: 28 <control> <communication type>");
     default:
         return {};
     }

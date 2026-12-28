@@ -89,9 +89,9 @@ struct CycleStats
     uint64_t count = 0;
 };
 
-void CycleStatsAdd(CycleStats& c, int64_t cycle_ns) noexcept;
+void CycleStatsAdd(CycleStats& cycle_stats, int64_t cycle_ns) noexcept;
 // Median of the recent window in ns (mean of the two middle values for an even count); 0 if empty.
-[[nodiscard]] double CycleStatsMedian(const CycleStats& c);
+[[nodiscard]] double CycleStatsMedian(const CycleStats& cycle_stats);
 
 // Monitor, aggregated: the newest frame per (direction, error, interface, bus, id).
 struct AggRow
@@ -188,7 +188,7 @@ struct TraceWindowState
 
 // Pulls new frames from app.trace into the window's lists: incremental filter, aggregation
 // and protocol decoding. Applies a pending filter change or trace clear first. No ImGui.
-void TraceWindowUpdate(TraceWindowState& s, const App& app);
+void TraceWindowUpdate(TraceWindowState& trace_window, const App& app);
 
 // network == -1 creates a database-only CAN network. Failures are logged and shown in the status bar.
 bool TraceWindowAddDatabases(App& app, int network, const std::vector<std::string>& paths);
@@ -197,18 +197,18 @@ void TraceWindowDropFiles(App& app, const std::vector<std::string>& paths, float
 
 // Shows trace index `index` in the Monitor tab as it is: the Log row (file view: with
 // `context_rows` above it) or, in the aggregated Monitor, the row of that frame's id.
-void TraceWindowSelectFrame(TraceWindowState& s, const Trace& t, uint64_t index, uint64_t context_rows);
+void TraceWindowSelectFrame(TraceWindowState& trace_window, const Trace& trace, uint64_t index, uint64_t context_rows);
 
 // File view: puts the Log on frame `file_index` (an index into Trace::file): the row is the frame
 // itself, or the first filtered row at or after it; `context_rows` rows stay visible above it.
-void TraceWindowGoto(TraceWindowState& s, const Trace& t, uint64_t file_index, uint64_t context_rows);
+void TraceWindowGoto(TraceWindowState& trace_window, const Trace& trace, uint64_t file_index, uint64_t context_rows);
 
 // Filter predicate used for all lists (exposed for tests).
-[[nodiscard]] bool TraceFilterAccepts(const TraceWindowState& s, const App& app, const BusMessage& m);
+[[nodiscard]] bool TraceFilterAccepts(const TraceWindowState& trace_window, const App& app, const BusMessage& message);
 
 // Interfaces the Filter popup lists: those in the measurement setup (driver + name) plus any
 // with frames in the trace. Returns Iface::index values.
-[[nodiscard]] std::vector<uint16_t> TraceFilterIfaces(const TraceWindowState& s, const App& app);
+[[nodiscard]] std::vector<uint16_t> TraceFilterIfaces(const TraceWindowState& trace_window, const App& app);
 
 // Changed-byte mask of cur against prev (bit i = byte i); 0 for error frames or no prev.
 [[nodiscard]] uint64_t TraceChangedMask(const BusMessage& cur, const BusMessage& prev) noexcept;
@@ -217,8 +217,8 @@ void TraceWindowGoto(TraceWindowState& s, const Trace& t, uint64_t file_index, u
 // set filter_edit = filter.text too (the text box edits filter_edit).
 // Data / ID column text: hex ("12 AB", "0x123") or decimal ("18 171", "291"); a CAN error frame
 // shows its error flags / "-" either way.
-void TraceAppendData(std::string& out, const BusMessage& m, bool decimal);
-void TraceAppendId(std::string& out, const BusMessage& m, bool decimal);
+void TraceAppendData(std::string& out, const BusMessage& message, bool decimal);
+void TraceAppendId(std::string& out, const BusMessage& message, bool decimal);
 // Value of an expanded signal row: "raw - value name", else the physical value (+ unit); integer
 // signals with the decimals of factor and offset (CanSignalFormat), so the decimal point stays
 // put, left-padded to width characters; float32 signals at float precision, float64 15 digits.
@@ -227,9 +227,9 @@ void TraceAppendSignalValue(std::string& out, const CanDbSignal& sig, uint64_t r
 // data. Returns the number of frames written, -1 when the file cannot be opened.
 int64_t TraceWriteCsv(const App& app, const std::string& path);
 
-void DrawTraceWindow(App& app, TraceWindowState& s, const WorkspaceTab& tab);
+void DrawTraceWindow(App& app, TraceWindowState& trace_window, const WorkspaceTab& tab);
 
 // <tracewindow> of a workspace tab: view modes, timestamps, hex/dec, filter text, TX/RX and
 // hidden interfaces (by driver + name).
-void TraceWindowSaveXml(const TraceWindowState& s, const std::deque<Iface>& ifaces, pugi::xml_node el);
-void TraceWindowLoadXml(TraceWindowState& s, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void TraceWindowSaveXml(const TraceWindowState& trace_window, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void TraceWindowLoadXml(TraceWindowState& trace_window, const std::deque<Iface>& ifaces, pugi::xml_node el);

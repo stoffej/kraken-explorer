@@ -55,9 +55,9 @@ const DriverOps kFakeCan = {
     .enumerate = nullptr,
     .open = [](Iface&, const IfaceConfig&) { return true; },
     .close = [](Iface&) {},
-    .send = [](Iface&, const BusMessage& m)
+    .send = [](Iface&, const BusMessage& message)
     {
-        sent.push_back(m);
+        sent.push_back(message);
         return true;
     },
     .read = FakeRead,
@@ -69,21 +69,21 @@ const DriverOps kFakeCan = {
 
 MacroStep Send(uint32_t id, uint8_t byte)
 {
-    MacroStep s{.kind = MacroStepKind::kSend};
-    s.frame.id = id;
-    s.frame.iface = 0;
-    SetLength(s.frame, 1);
-    s.frame.data[0] = byte;
-    return s;
+    MacroStep macro_step{.kind = MacroStepKind::kSend};
+    macro_step.frame.id = id;
+    macro_step.frame.iface = 0;
+    SetLength(macro_step.frame, 1);
+    macro_step.frame.data[0] = byte;
+    return macro_step;
 }
 
-bool WaitDone(const Macro& m)
+bool WaitDone(const Macro& macro)
 {
-    for (int t = 0; t < 1000 && *m.running; ++t)
+    for (int t = 0; t < 1000 && *macro.running; ++t)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    return !*m.running;
+    return !*macro.running;
 }
 
 } // namespace
@@ -99,24 +99,24 @@ TEST_CASE("a macro sends its frames in order with the wait between them and post
     REQUIRE(IfacesStart(app.ifaces, app.setup, {}, nullptr) == 1);
     sent.clear();
 
-    Macro m{.name = "wake"};
-    m.steps = {Send(0x100, 1), {.kind = MacroStepKind::kWait, .wait_ms = 60}, Send(0x200, 2),
+    Macro macro{.name = "wake"};
+    macro.steps = {Send(0x100, 1), {.kind = MacroStepKind::kWait, .wait_ms = 60}, Send(0x200, 2),
                {.kind = MacroStepKind::kCommand, .command = Command::kRecord}};
-    const auto t = std::chrono::steady_clock::now();
-    REQUIRE(MacroStart(app, m));
-    CHECK_FALSE(MacroStart(app, m)); // still running: the key does nothing
-    REQUIRE(WaitDone(m));
-    CHECK(std::chrono::steady_clock::now() - t >= std::chrono::milliseconds(60));
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(MacroStart(app, macro));
+    CHECK_FALSE(MacroStart(app, macro)); // still running: the key does nothing
+    REQUIRE(WaitDone(macro));
+    CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(60));
     REQUIRE(sent.size() == 2);
     CHECK(sent[0].id == 0x100);
     CHECK(sent[1].data[0] == 2);
     CHECK_FALSE(app.menu.record_armed);
     TasksDrain(app.tasks, app); // the command runs on the main thread, as from the menu
     CHECK(app.menu.record_armed);
-    CHECK(MacroStart(app, m)); // finished: runs again
-    REQUIRE(WaitDone(m));
+    CHECK(MacroStart(app, macro)); // finished: runs again
+    REQUIRE(WaitDone(macro));
     CHECK(sent.size() == 4);
-    MacroStop(m);
+    MacroStop(macro);
     IfacesStop(app.ifaces);
 }
 
@@ -124,14 +124,14 @@ TEST_CASE("stop ends a long wait at once; a frame without an open interface is s
 {
     App app;
     sent.clear();
-    Macro m;
-    m.steps = {Send(0x100, 1), {.kind = MacroStepKind::kWait, .wait_ms = 60000}, Send(0x200, 2)};
-    REQUIRE(MacroStart(app, m));
+    Macro macro;
+    macro.steps = {Send(0x100, 1), {.kind = MacroStepKind::kWait, .wait_ms = 60000}, Send(0x200, 2)};
+    REQUIRE(MacroStart(app, macro));
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    const auto t = std::chrono::steady_clock::now();
-    MacroStop(m);
-    CHECK(std::chrono::steady_clock::now() - t < std::chrono::milliseconds(500));
-    CHECK_FALSE(*m.running);
+    const auto start = std::chrono::steady_clock::now();
+    MacroStop(macro);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500));
+    CHECK_FALSE(*macro.running);
     CHECK(sent.empty());
 }
 
@@ -144,33 +144,33 @@ TEST_CASE("workspace XML round trip keeps names, keys and every step kind")
         can.ops = &kFakeCan;
         can.info.name = "can0";
         Macros macros;
-        Macro& m = macros.items.emplace_back();
-        m.name = "Wake up";
-        m.chord = ImGuiMod_Ctrl | ImGuiKey_F7;
+        Macro& macro = macros.items.emplace_back();
+        macro.name = "Wake up";
+        macro.chord = ImGuiMod_Ctrl | ImGuiKey_F7;
         MacroStep frame = Send(0x18FF0001, 0xAB);
         frame.frame.flags = bus_flag::kExtended | bus_flag::kFd;
         SetLength(frame.frame, 12);
         frame.frame.data[11] = 0xCD;
-        m.steps = {frame, {.kind = MacroStepKind::kWait, .wait_ms = 250}, {.kind = MacroStepKind::kCommand, .command = Command::kMeasurementStop},
+        macro.steps = {frame, {.kind = MacroStepKind::kWait, .wait_ms = 250}, {.kind = MacroStepKind::kCommand, .command = Command::kMeasurementStop},
                    {.kind = MacroStepKind::kScript, .script = "C:/scripts/reset.py"}};
         macros.items.emplace_back().name = "Empty";
 
         pugi::xml_document doc;
-        pugi::xml_node el = doc.append_child("macros");
-        MacrosSaveXml(macros, app.ifaces, el);
+        pugi::xml_node element = doc.append_child("macros");
+        MacrosSaveXml(macros, app.ifaces, element);
         Macros q;
-        MacrosLoadXml(q, app.ifaces, el);
+        MacrosLoadXml(q, app.ifaces, element);
         REQUIRE(q.items.size() == 2);
         CHECK(q.items[0].name == "Wake up");
         CHECK(q.items[0].chord == (ImGuiMod_Ctrl | ImGuiKey_F7));
         REQUIRE(q.items[0].steps.size() == 4);
-        const BusMessage& f = q.items[0].steps[0].frame;
-        CHECK(f.id == 0x18FF0001);
-        CHECK(f.flags == (bus_flag::kExtended | bus_flag::kFd));
-        CHECK(f.len == 12);
-        CHECK(f.data[0] == 0xAB);
-        CHECK(f.data[11] == 0xCD);
-        CHECK(f.iface == 0);
+        const BusMessage& message = q.items[0].steps[0].frame;
+        CHECK(message.id == 0x18FF0001);
+        CHECK(message.flags == (bus_flag::kExtended | bus_flag::kFd));
+        CHECK(message.len == 12);
+        CHECK(message.data[0] == 0xAB);
+        CHECK(message.data[11] == 0xCD);
+        CHECK(message.iface == 0);
         CHECK(q.items[0].steps[1].wait_ms == 250);
         CHECK(q.items[0].steps[2].command == Command::kMeasurementStop);
         CHECK(q.items[0].steps[3].script == "C:/scripts/reset.py");
@@ -192,14 +192,14 @@ TEST_CASE("the Macros window draws headless and the macro's key starts it")
     {
         App app;
         app.macros.open = true;
-        Macro& m = app.macros.items.emplace_back();
-        m.name = "Record";
-        m.chord = ImGuiKey_F7;
-        m.steps = {{.kind = MacroStepKind::kCommand, .command = Command::kRecord}, Send(0x1, 0), {.kind = MacroStepKind::kWait},
+        Macro& macro = app.macros.items.emplace_back();
+        macro.name = "Record";
+        macro.chord = ImGuiKey_F7;
+        macro.steps = {{.kind = MacroStepKind::kCommand, .command = Command::kRecord}, Send(0x1, 0), {.kind = MacroStepKind::kWait},
                    {.kind = MacroStepKind::kScript}};
-        m.steps[2].wait_ms = 0;
-        m.steps[3].kind = MacroStepKind::kWait;
-        m.steps[3].wait_ms = 0;
+        macro.steps[2].wait_ms = 0;
+        macro.steps[3].kind = MacroStepKind::kWait;
+        macro.steps[3].wait_ms = 0;
         app.macros.selected = 0;
         for (int i = 0; i < 4; ++i)
         {
@@ -212,7 +212,7 @@ TEST_CASE("the Macros window draws headless and the macro's key starts it")
             ImGui::EndFrame();
         }
         io.AddKeyEvent(ImGuiKey_F7, false);
-        REQUIRE(WaitDone(m));
+        REQUIRE(WaitDone(macro));
         TasksDrain(app.tasks, app);
         CHECK(app.menu.record_armed);
         CHECK(ImGui::FindWindowByName("Macros") != nullptr);

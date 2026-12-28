@@ -55,9 +55,9 @@ struct SetupDialogState
 };
 
 // Copies App::setup into the dialog and opens it (Command::Setup).
-void SetupDialogOpen(App& app, SetupDialogState& s);
+void SetupDialogOpen(App& app, SetupDialogState& dialog);
 // Draws the modal while open; OK writes the edited setup back to App::setup.
-void DrawSetupDialog(App& app, SetupDialogState& s);
+void DrawSetupDialog(App& app, SetupDialogState& dialog);
 
 // Logic behind the pages (testable without ImGui).
 // The choices the interface offers for the CAN page's combo boxes, given the current selection.
@@ -72,8 +72,8 @@ struct CanTimingLists
 // combo boxes did; untouched (empty lists) when the interface lists no bitrates. Sets can_fd.
 CanTimingLists CanSetupSnap(const IfaceInfo& info, SetupInterface& intf);
 // Div+Seg1+Seg2 limits of the custom (FD) bitrate fields.
-[[nodiscard]] uint32_t CustomBitrateClamp(uint32_t v) noexcept;
-[[nodiscard]] uint32_t CustomFdBitrateClamp(uint32_t v) noexcept;
+[[nodiscard]] uint32_t CustomBitrateClamp(uint32_t value) noexcept;
+[[nodiscard]] uint32_t CustomFdBitrateClamp(uint32_t value) noexcept;
 // LDF-derived settings: path, baud rate, timebase, jitter and protocol version.
 void LinSetupApplyLdf(const LinDb& db, SetupInterface& intf);
 // Writes a LIN signal's raw value into frame data (LSB first, bits past data.size() dropped).

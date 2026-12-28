@@ -45,16 +45,16 @@ constexpr std::size_t kBlockSize = std::size_t{1} << 20; // 16 MB: 1.05 s per wa
 
 int64_t MtimeNs(const std::filesystem::path& p, std::error_code& ec)
 {
-    const auto t = std::filesystem::last_write_time(p, ec);
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+    const auto write_time = std::filesystem::last_write_time(p, ec);
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(write_time.time_since_epoch()).count();
 }
 
-uint64_t Align8(uint64_t n) { return (n + 7) & ~uint64_t{7}; }
+uint64_t Align8(uint64_t value) { return (value + 7) & ~uint64_t{7}; }
 
-uint64_t RowKey(const FrameCacheRec& r)
+uint64_t RowKey(const FrameCacheRec& frame_cache_rec)
 {
-    const uint32_t id = r.errors != 0 ? kReplayErrorId : r.id;
-    return (uint64_t{r.iface} << 32) | id;
+    const uint32_t id = frame_cache_rec.errors != 0 ? kReplayErrorId : frame_cache_rec.id;
+    return (uint64_t{frame_cache_rec.iface} << 32) | id;
 }
 
 // RowKey -> row number, open addressing with linear probes: a per-frame std::unordered_map lookup
@@ -125,41 +125,41 @@ struct BuildSlot
 };
 
 // Copies a block's records to their place in the output (on the slot's worker, in parallel).
-void WriteBlock(BuildSlot& s)
+void WriteBlock(BuildSlot& build_slot)
 {
-    if (s.write_to != nullptr)
+    if (build_slot.write_to != nullptr)
     {
-        std::memcpy(s.write_to, s.recs.data(), s.recs.size() * sizeof(FrameCacheRec));
-        s.write_to = nullptr;
+        std::memcpy(build_slot.write_to, build_slot.recs.data(), build_slot.recs.size() * sizeof(FrameCacheRec));
+        build_slot.write_to = nullptr;
     }
 }
 
-void EncodeBlock(BuildSlot& s)
+void EncodeBlock(BuildSlot& build_slot)
 {
-    s.recs.clear();
-    s.payloads.clear();
-    s.rows.clear();
-    s.index.Clear();
-    s.sorted = true;
-    s.recs.reserve(s.f.frames.size());
+    build_slot.recs.clear();
+    build_slot.payloads.clear();
+    build_slot.rows.clear();
+    build_slot.index.Clear();
+    build_slot.sorted = true;
+    build_slot.recs.reserve(build_slot.f.frames.size());
     int64_t last = INT64_MIN;
-    for (const BusMessage& m : s.f.frames)
+    for (const BusMessage& message : build_slot.f.frames)
     {
-        const FrameCacheRec& rec = s.recs.emplace_back(FrameCacheEncode(m, static_cast<uint32_t>(s.payloads.size())));
-        if (m.len > 8)
+        const FrameCacheRec& rec = build_slot.recs.emplace_back(FrameCacheEncode(message, static_cast<uint32_t>(build_slot.payloads.size())));
+        if (message.len > 8)
         {
-            s.payloads.push_back(m.data);
+            build_slot.payloads.push_back(message.data);
         }
-        const auto [r, added] = s.index.Emplace(RowKey(rec), static_cast<uint32_t>(s.rows.size()));
+        const auto [row_index, added] = build_slot.index.Emplace(RowKey(rec), static_cast<uint32_t>(build_slot.rows.size()));
         if (added)
         {
-            s.rows.push_back({.id = static_cast<uint32_t>(RowKey(rec)), .channel = rec.iface,
-                              .extended = static_cast<uint8_t>(HasFlag(m, bus_flag::kExtended))});
+            build_slot.rows.push_back({.id = static_cast<uint32_t>(RowKey(rec)), .channel = rec.iface,
+                              .extended = static_cast<uint8_t>(HasFlag(message, bus_flag::kExtended))});
         }
-        ++s.rows[r].count;
-        s.rows[r].dirs |= HasFlag(m, bus_flag::kTx) ? 2 : 1;
-        s.sorted = s.sorted && m.ts_ns >= last;
-        last = m.ts_ns;
+        ++build_slot.rows[row_index].count;
+        build_slot.rows[row_index].dirs |= HasFlag(message, bus_flag::kTx) ? 2 : 1;
+        build_slot.sorted = build_slot.sorted && message.ts_ns >= last;
+        last = message.ts_ns;
     }
 }
 
@@ -174,11 +174,11 @@ struct Mapping
     ~Mapping() { FileUnmap(p, size); }
 };
 
-bool MapFile(Mapping& m, PlatformFile f, std::size_t size, bool write)
+bool MapFile(Mapping& mapping, PlatformFile file, std::size_t size, bool write)
 {
-    m.size = size;
-    m.p = FileMap(f, size, write);
-    return m.p != nullptr;
+    mapping.size = size;
+    mapping.p = FileMap(file, size, write);
+    return mapping.p != nullptr;
 }
 
 // A file closed on scope exit.
@@ -191,7 +191,7 @@ struct File
     ~File() { FileClose(f); }
 };
 
-void GrowMapClosePtr(GrowMap* m) { GrowMapClose(*m); }
+void GrowMapClosePtr(GrowMap* grow_map) { GrowMapClose(*grow_map); }
 
 // tmp becomes cache. A cache that is still mapped (the same log open in another tab or instance)
 // cannot be replaced on Windows, only renamed: it is moved aside as a .tmp, which
@@ -214,11 +214,11 @@ bool ReplaceCache(const std::filesystem::path& tmp, const std::filesystem::path&
     return !ec;
 }
 
-uint32_t U32At(std::string_view s, std::size_t off, bool big_endian)
+uint32_t U32At(std::string_view buffer, std::size_t off, bool big_endian)
 {
-    const auto* p = reinterpret_cast<const uint8_t*>(s.data() + off);
-    return big_endian ? (uint32_t{p[0]} << 24 | uint32_t{p[1]} << 16 | uint32_t{p[2]} << 8 | p[3])
-                      : (uint32_t{p[3]} << 24 | uint32_t{p[2]} << 16 | uint32_t{p[1]} << 8 | p[0]);
+    const auto* bytes = reinterpret_cast<const uint8_t*>(buffer.data() + off);
+    return big_endian ? (uint32_t{bytes[0]} << 24 | uint32_t{bytes[1]} << 16 | uint32_t{bytes[2]} << 8 | bytes[3])
+                      : (uint32_t{bytes[3]} << 24 | uint32_t{bytes[2]} << 16 | uint32_t{bytes[1]} << 8 | bytes[0]);
 }
 
 // Bytes of the pcap record at off (16-byte record header, incl_len at +8); 0 at the end or on a
@@ -229,8 +229,8 @@ std::size_t PcapRecordSize(std::string_view all, std::size_t off, bool big_endia
     {
         return 0;
     }
-    const std::size_t n = 16 + U32At(all, off + 8, big_endian);
-    return n <= all.size() - off ? n : 0;
+    const std::size_t record_size = 16 + U32At(all, off + 8, big_endian);
+    return record_size <= all.size() - off ? record_size : 0;
 }
 
 // Bytes of the top-level BLF object at off, padding included (as ParseBlf steps); 0 when off is
@@ -278,14 +278,14 @@ std::vector<std::string_view> SplitBlocks(std::string_view all, TraceFileFormat 
             // the walk and the rest is one block, parsed as before.
             while (record < pos + kBlockSize)
             {
-                const std::size_t n = format == TraceFileFormat::kPcap ? PcapRecordSize(all, record, big_endian)
+                const std::size_t record_size = format == TraceFileFormat::kPcap ? PcapRecordSize(all, record, big_endian)
                                                                       : BlfObjectSize(all, record);
-                if (n == 0)
+                if (record_size == 0)
                 {
                     record = all.size();
                     break;
                 }
-                record += n;
+                record += record_size;
             }
             end = record;
         }
@@ -301,52 +301,52 @@ uint64_t BlockHash(std::string_view block)
 {
     constexpr uint64_t k_ = 0xBF58476D1CE4E5B9ull;
     uint64_t lane[4] = {0x9E3779B97F4A7C15ull ^ block.size(), 0xD1B54A32D192ED03ull, 0x8CB92BA72F3D8DD7ull, 0xA0761D6478BD642Full};
-    const char* p = block.data();
-    std::size_t n = block.size();
-    for (; n >= 32; n -= 32, p += 32)
+    const char* cursor = block.data();
+    std::size_t remaining = block.size();
+    for (; remaining >= 32; remaining -= 32, cursor += 32)
     {
-        uint64_t w[4];
-        std::memcpy(w, p, 32);
+        uint64_t words[4];
+        std::memcpy(words, cursor, 32);
         for (int i = 0; i < 4; ++i)
         {
-            lane[i] = (lane[i] ^ w[i]) * k_;
+            lane[i] = (lane[i] ^ words[i]) * k_;
             lane[i] ^= lane[i] >> 31;
         }
     }
     uint64_t tail[4] = {};
-    std::memcpy(tail, p, n);
-    uint64_t h = 0;
+    std::memcpy(tail, cursor, remaining);
+    uint64_t hash = 0;
     for (int i = 0; i < 4; ++i)
     {
-        h = (h ^ ((lane[i] ^ tail[i]) * k_)) * 0x94D049BB133111EBull;
-        h ^= h >> 29;
+        hash = (hash ^ ((lane[i] ^ tail[i]) * k_)) * 0x94D049BB133111EBull;
+        hash ^= hash >> 29;
     }
-    return h;
+    return hash;
 }
 
 // The content hash: the blocks' hashes combined in order (FNV-1a over them). The build hashes each
 // block in its parse worker while the bytes are in cache, so the file is read once.
 uint64_t CombineHashes(std::span<const uint64_t> parts)
 {
-    uint64_t h = 1469598103934665603ull;
+    uint64_t hash = 1469598103934665603ull;
     for (const uint64_t part : parts)
     {
-        h = (h ^ part) * 1099511628211ull;
+        hash = (hash ^ part) * 1099511628211ull;
     }
-    return h;
+    return hash;
 }
 
 // Hash of a whole file's content (mmap'ed), as the build stored it (blocks hashed on up to 8 threads).
 std::optional<uint64_t> FileHash(const std::filesystem::path& p, uint64_t size)
 {
     const TraceFileFormat format = TraceFormatFromPath(p.string()).value_or(TraceFileFormat::kVectorAsc); // as the loader builds
-    const File f(FileOpen(p, FileMode::kRead));
-    Mapping m;
-    if (f.f == kPlatformNoFile || !MapFile(m, f.f, size, false))
+    const File file(FileOpen(p, FileMode::kRead));
+    Mapping mapping;
+    if (file.f == kPlatformNoFile || !MapFile(mapping, file.f, size, false))
     {
         return std::nullopt;
     }
-    const std::vector<std::string_view> blocks = SplitBlocks({static_cast<const char*>(m.p), size}, format);
+    const std::vector<std::string_view> blocks = SplitBlocks({static_cast<const char*>(mapping.p), size}, format);
     std::vector<uint64_t> parts(blocks.size());
     std::atomic<std::size_t> next{0};
     {
@@ -366,19 +366,19 @@ std::optional<uint64_t> FileHash(const std::filesystem::path& p, uint64_t size)
 }
 
 // c's spans into its mapping, as laid out by h.
-void SetViews(FrameCache& c, const FrameCacheHeader& h)
+void SetViews(FrameCache& cache, const FrameCacheHeader& frame_cache_header)
 {
-    const auto* base = static_cast<const std::byte*>(c.map);
-    c.recs = {reinterpret_cast<const FrameCacheRec*>(base + h.frames_off), h.frame_count};
-    c.overflow = {reinterpret_cast<const FrameCachePayload*>(base + h.overflow_off), h.overflow_count};
-    c.rows = {reinterpret_cast<const FrameCacheRow*>(base + h.rows_off), h.row_count};
-    c.row_frames = {reinterpret_cast<const uint32_t*>(base + h.row_frames_off), h.frame_count};
-    std::string_view names(reinterpret_cast<const char*>(base + h.channels_off), h.channels_size);
+    const auto* base = static_cast<const std::byte*>(cache.map);
+    cache.recs = {reinterpret_cast<const FrameCacheRec*>(base + frame_cache_header.frames_off), frame_cache_header.frame_count};
+    cache.overflow = {reinterpret_cast<const FrameCachePayload*>(base + frame_cache_header.overflow_off), frame_cache_header.overflow_count};
+    cache.rows = {reinterpret_cast<const FrameCacheRow*>(base + frame_cache_header.rows_off), frame_cache_header.row_count};
+    cache.row_frames = {reinterpret_cast<const uint32_t*>(base + frame_cache_header.row_frames_off), frame_cache_header.frame_count};
+    std::string_view names(reinterpret_cast<const char*>(base + frame_cache_header.channels_off), frame_cache_header.channels_size);
     while (!names.empty())
     {
-        const auto nl = names.find('\n');
-        c.channels.emplace_back(names.substr(0, nl));
-        names = nl == std::string_view::npos ? std::string_view{} : names.substr(nl + 1);
+        const auto newline_pos = names.find('\n');
+        cache.channels.emplace_back(names.substr(0, newline_pos));
+        names = newline_pos == std::string_view::npos ? std::string_view{} : names.substr(newline_pos + 1);
     }
 }
 
@@ -389,16 +389,16 @@ std::atomic<int> g_saving{0}; // background saves in flight
 // FrameCachePrune removes; the next open builds again.
 void SaveInBackground(PlatformFile memfd, uint64_t size, std::filesystem::path tmp, std::filesystem::path cache)
 {
-    const PlatformFile in = FileDup(memfd);
-    if (in == kPlatformNoFile)
+    const PlatformFile file = FileDup(memfd);
+    if (file == kPlatformNoFile)
     {
         return;
     }
     ++g_saving;
-    std::thread([in, size, tmp = std::move(tmp), cache = std::move(cache)]
+    std::thread([file, size, tmp = std::move(tmp), cache = std::move(cache)]
     {
-        const bool ok = FileCopyTo(in, size, tmp);
-        FileClose(in);
+        const bool ok = FileCopyTo(file, size, tmp);
+        FileClose(file);
         if (ok && ReplaceCache(tmp, cache))
         {
             FrameCachePrune(cache.parent_path(), kFrameCacheMaxBytes, cache);
@@ -447,29 +447,29 @@ std::expected<FrameCache, std::string> FrameCacheOpen(const std::filesystem::pat
     {
         return std::unexpected("Cannot stat " + src.string());
     }
-    File f(FileOpen(cache, FileMode::kReadWrite)); // read-write to note a touched source's new mtime
-    if (f.f == kPlatformNoFile)
+    File file(FileOpen(cache, FileMode::kReadWrite)); // read-write to note a touched source's new mtime
+    if (file.f == kPlatformNoFile)
     {
-        f.f = FileOpen(cache, FileMode::kRead);
+        file.f = FileOpen(cache, FileMode::kRead);
     }
-    FrameCacheHeader h;
-    if (f.f == kPlatformNoFile || !FileReadAt(f.f, &h, sizeof h, 0))
+    FrameCacheHeader frame_cache_header;
+    if (file.f == kPlatformNoFile || !FileReadAt(file.f, &frame_cache_header, sizeof frame_cache_header, 0))
     {
         return std::unexpected("No cache");
     }
     const FrameCacheHeader want;
     const uint64_t size = std::filesystem::file_size(cache, ec);
-    if (std::memcmp(h.magic, want.magic, sizeof h.magic) != 0 || h.version != want.version || h.msg_size != want.msg_size)
+    if (std::memcmp(frame_cache_header.magic, want.magic, sizeof frame_cache_header.magic) != 0 || frame_cache_header.version != want.version || frame_cache_header.msg_size != want.msg_size)
     {
         return std::unexpected("Old cache"); // another format version: rebuilt, but the file did not change
     }
-    const bool valid = h.src_size == src_size && !ec && h.channels_off + h.channels_size <= size;
-    bool fresh = valid && h.src_mtime == src_mtime;
-    if (valid && !fresh && FileHash(src, src_size) == h.src_hash)
+    const bool valid = frame_cache_header.src_size == src_size && !ec && frame_cache_header.channels_off + frame_cache_header.channels_size <= size;
+    bool fresh = valid && frame_cache_header.src_mtime == src_mtime;
+    if (valid && !fresh && FileHash(src, src_size) == frame_cache_header.src_hash)
     {
         fresh = true; // touched, same content
-        h.src_mtime = src_mtime;
-        FileWriteAt(f.f, &h, sizeof h, 0); // best effort: a read-only cache just hashes again next time
+        frame_cache_header.src_mtime = src_mtime;
+        FileWriteAt(file.f, &frame_cache_header, sizeof frame_cache_header, 0); // best effort: a read-only cache just hashes again next time
     }
     FrameCache c;
     c.map_size = size;
@@ -477,13 +477,13 @@ std::expected<FrameCache, std::string> FrameCacheOpen(const std::filesystem::pat
     {
         return std::unexpected("Stale cache");
     }
-    c.map = FileMap(f.f, size, false); // the mapping keeps the file
+    c.map = FileMap(file.f, size, false); // the mapping keeps the file
     if (c.map == nullptr)
     {
         return std::unexpected("Cannot map cache");
     }
     std::filesystem::last_write_time(cache, std::filesystem::file_time_type::clock::now(), ec); // LRU mark for FrameCachePrune
-    SetViews(c, h);
+    SetViews(c, frame_cache_header);
     return c;
 }
 
@@ -491,12 +491,12 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
                                                          TraceFileFormat format, const ReplayParseProgress& progress)
 {
     std::error_code ec;
-    FrameCacheHeader h;
-    h.src_size = std::filesystem::file_size(src, ec);
-    h.src_mtime = MtimeNs(src, ec);
-    const File in(FileOpen(src, FileMode::kRead));
+    FrameCacheHeader frame_cache_header;
+    frame_cache_header.src_size = std::filesystem::file_size(src, ec);
+    frame_cache_header.src_mtime = MtimeNs(src, ec);
+    const File file(FileOpen(src, FileMode::kRead));
     Mapping data;
-    if (ec || in.f == kPlatformNoFile || !MapFile(data, in.f, h.src_size, false))
+    if (ec || file.f == kPlatformNoFile || !MapFile(data, file.f, frame_cache_header.src_size, false))
     {
         return std::unexpected("Cannot open file.");
     }
@@ -522,7 +522,7 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     // In memory when the cache (about 0.8 x a candump, less for binary formats) fits in half the
     // free RAM: the disk then only has to keep up in the background. Windows has no growable RAM
     // file and does not throttle writes through a mapping, so it always builds in tmp.
-    File out(h.src_size < PlatformAvailableRam() / 2 ? FileRam() : kPlatformNoFile);
+    File out(frame_cache_header.src_size < PlatformAvailableRam() / 2 ? FileRam() : kPlatformNoFile);
     const bool in_ram = out.f != kPlatformNoFile;
     if (!in_ram)
     {
@@ -544,7 +544,7 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     std::setvbuf(overflow.get(), nullptr, _IOFBF, std::size_t{1} << 20);
 
     // Pass 1: parse and encode blocks on worker threads, append them in file order.
-    h.frames_off = 4096;
+    frame_cache_header.frames_off = 4096;
     std::vector<std::string> channels;
     std::vector<FrameCacheRow> rows;
     RowIndex row_of;
@@ -598,7 +598,7 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
             {
                 uint32_t index = 0;
                 std::memcpy(&index, rec.data, sizeof index);
-                index += static_cast<uint32_t>(h.overflow_count);
+                index += static_cast<uint32_t>(frame_cache_header.overflow_count);
                 std::memcpy(rec.data, &index, sizeof index);
             }
         }
@@ -607,31 +607,31 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
         {
             return false;
         }
-        h.overflow_count += s.payloads.size();
-        for (FrameCacheRow lr : s.rows)
+        frame_cache_header.overflow_count += s.payloads.size();
+        for (FrameCacheRow row : s.rows)
         {
-            lr.channel = to_global[lr.channel];
-            const auto [g, added] = row_of.Emplace((uint64_t{lr.channel} << 32) | lr.id, static_cast<uint32_t>(rows.size()));
+            row.channel = to_global[row.channel];
+            const auto [global_row, added] = row_of.Emplace((uint64_t{row.channel} << 32) | row.id, static_cast<uint32_t>(rows.size()));
             if (added)
             {
-                rows.push_back(lr);
+                rows.push_back(row);
             }
             else
             {
-                rows[g].count += lr.count;
-                rows[g].dirs |= lr.dirs;
+                rows[global_row].count += row.count;
+                rows[global_row].dirs |= row.dirs;
             }
         }
         sorted = sorted && s.sorted && s.recs.front().ts_ns >= last_ts;
         last_ts = s.recs.back().ts_ns;
-        const uint64_t end = h.frames_off + (h.frame_count + s.recs.size()) * sizeof(FrameCacheRec);
+        const uint64_t end = frame_cache_header.frames_off + (frame_cache_header.frame_count + s.recs.size()) * sizeof(FrameCacheRec);
         // Blocks really allocated (a full disk fails here, not as SIGBUS on a mapped write later).
         if (end > out_map.size && !GrowMapGrow(out_map, std::max<uint64_t>(end, out_map.size * 2)))
         {
             return false;
         }
-        s.write_to = out_map.base + h.frames_off + h.frame_count * sizeof(FrameCacheRec);
-        h.frame_count += s.recs.size();
+        s.write_to = out_map.base + frame_cache_header.frames_off + frame_cache_header.frame_count * sizeof(FrameCacheRec);
+        frame_cache_header.frame_count += s.recs.size();
         return true;
     };
     // One thread reads the source ahead of the parse in big sequential chunks: 16 workers faulting
@@ -642,14 +642,14 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     {
         constexpr uint64_t kChunk = uint64_t{16} << 20;
         constexpr uint64_t kWindow = uint64_t{1} << 30; // ponytail: fixed 1 GB ahead of the parse, tune if a faster disk outruns it
-        for (uint64_t off = 0; off < h.src_size && !stop.stop_requested();)
+        for (uint64_t off = 0; off < frame_cache_header.src_size && !stop.stop_requested();)
         {
             if (off > consumed.load(std::memory_order_relaxed) + kWindow)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 continue;
             }
-            if (!MemPrefetch(in.f, data.p, off, static_cast<std::size_t>(std::min(kChunk, h.src_size - off))))
+            if (!MemPrefetch(file.f, data.p, off, static_cast<std::size_t>(std::min(kChunk, frame_cache_header.src_size - off))))
             {
                 break;
             }
@@ -661,16 +661,16 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     {
         inflight[k % threads] = std::async(std::launch::async, [&, k]
         {
-            BuildSlot& s = slots[k % threads];
-            WriteBlock(s); // the previous block of this slot
+            BuildSlot& build_slot = slots[k % threads];
+            WriteBlock(build_slot); // the previous block of this slot
             hashes[k] = BlockHash(blocks[k]); // first: the parse then reads the bytes from cache
             const std::string_view records = k == 0 ? blocks[0].substr(header.size()) : blocks[k];
-            ReplayParseInto(header, records, format, s.f, {.stop = progress.stop});
+            ReplayParseInto(header, records, format, build_slot.f, {.stop = progress.stop});
             MemRelease(blocks[k].data(), blocks[k].size());
-            EncodeBlock(s);
+            EncodeBlock(build_slot);
             if (progress.frames != nullptr)
             {
-                progress.frames->fetch_add(s.recs.size()); // counts up as blocks finish
+                progress.frames->fetch_add(build_slot.recs.size()); // counts up as blocks finish
             }
         });
     };
@@ -683,16 +683,16 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     for (std::size_t k = 0; k < blocks.size(); ++k)
     {
         inflight[k % threads].get();
-        BuildSlot& s = slots[k % threads];
+        BuildSlot& build_slot = slots[k % threads];
         if (progress.stop.stop_requested())
         {
             return std::unexpected("Cancelled"); // the other futures join in their destructors
         }
-        if (!tail.empty() || !s.f.blf_head.empty())
+        if (!tail.empty() || !build_slot.f.blf_head.empty())
         {
             // The object a block boundary cut inside a container stream: its head ended the
             // previous block, its tail starts this one. Parsed as a (top-level) object of its own.
-            ReplayParseInto(header, tail + s.f.blf_head, format, seam.f);
+            ReplayParseInto(header, tail + build_slot.f.blf_head, format, seam.f);
             EncodeBlock(seam);
             if (!append(seam))
             {
@@ -700,8 +700,8 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
             }
             WriteBlock(seam);
         }
-        tail = std::move(s.f.blf_tail);
-        if (!append(s))
+        tail = std::move(build_slot.f.blf_tail);
+        if (!append(build_slot))
         {
             return std::unexpected("Write failed (disk full?)");
         }
@@ -718,30 +718,30 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     }
     {
         std::vector<std::jthread> last; // the window's last blocks were appended but not copied yet
-        for (BuildSlot& s : slots)
+        for (BuildSlot& build_slot : slots)
         {
-            last.emplace_back([&s] { WriteBlock(s); });
+            last.emplace_back([&build_slot] { WriteBlock(build_slot); });
         }
     }
-    h.src_hash = CombineHashes(hashes);
-    if (h.frame_count == 0)
+    frame_cache_header.src_hash = CombineHashes(hashes);
+    if (frame_cache_header.frame_count == 0)
     {
         return std::unexpected("Failed to parse trace file or file is empty.");
     }
 
     // Layout of the rest, then map the whole file and fill it in place.
     std::string names;
-    for (const std::string& c : channels)
+    for (const std::string& channel_name : channels)
     {
-        names += c + '\n';
+        names += channel_name + '\n';
     }
-    h.overflow_off = Align8(h.frames_off + h.frame_count * sizeof(FrameCacheRec));
-    h.row_count = rows.size();
-    h.rows_off = Align8(h.overflow_off + h.overflow_count * sizeof(FrameCachePayload));
-    h.row_frames_off = h.rows_off + h.row_count * sizeof(FrameCacheRow);
-    h.channels_off = h.row_frames_off + h.frame_count * sizeof(uint32_t);
-    h.channels_size = names.size();
-    const uint64_t total = h.channels_off + h.channels_size;
+    frame_cache_header.overflow_off = Align8(frame_cache_header.frames_off + frame_cache_header.frame_count * sizeof(FrameCacheRec));
+    frame_cache_header.row_count = rows.size();
+    frame_cache_header.rows_off = Align8(frame_cache_header.overflow_off + frame_cache_header.overflow_count * sizeof(FrameCachePayload));
+    frame_cache_header.row_frames_off = frame_cache_header.rows_off + frame_cache_header.row_count * sizeof(FrameCacheRow);
+    frame_cache_header.channels_off = frame_cache_header.row_frames_off + frame_cache_header.frame_count * sizeof(uint32_t);
+    frame_cache_header.channels_size = names.size();
+    const uint64_t total = frame_cache_header.channels_off + frame_cache_header.channels_size;
     if (!GrowMapGrow(out_map, total))
     {
         return std::unexpected("Write failed (disk full?)");
@@ -754,11 +754,11 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     }
     auto* base = static_cast<std::byte*>(map.p);
     std::rewind(overflow.get()); // the long payloads go after the records
-    if (std::fread(base + h.overflow_off, sizeof(FrameCachePayload), h.overflow_count, overflow.get()) != h.overflow_count)
+    if (std::fread(base + frame_cache_header.overflow_off, sizeof(FrameCachePayload), frame_cache_header.overflow_count, overflow.get()) != frame_cache_header.overflow_count)
     {
         return std::unexpected("Write failed (disk full?)");
     }
-    const std::span frames(reinterpret_cast<FrameCacheRec*>(base + h.frames_off), h.frame_count);
+    const std::span frames(reinterpret_cast<FrameCacheRec*>(base + frame_cache_header.frames_off), frame_cache_header.frame_count);
     if (!sorted)
     {
         std::ranges::stable_sort(frames, {}, &FrameCacheRec::ts_ns); // the overflow indices stay valid
@@ -768,7 +768,7 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     std::vector<uint32_t> order(rows.size());
     std::iota(order.begin(), order.end(), 0u);
     std::ranges::sort(order, {}, [&](uint32_t i) { return std::pair{rows[i].channel, rows[i].id}; });
-    const std::span out_rows(reinterpret_cast<FrameCacheRow*>(base + h.rows_off), h.row_count);
+    const std::span out_rows(reinterpret_cast<FrameCacheRow*>(base + frame_cache_header.rows_off), frame_cache_header.row_count);
     std::vector<uint64_t> next(out_rows.size()); // per row: where its next frame index goes
     RowIndex sorted_row; // RowKey -> row in out_rows
     uint64_t first = 0;
@@ -779,7 +779,7 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
         first += out_rows[k].count;
         sorted_row.Emplace((uint64_t{out_rows[k].channel} << 32) | out_rows[k].id, static_cast<uint32_t>(k));
     }
-    auto* row_frames = reinterpret_cast<uint32_t*>(base + h.row_frames_off);
+    auto* row_frames = reinterpret_cast<uint32_t*>(base + frame_cache_header.row_frames_off);
     // In parallel over slices of the frames: count each slice's frames per row, give every slice its
     // place in each row's list, fill the lists, then join the slices' cycle stats in order (the
     // cycle across a slice boundary is the previous slice's last frame to this one's first).
@@ -802,78 +802,78 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     };
     each_slice([&](std::size_t t)
     {
-        Slice& sl = slices[t];
-        sl.at.assign(out_rows.size(), 0);
+        Slice& slice = slices[t];
+        slice.at.assign(out_rows.size(), 0);
         RowIndex index = sorted_row;
-        const auto [b, e] = slice_range(t);
-        for (std::size_t i = b; i < e; ++i)
+        const auto [slice_begin, slice_end] = slice_range(t);
+        for (std::size_t i = slice_begin; i < slice_end; ++i)
         {
-            ++sl.at[index.Emplace(RowKey(frames[i]), 0).first];
+            ++slice.at[index.Emplace(RowKey(frames[i]), 0).first];
         }
     });
     for (std::size_t k = 0; k < out_rows.size(); ++k)
     {
-        for (Slice& sl : slices)
+        for (Slice& slice : slices)
         {
-            const uint64_t n = sl.at[k];
-            sl.at[k] = next[k];
-            next[k] += n;
+            const uint64_t slice_count = slice.at[k];
+            slice.at[k] = next[k];
+            next[k] += slice_count;
         }
     }
-    each_slice([&](std::size_t t)
+    each_slice([&](std::size_t slice_index)
     {
-        Slice& sl = slices[t];
-        sl.first_ts.assign(out_rows.size(), INT64_MIN);
-        sl.last_ts.assign(out_rows.size(), INT64_MIN);
-        sl.cycles.assign(out_rows.size(), FrameCacheRow{});
+        Slice& slice = slices[slice_index];
+        slice.first_ts.assign(out_rows.size(), INT64_MIN);
+        slice.last_ts.assign(out_rows.size(), INT64_MIN);
+        slice.cycles.assign(out_rows.size(), FrameCacheRow{});
         RowIndex index = sorted_row;
-        const auto [b, e] = slice_range(t);
-        for (std::size_t i = b; i < e; ++i)
+        const auto [slice_begin, slice_end] = slice_range(slice_index);
+        for (std::size_t i = slice_begin; i < slice_end; ++i)
         {
             const uint32_t k = index.Emplace(RowKey(frames[i]), 0).first;
-            row_frames[sl.at[k]++] = static_cast<uint32_t>(i);
-            const int64_t ts = frames[i].ts_ns;
-            if (sl.last_ts[k] == INT64_MIN)
+            row_frames[slice.at[k]++] = static_cast<uint32_t>(i);
+            const int64_t timestamp_ns = frames[i].ts_ns;
+            if (slice.last_ts[k] == INT64_MIN)
             {
-                sl.first_ts[k] = ts;
+                slice.first_ts[k] = timestamp_ns;
             }
             else
             {
-                FrameCacheRow& c = sl.cycles[k];
-                const int64_t cycle = ts - sl.last_ts[k]; // >= 0, frames are sorted
-                c.cycle_min_ns = std::min(c.cycle_min_ns, cycle);
-                c.cycle_max_ns = std::max(c.cycle_max_ns, cycle);
-                c.cycle_sum_ns += cycle;
+                FrameCacheRow& row = slice.cycles[k];
+                const int64_t cycle = timestamp_ns - slice.last_ts[k]; // >= 0, frames are sorted
+                row.cycle_min_ns = std::min(row.cycle_min_ns, cycle);
+                row.cycle_max_ns = std::max(row.cycle_max_ns, cycle);
+                row.cycle_sum_ns += cycle;
             }
-            sl.last_ts[k] = ts;
+            slice.last_ts[k] = timestamp_ns;
         }
     });
     for (std::size_t k = 0; k < out_rows.size(); ++k)
     {
         FrameCacheRow& r = out_rows[k];
         int64_t last = INT64_MIN;
-        for (const Slice& sl : slices)
+        for (const Slice& slice : slices)
         {
-            if (sl.first_ts[k] == INT64_MIN)
+            if (slice.first_ts[k] == INT64_MIN)
             {
                 continue;
             }
-            const FrameCacheRow& c = sl.cycles[k];
-            r.cycle_min_ns = std::min(r.cycle_min_ns, c.cycle_min_ns);
-            r.cycle_max_ns = std::max(r.cycle_max_ns, c.cycle_max_ns);
-            r.cycle_sum_ns += c.cycle_sum_ns;
+            const FrameCacheRow& row = slice.cycles[k];
+            r.cycle_min_ns = std::min(r.cycle_min_ns, row.cycle_min_ns);
+            r.cycle_max_ns = std::max(r.cycle_max_ns, row.cycle_max_ns);
+            r.cycle_sum_ns += row.cycle_sum_ns;
             if (last != INT64_MIN)
             {
-                const int64_t cycle = sl.first_ts[k] - last;
+                const int64_t cycle = slice.first_ts[k] - last;
                 r.cycle_min_ns = std::min(r.cycle_min_ns, cycle);
                 r.cycle_max_ns = std::max(r.cycle_max_ns, cycle);
                 r.cycle_sum_ns += cycle;
             }
-            last = sl.last_ts[k];
+            last = slice.last_ts[k];
         }
     }
-    std::memcpy(base + h.channels_off, names.data(), names.size());
-    std::memcpy(base, &h, sizeof h);
+    std::memcpy(base + frame_cache_header.channels_off, names.data(), names.size());
+    std::memcpy(base, &frame_cache_header, sizeof frame_cache_header);
     if (progress.stop.stop_requested())
     {
         return std::unexpected("Cancelled");
@@ -887,7 +887,7 @@ std::expected<FrameCache, std::string> FrameCacheBuild(const std::filesystem::pa
     }
     FileUnmap(map.p, map.size);
     map.p = nullptr;
-    SetViews(c, h);
+    SetViews(c, frame_cache_header);
     if (in_ram)
     {
         remove_tmp.keep = true; // tmp is the background save's now
@@ -924,48 +924,48 @@ void FrameCachePrune(const std::filesystem::path& dir, uint64_t max_bytes, const
     std::vector<Entry> caches;
     uint64_t total = 0;
     const auto now = std::filesystem::file_time_type::clock::now();
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec))
+    for (const auto& dir_entry : std::filesystem::directory_iterator(dir, ec))
     {
-        const auto mtime = e.last_write_time(ec);
-        if (e.path().extension() == ".tmp" && now - mtime > std::chrono::hours(1))
+        const auto mtime = dir_entry.last_write_time(ec);
+        if (dir_entry.path().extension() == ".tmp" && now - mtime > std::chrono::hours(1))
         {
-            std::filesystem::remove(e.path(), ec); // a crashed build; a running one is newer
+            std::filesystem::remove(dir_entry.path(), ec); // a crashed build; a running one is newer
         }
-        else if (e.path().extension() == ".kfc" && e.is_regular_file(ec))
+        else if (dir_entry.path().extension() == ".kfc" && dir_entry.is_regular_file(ec))
         {
-            caches.push_back({e.path(), mtime, e.file_size(ec)});
+            caches.push_back({dir_entry.path(), mtime, dir_entry.file_size(ec)});
             total += caches.back().size;
         }
     }
     std::ranges::sort(caches, {}, &Entry::mtime); // mtime is "last opened": FrameCacheOpen touches it
-    for (const Entry& e : caches)
+    for (const Entry& entry : caches)
     {
         if (total <= max_bytes)
         {
             break;
         }
-        if (e.path.filename() != keep.filename() && std::filesystem::remove(e.path, ec))
+        if (entry.path.filename() != keep.filename() && std::filesystem::remove(entry.path, ec))
         {
-            total -= e.size;
+            total -= entry.size;
         }
     }
 }
 
-void FrameCacheClose(FrameCache& c)
+void FrameCacheClose(FrameCache& cache)
 {
-    FileUnmap(c.map, c.map_size);
-    c = {};
+    FileUnmap(cache.map, cache.map_size);
+    cache = {};
 }
 
-std::vector<uint32_t> FrameCacheMessageFrames(const FrameCache& c, const Setup& setup, const CanDbMessage* msg)
+std::vector<uint32_t> FrameCacheMessageFrames(const FrameCache& cache, const Setup& setup, const CanDbMessage* msg)
 {
     std::vector<uint32_t> out;
     std::size_t rows = 0;
-    for (const FrameCacheRow& r : c.rows)
+    for (const FrameCacheRow& row : cache.rows)
     {
-        if (msg != nullptr && SetupFindCanMessage(setup, FrameCacheFrame(c, c.row_frames[r.first])) == msg)
+        if (msg != nullptr && SetupFindCanMessage(setup, FrameCacheFrame(cache, cache.row_frames[row.first])) == msg)
         {
-            const auto list = c.row_frames.subspan(r.first, r.count);
+            const auto list = cache.row_frames.subspan(row.first, row.count);
             out.insert(out.end(), list.begin(), list.end());
             ++rows;
         }

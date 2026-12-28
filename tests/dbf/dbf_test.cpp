@@ -48,10 +48,10 @@ TEST_CASE("BUSMASTER's own sample: ids, frame formats, byte orders")
     CHECK(big->signals[0].start_bit == 0); // 64-bit Motorola: LSB in byte 8 -> MSB is the first bit
     CHECK(big->signals[0].offset == doctest::Approx(3.1));
     CHECK(CanDbFindMessage(db, 259 | 0x80000000u) != nullptr); // X = extended
-    const CanDbSignal& b = CanDbFindMessage(db, 259 | 0x80000000u)->signals[0];
-    CHECK(b.is_unsigned);
-    CHECK(b.length == 1);
-    CHECK(b.max == 1.0);
+    const CanDbSignal& signal = CanDbFindMessage(db, 259 | 0x80000000u)->signals[0];
+    CHECK(signal.is_unsigned);
+    CHECK(signal.length == 1);
+    CHECK(signal.max == 1.0);
 }
 
 TEST_CASE("app-style value descriptions and older versions")
@@ -61,11 +61,11 @@ TEST_CASE("app-style value descriptions and older versions")
                       "[START_SIGNALS] Sig1,8,1,0,I,127,-128,1,0.000000,1.000000,,\n[VALUE_DESCRIPTION] Test1,22\n"
                       "[VALUE_DESCRIPTION] \"ideal,1\",1\n[END_MSG]\n",
                       db));
-    const CanDbSignal& s = db.messages.at(85).signals[0];
-    CHECK(s.value_table.at(22) == "Test1");
-    CHECK(s.value_table.at(1) == "ideal,1");
-    CHECK(s.min == -128.0);
-    CHECK(s.max == 127.0);
+    const CanDbSignal& signal = db.messages.at(85).signals[0];
+    CHECK(signal.value_table.at(22) == "Test1");
+    CHECK(signal.value_table.at(1) == "ideal,1");
+    CHECK(signal.min == -128.0);
+    CHECK(signal.max == 127.0);
     // Version 1.2: BUSMASTER loads every signal as Intel.
     REQUIRE(DbfParse("[DATABASE_VERSION] 1.2\n[START_MSG] M,1,8,1,1,S\n[START_SIGNALS] S,8,2,0,U,255,0,0,0,1,,\n[END_MSG]\n", db));
     CHECK_FALSE(db.messages.at(1).signals[0].big_endian);
@@ -98,50 +98,50 @@ TEST_CASE("DBC -> DBF -> CanDb keeps every signal decoding the same")
     REQUIRE(DbcParse(kDbc, a));
     std::ostringstream out;
     DbfWrite(a, out);
-    CanDb b;
+    CanDb db;
     std::string error;
-    REQUIRE(DbfParse(out.str(), b, &error));
-    REQUIRE(b.messages.size() == a.messages.size());
-    for (const auto& [id, ma] : a.messages)
+    REQUIRE(DbfParse(out.str(), db, &error));
+    REQUIRE(db.messages.size() == a.messages.size());
+    for (const auto& [id, original] : a.messages)
     {
-        const CanDbMessage& mb = b.messages.at(id);
-        CHECK(mb.name == ma.name);
-        CHECK(mb.dlc == ma.dlc);
-        CHECK(mb.sender == ma.sender);
-        CHECK(mb.comment == ma.comment);
-        CHECK(mb.muxer == ma.muxer);
-        REQUIRE(mb.signals.size() == ma.signals.size());
-        for (std::size_t i = 0; i < ma.signals.size(); ++i)
+        const CanDbMessage& mb = db.messages.at(id);
+        CHECK(mb.name == original.name);
+        CHECK(mb.dlc == original.dlc);
+        CHECK(mb.sender == original.sender);
+        CHECK(mb.comment == original.comment);
+        CHECK(mb.muxer == original.muxer);
+        REQUIRE(mb.signals.size() == original.signals.size());
+        for (std::size_t i = 0; i < original.signals.size(); ++i)
         {
-            const CanDbSignal& sa = ma.signals[i];
-            const CanDbSignal& sb = mb.signals[i];
+            const CanDbSignal& sa = original.signals[i];
+            const CanDbSignal& signal = mb.signals[i];
             INFO(sa.name);
-            CHECK(sb.name == sa.name);
-            CHECK(sb.start_bit == sa.start_bit);
-            CHECK(sb.length == sa.length);
-            CHECK(sb.big_endian == sa.big_endian);
-            CHECK(sb.is_unsigned == sa.is_unsigned);
-            CHECK(sb.value_type == sa.value_type);
-            CHECK(sb.factor == sa.factor);
-            CHECK(sb.offset == sa.offset);
-            CHECK(sb.unit == sa.unit);
-            CHECK(sb.is_muxer == sa.is_muxer);
-            CHECK(sb.is_muxed == sa.is_muxed);
-            CHECK(sb.mux_value == sa.mux_value);
-            CHECK(sb.comment == sa.comment);
-            CHECK(sb.value_table == sa.value_table);
+            CHECK(signal.name == sa.name);
+            CHECK(signal.start_bit == sa.start_bit);
+            CHECK(signal.length == sa.length);
+            CHECK(signal.big_endian == sa.big_endian);
+            CHECK(signal.is_unsigned == sa.is_unsigned);
+            CHECK(signal.value_type == sa.value_type);
+            CHECK(signal.factor == sa.factor);
+            CHECK(signal.offset == sa.offset);
+            CHECK(signal.unit == sa.unit);
+            CHECK(signal.is_muxer == sa.is_muxer);
+            CHECK(signal.is_muxed == sa.is_muxed);
+            CHECK(signal.mux_value == sa.mux_value);
+            CHECK(signal.comment == sa.comment);
+            CHECK(signal.value_table == sa.value_table);
             if (sa.min != 0.0 || sa.max != 0.0)
             {
-                CHECK(sb.min == doctest::Approx(sa.min));
-                CHECK(sb.max == doctest::Approx(sa.max));
+                CHECK(signal.min == doctest::Approx(sa.min));
+                CHECK(signal.max == doctest::Approx(sa.max));
             }
             // Same bits out of a frame.
-            BusMessage m{.len = 8};
+            BusMessage message{.len = 8};
             for (int k = 0; k < 8; ++k)
             {
-                m.data[k] = static_cast<uint8_t>(0x3C + 37 * k);
+                message.data[k] = static_cast<uint8_t>(0x3C + 37 * k);
             }
-            CHECK(CanSignalExtractRaw(sb, m) == CanSignalExtractRaw(sa, m));
+            CHECK(CanSignalExtractRaw(signal, message) == CanSignalExtractRaw(sa, message));
         }
     }
     // BUSMASTER's DBC->DBF placement of a Motorola signal: DBC start 1, length 6 -> byte 2, bit 4

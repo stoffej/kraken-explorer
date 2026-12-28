@@ -55,7 +55,7 @@ struct ReplayParseProgress
 [[nodiscard]] ReplayFile ReplayParse(std::string_view data, TraceFileFormat format,
                                       const ReplayParseProgress& progress = {});
 // The same into f, reusing its memory (cleared first).
-void ReplayParseInto(std::string_view data, TraceFileFormat format, ReplayFile& f, const ReplayParseProgress& progress = {});
+void ReplayParseInto(std::string_view data, TraceFileFormat format, ReplayFile& replay_file, const ReplayParseProgress& progress = {});
 
 // Bytes of the file header every block of records needs: pcap's 24-byte global header (byte
 // order, time unit), BLF's "LOGG" header (start time), ASC's lines through "date" (the time the
@@ -63,7 +63,7 @@ void ReplayParseInto(std::string_view data, TraceFileFormat format, ReplayFile& 
 // cache build parses pcap, BLF and ASC in blocks of whole records:
 // ReplayParseInto(header, records, ...); with an empty header, data is a whole file.
 [[nodiscard]] std::size_t ReplayHeaderSize(std::string_view data, TraceFileFormat format);
-void ReplayParseInto(std::string_view header, std::string_view data, TraceFileFormat format, ReplayFile& f,
+void ReplayParseInto(std::string_view header, std::string_view data, TraceFileFormat format, ReplayFile& replay_file,
                        const ReplayParseProgress& progress = {});
 
 // One row of the filter tree: a (channel, id) pair seen in the file.
@@ -92,10 +92,10 @@ struct ReplayStep
     int target = kReplayTraceOnly;
 };
 
-// The step of frame m (t0 = the first frame's timestamp), false when its row is disabled.
+// The step of frame message (start_ns = the first frame's timestamp), false when its row is disabled.
 // mapping[channel] is an App::ifaces index or kReplayTraceOnly; LIN and error frames always go
 // to the trace only.
-[[nodiscard]] bool MakeReplayStep(const BusMessage& m, int64_t t0, const std::vector<ReplayIdRow>& rows,
+[[nodiscard]] bool MakeReplayStep(const BusMessage& message, int64_t start_ns, const std::vector<ReplayIdRow>& rows,
                                const std::vector<int>& mapping, ReplayStep& step);
 
 // What the loader thread hands to the main thread (through Replay::loading).
@@ -116,7 +116,7 @@ struct ReplayLoaded
                                                           std::string_view to);
 
 // The loaded frames: the cache's records (empty without a cache).
-[[nodiscard]] std::span<const FrameCacheRec> ReplayFrames(const ReplayLoaded& d);
+[[nodiscard]] std::span<const FrameCacheRec> ReplayFrames(const ReplayLoaded& replay_loaded);
 
 // Replay::hold: the player runs, waits before its next frame, or sends one frame and waits again.
 inline constexpr int kReplayPlaying = 0;
@@ -180,40 +180,40 @@ struct Replay
 // sent on their interface go to the trace through tasks. Loops if asked. Clears running.
 // A breakpoint (a row's brk, or an index in play_breaks) sets hold to kReplayPaused before its
 // frame and wakes the main loop; the frame goes out on resume or step, at once.
-void ReplayRun(std::stop_token stop, Replay& r, std::deque<Iface>& ifaces, Tasks& tasks, double speed, bool loop);
+void ReplayRun(std::stop_token stop, Replay& replay, std::deque<Iface>& ifaces, Tasks& tasks, double speed, bool loop);
 
 // Starts reading and parsing a file (format from the extension, ASC otherwise) on r.loader;
 // a load already running is cancelled. r.load_fraction shows the progress. Returns at once.
-void ReplayLoad(App& app, Replay& r, const std::string& path);
+void ReplayLoad(App& app, Replay& replay, const std::string& path);
 
 // Main thread: if the loader has finished, takes its result, maps each channel to the
 // interface of the same name and returns true (starts autoplay if measuring). Errors end up
 // in r.data.info. DrawReplay calls it every frame.
-bool ReplayLoadPoll(App& app, Replay& r);
+bool ReplayLoadPoll(App& app, Replay& replay);
 
 // Adds CAN databases to the network the replay sends into (the first network when it only
 // goes to the trace), rebuilding the setup cache; failures go to the status bar.
-void ReplayAddDatabases(App& app, const Replay& r, const std::vector<std::string>& paths);
+void ReplayAddDatabases(App& app, const Replay& replay, const std::vector<std::string>& paths);
 
 // Cancels a running load (joins the loader) and discards its result.
-void ReplayLoadCancel(Replay& r);
+void ReplayLoadCancel(Replay& replay);
 
 // Builds the plan and starts the player; ReplayStop joins it. hold = kReplayStepping: the first
 // frame, then paused.
-void ReplayStart(Replay& r, std::deque<Iface>& ifaces, Tasks& tasks, int hold = kReplayPlaying);
-void ReplayStop(Replay& r);
+void ReplayStart(Replay& replay, std::deque<Iface>& ifaces, Tasks& tasks, int hold = kReplayPlaying);
+void ReplayStop(Replay& replay);
 
 // While playing: pause before the next frame (when it is due), go on, or send one frame and stay
 // paused. Time spent paused is not caught up.
-void ReplayPause(Replay& r);
-void ReplayResume(Replay& r);
-void ReplaySingleStep(Replay& r);
+void ReplayPause(Replay& replay);
+void ReplayResume(Replay& replay);
+void ReplaySingleStep(Replay& replay);
 
 // The once-a-second check of the loaded file on disk (size/mtime, then its content hash off the
 // main thread); a changed file is reloaded. DrawReplay calls it; the idle main loop calls it
 // without drawing a frame (main.cpp), so a loaded file costs no redraws.
-void ReplayWatch(App& app, Replay& r);
+void ReplayWatch(App& app, Replay& replay);
 
-// Runs autoplay (start/stop with the measurement) and, while r.open and tab is the current
+// Runs autoplay (start/stop with the measurement) and, while replay.open and tab is the current
 // workspace tab, draws its "Replay" window. Call for every tab that has a Replay.
-void DrawReplay(App& app, WorkspaceTab& tab, Replay& r);
+void DrawReplay(App& app, WorkspaceTab& tab, Replay& replay);

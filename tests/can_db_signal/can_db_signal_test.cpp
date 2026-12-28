@@ -28,9 +28,9 @@ namespace
 
 [[nodiscard]] BusMessage Frame8(uint32_t id = 0)
 {
-    BusMessage m{.id = id};
-    SetLength(m, 8);
-    return m;
+    BusMessage message{.id = id};
+    SetLength(message, 8);
+    return message;
 }
 
 } // namespace
@@ -81,15 +81,15 @@ TEST_CASE("sign extension")
         {.name = "63bit -1", .length = 63, .raw = 0x7FFFFFFFFFFFFFFFULL, .expected = -1.0},
     };
 
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.name);
-        CanDbSignal sig{.length = r.length, .is_unsigned = false};
-        CHECK(CanSignalRawToPhysical(sig, r.raw) == doctest::Approx(r.expected));
+        CAPTURE(row.name);
+        CanDbSignal sig{.length = row.length, .is_unsigned = false};
+        CHECK(CanSignalRawToPhysical(sig, row.raw) == doctest::Approx(row.expected));
 
         // The same raw value read as unsigned must stay positive.
         sig.is_unsigned = true;
-        CHECK(CanSignalRawToPhysical(sig, r.raw) >= 0.0);
+        CHECK(CanSignalRawToPhysical(sig, row.raw) >= 0.0);
     }
 }
 
@@ -143,21 +143,21 @@ TEST_CASE("physical round-trips through message")
         {"intel s32 offset", 0, 32, false, false, 1.0, 100.0, -50.0},
     };
 
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.name);
+        CAPTURE(row.name);
         const CanDbSignal sig{
-            .start_bit = r.big_endian ? MotorolaStartBit(r.dbc_start_bit) : r.dbc_start_bit,
-            .length = r.length,
-            .is_unsigned = r.is_unsigned,
-            .big_endian = r.big_endian,
-            .factor = r.factor,
-            .offset = r.offset,
+            .start_bit = row.big_endian ? MotorolaStartBit(row.dbc_start_bit) : row.dbc_start_bit,
+            .length = row.length,
+            .is_unsigned = row.is_unsigned,
+            .big_endian = row.big_endian,
+            .factor = row.factor,
+            .offset = row.offset,
         };
 
         BusMessage msg = Frame8();
-        CanSignalInjectPhysical(sig, msg, r.physical);
-        CHECK(CanSignalExtractPhysical(sig, msg) == doctest::Approx(r.physical));
+        CanSignalInjectPhysical(sig, msg, row.physical);
+        CHECK(CanSignalExtractPhysical(sig, msg) == doctest::Approx(row.physical));
     }
 }
 
@@ -256,10 +256,10 @@ TEST_CASE("float32 and float64 signals in both byte orders match cantools")
     CHECK(bytes(d) == std::vector<uint8_t>{0x00, 0x00, 0x00, 0x20, 0x5f, 0xa0, 0x02, 0x42});
     CHECK(CanSignalExtractPhysical(intel_d, d) == 1e10);
 
-    BusMessage md = Frame8();
-    CanSignalInjectPhysical(moto_d, md, -273.15);
-    CHECK(bytes(md) == std::vector<uint8_t>{0xc0, 0x71, 0x12, 0x66, 0x66, 0x66, 0x66, 0x66});
-    CHECK(CanSignalExtractPhysical(moto_d, md) == -273.15);
+    BusMessage message = Frame8();
+    CanSignalInjectPhysical(moto_d, message, -273.15);
+    CHECK(bytes(message) == std::vector<uint8_t>{0xc0, 0x71, 0x12, 0x66, 0x66, 0x66, 0x66, 0x66});
+    CHECK(CanSignalExtractPhysical(moto_d, message) == -273.15);
 }
 
 TEST_CASE("float value type with the wrong length reads as integer")

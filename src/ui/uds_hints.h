@@ -31,10 +31,10 @@
 
 // The window's field parsers, so a hint judges exactly what is sent.
 // Hex, optional 0x and leading spaces, at most 29 bits.
-[[nodiscard]] std::optional<uint32_t> UdsParseHexId(std::string_view s);
-[[nodiscard]] std::optional<uint8_t> UdsParseU8Hex(std::string_view s);
+[[nodiscard]] std::optional<uint32_t> UdsParseHexId(std::string_view text);
+[[nodiscard]] std::optional<uint8_t> UdsParseU8Hex(std::string_view text);
 // Decimal >= 0, else `fallback`.
-[[nodiscard]] int UdsParseInt(std::string_view s, int fallback);
+[[nodiscard]] int UdsParseInt(std::string_view text, int fallback);
 
 // Request / response id pair of the manual target (ids already parsed).
 [[nodiscard]] std::string UdsHintIds(uint32_t tx, uint32_t rx, bool extended);

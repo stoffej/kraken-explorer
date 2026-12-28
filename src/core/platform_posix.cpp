@@ -53,8 +53,8 @@ int FdOf(PlatformFile f) { return static_cast<int>(f); }
 
 std::filesystem::path EnvPath(const char* name)
 {
-    const char* v = std::getenv(name);
-    return v != nullptr && *v != '\0' ? std::filesystem::path(v) : std::filesystem::path{};
+    const char* value = std::getenv(name);
+    return value != nullptr && *value != '\0' ? std::filesystem::path(value) : std::filesystem::path{};
 }
 
 // Disk blocks for [from, to) of fd; a filesystem without fallocate just grows the file.
@@ -82,9 +82,9 @@ bool Allocate(int fd, uint64_t from, uint64_t to)
         return false;
     }
 #endif
-    struct stat st{};
-    return fstat(fd, &st) == 0
-           && (static_cast<uint64_t>(st.st_size) >= to || ftruncate(fd, static_cast<off_t>(to)) == 0);
+    struct stat file_info{};
+    return fstat(fd, &file_info) == 0
+           && (static_cast<uint64_t>(file_info.st_size) >= to || ftruncate(fd, static_cast<off_t>(to)) == 0);
 }
 
 } // namespace
@@ -100,27 +100,27 @@ PlatformFile FileOpen(const std::filesystem::path& p, FileMode mode)
     return kPlatformNoFile;
 }
 
-void FileClose(PlatformFile f)
+void FileClose(PlatformFile file)
 {
-    if (f != kPlatformNoFile)
+    if (file != kPlatformNoFile)
     {
-        close(FdOf(f));
+        close(FdOf(file));
     }
 }
 
-bool FileReadAt(PlatformFile f, void* data, std::size_t size, uint64_t off)
+bool FileReadAt(PlatformFile file, void* data, std::size_t size, uint64_t off)
 {
-    return pread(FdOf(f), data, size, static_cast<off_t>(off)) == static_cast<ssize_t>(size);
+    return pread(FdOf(file), data, size, static_cast<off_t>(off)) == static_cast<ssize_t>(size);
 }
 
-bool FileWriteAt(PlatformFile f, const void* data, std::size_t size, uint64_t off)
+bool FileWriteAt(PlatformFile file, const void* data, std::size_t size, uint64_t off)
 {
-    return pwrite(FdOf(f), data, size, static_cast<off_t>(off)) == static_cast<ssize_t>(size);
+    return pwrite(FdOf(file), data, size, static_cast<off_t>(off)) == static_cast<ssize_t>(size);
 }
 
-bool FileResize(PlatformFile f, uint64_t size)
+bool FileResize(PlatformFile file, uint64_t size)
 {
-    return ftruncate(FdOf(f), static_cast<off_t>(size)) == 0;
+    return ftruncate(FdOf(file), static_cast<off_t>(size)) == 0;
 }
 
 PlatformFile FileRam()
@@ -132,12 +132,12 @@ PlatformFile FileRam()
 #endif
 }
 
-PlatformFile FileDup(PlatformFile f)
+PlatformFile FileDup(PlatformFile file)
 {
-    return fcntl(FdOf(f), F_DUPFD_CLOEXEC, 0);
+    return fcntl(FdOf(file), F_DUPFD_CLOEXEC, 0);
 }
 
-bool FileCopyTo(PlatformFile in, uint64_t size, const std::filesystem::path& out_path)
+bool FileCopyTo(PlatformFile file, uint64_t size, const std::filesystem::path& out_path)
 {
     const int out = open(out_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     off_t off = 0;
@@ -145,85 +145,85 @@ bool FileCopyTo(PlatformFile in, uint64_t size, const std::filesystem::path& out
     std::vector<char> buf(1 << 20);
     ssize_t n = 0;
     while (out >= 0 && static_cast<uint64_t>(off) < size
-           && (n = pread(FdOf(in), buf.data(), std::min<uint64_t>(buf.size(), size - static_cast<uint64_t>(off)), off)) > 0
+           && (n = pread(FdOf(file), buf.data(), std::min<uint64_t>(buf.size(), size - static_cast<uint64_t>(off)), off)) > 0
            && write(out, buf.data(), static_cast<std::size_t>(n)) == n)
     {
         off += n;
     }
 #else
-    while (out >= 0 && static_cast<uint64_t>(off) < size && sendfile(out, FdOf(in), &off, size - static_cast<uint64_t>(off)) > 0)
+    while (out >= 0 && static_cast<uint64_t>(off) < size && sendfile(out, FdOf(file), &off, size - static_cast<uint64_t>(off)) > 0)
     {
     }
 #endif
     return out >= 0 && close(out) == 0 && static_cast<uint64_t>(off) == size;
 }
 
-void* FileMap(PlatformFile f, std::size_t size, bool write)
+void* FileMap(PlatformFile file, std::size_t size, bool write)
 {
-    void* p = size == 0 ? MAP_FAILED : mmap(nullptr, size, write ? PROT_READ | PROT_WRITE : PROT_READ, MAP_SHARED, FdOf(f), 0);
-    return p == MAP_FAILED ? nullptr : p;
+    void* address = size == 0 ? MAP_FAILED : mmap(nullptr, size, write ? PROT_READ | PROT_WRITE : PROT_READ, MAP_SHARED, FdOf(file), 0);
+    return address == MAP_FAILED ? nullptr : address;
 }
 
-void FileUnmap(void* p, std::size_t size)
+void FileUnmap(void* address, std::size_t size)
 {
-    if (p != nullptr)
+    if (address != nullptr)
     {
-        munmap(p, size);
+        munmap(address, size);
     }
 }
 
-bool GrowMapOpen(GrowMap& m, PlatformFile f, std::size_t reserve, bool ram)
+bool GrowMapOpen(GrowMap& grow_map, PlatformFile f, std::size_t reserve, bool ram)
 {
     // One mapping far beyond the file (address space only); the file grows under it.
-    void* p = mmap(nullptr, reserve, PROT_READ | PROT_WRITE, MAP_SHARED, FdOf(f), 0);
-    if (p == MAP_FAILED)
+    void* address = mmap(nullptr, reserve, PROT_READ | PROT_WRITE, MAP_SHARED, FdOf(f), 0);
+    if (address == MAP_FAILED)
     {
         return false;
     }
-    m = {.base = static_cast<std::byte*>(p), .reserved = reserve, .size = 0, .file = f, .ram = ram, .views = {}};
+    grow_map = {.base = static_cast<std::byte*>(address), .reserved = reserve, .size = 0, .file = f, .ram = ram, .views = {}};
     return true;
 }
 
-bool GrowMapGrow(GrowMap& m, uint64_t size)
+bool GrowMapGrow(GrowMap& grow_map, uint64_t size)
 {
-    if (size <= m.size)
+    if (size <= grow_map.size)
     {
         return true;
     }
-    if (size > m.reserved || (m.ram ? ftruncate(FdOf(m.file), static_cast<off_t>(size)) != 0 : !Allocate(FdOf(m.file), m.size, size)))
+    if (size > grow_map.reserved || (grow_map.ram ? ftruncate(FdOf(grow_map.file), static_cast<off_t>(size)) != 0 : !Allocate(FdOf(grow_map.file), grow_map.size, size)))
     {
         return false;
     }
-    m.size = size;
+    grow_map.size = size;
     return true;
 }
 
-void GrowMapClose(GrowMap& m)
+void GrowMapClose(GrowMap& grow_map)
 {
-    if (m.base != nullptr)
+    if (grow_map.base != nullptr)
     {
-        munmap(m.base, m.reserved);
+        munmap(grow_map.base, grow_map.reserved);
     }
-    m = {};
+    grow_map = {};
 }
 
-void MemSequential(void* p, std::size_t size)
+void MemSequential(void* address, std::size_t size)
 {
-    madvise(p, size, MADV_SEQUENTIAL);
+    madvise(address, size, MADV_SEQUENTIAL);
 }
 
-void MemRelease(const void* p, std::size_t size)
+void MemRelease(const void* address, std::size_t size)
 {
     const auto page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
-    const auto from = (reinterpret_cast<uintptr_t>(p) + page - 1) & ~(page - 1);
-    const auto to = (reinterpret_cast<uintptr_t>(p) + size) & ~(page - 1);
+    const auto from = (reinterpret_cast<uintptr_t>(address) + page - 1) & ~(page - 1);
+    const auto to = (reinterpret_cast<uintptr_t>(address) + size) & ~(page - 1);
     if (to > from)
     {
         madvise(reinterpret_cast<void*>(from), to - from, MADV_DONTNEED);
     }
 }
 
-bool MemPrefetch(PlatformFile f, void* map, uint64_t off, std::size_t size)
+bool MemPrefetch(PlatformFile file, void* map, uint64_t off, std::size_t size)
 {
     // pread, not readahead(2): that one stays at read_ahead_kb-sized requests. A warm file (already
     // in the page cache) is not read again: copying it cost a warm build 12 %.
@@ -237,13 +237,13 @@ bool MemPrefetch(PlatformFile f, void* map, uint64_t off, std::size_t size)
     unsigned char* const vec = resident.data();
 #endif
     const bool cached = mincore(static_cast<char*>(map) + off, size, vec) == 0
-                        && std::ranges::all_of(resident, [](unsigned char r) { return (r & 1) != 0; });
+                        && std::ranges::all_of(resident, [](unsigned char residency) { return (residency & 1) != 0; });
     if (cached)
     {
         return true;
     }
     sink.resize(std::max(sink.size(), size));
-    return pread(FdOf(f), sink.data(), size, static_cast<off_t>(off)) > 0;
+    return pread(FdOf(file), sink.data(), size, static_cast<off_t>(off)) > 0;
 }
 
 // MemAvailable: free RAM plus the page cache the kernel can drop (sysconf's free pages leave the
@@ -260,14 +260,14 @@ uint64_t PlatformAvailableRam()
     }
     return (uint64_t{vm.free_count} + vm.inactive_count + vm.purgeable_count) * vm_page_size;
 #else
-    std::ifstream in("/proc/meminfo");
+    std::ifstream meminfo("/proc/meminfo");
     std::string key;
-    uint64_t kb = 0;
-    while (in >> key >> kb && key != "MemAvailable:")
+    uint64_t value_kb = 0;
+    while (meminfo >> key >> value_kb && key != "MemAvailable:")
     {
-        in.ignore(64, '\n');
+        meminfo.ignore(64, '\n');
     }
-    return key == "MemAvailable:" ? kb * 1024 : 0;
+    return key == "MemAvailable:" ? value_kb * 1024 : 0;
 #endif
 }
 
@@ -355,9 +355,9 @@ namespace
 std::vector<char*> ArgvOf(std::span<const std::string> args)
 {
     std::vector<char*> argv;
-    for (const std::string& a : args)
+    for (const std::string& arg : args)
     {
-        argv.push_back(const_cast<char*>(a.c_str()));
+        argv.push_back(const_cast<char*>(arg.c_str()));
     }
     argv.push_back(nullptr);
     return argv;

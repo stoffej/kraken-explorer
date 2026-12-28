@@ -38,29 +38,29 @@ using slcan::ParseFrameLine;
 
 TEST_CASE("standard data frame")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("t1234DEADBEEF", m));
+    BusMessage message;
+    REQUIRE(ParseFrameLine("t1234DEADBEEF", message));
 
-    CHECK(m.id == 0x123);
-    CHECK(m.flags == 0);
-    CHECK(m.errors == 0);
-    CHECK(m.len == 4);
-    CHECK(m.data[0] == 0xDE);
-    CHECK(m.data[1] == 0xAD);
-    CHECK(m.data[2] == 0xBE);
-    CHECK(m.data[3] == 0xEF);
+    CHECK(message.id == 0x123);
+    CHECK(message.flags == 0);
+    CHECK(message.errors == 0);
+    CHECK(message.len == 4);
+    CHECK(message.data[0] == 0xDE);
+    CHECK(message.data[1] == 0xAD);
+    CHECK(message.data[2] == 0xBE);
+    CHECK(message.data[3] == 0xEF);
 }
 
 TEST_CASE("extended data frame")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("T1FFFFFFF80011223344556677", m));
+    BusMessage message;
+    REQUIRE(ParseFrameLine("T1FFFFFFF80011223344556677", message));
 
-    CHECK(m.id == 0x1FFFFFFF);
-    CHECK(m.flags == bus_flag::kExtended);
-    CHECK(m.len == 8);
-    CHECK(m.data[0] == 0x00);
-    CHECK(m.data[7] == 0x77);
+    CHECK(message.id == 0x1FFFFFFF);
+    CHECK(message.flags == bus_flag::kExtended);
+    CHECK(message.len == 8);
+    CHECK(message.data[0] == 0x00);
+    CHECK(message.data[7] == 0x77);
 }
 
 TEST_CASE("remote frames with DLC 0")
@@ -84,11 +84,11 @@ TEST_CASE("remote frames with DLC 0")
 // demanded 16 payload hex digits here and dropped every such frame as an RX error.
 TEST_CASE("remote frame with non-zero DLC is accepted")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("r1238", m));
-    CHECK(m.id == 0x123);
-    CHECK(m.flags == bus_flag::kRtr);
-    CHECK(m.len == 8);
+    BusMessage message;
+    REQUIRE(ParseFrameLine("r1238", message));
+    CHECK(message.id == 0x123);
+    CHECK(message.flags == bus_flag::kRtr);
+    CHECK(message.len == 8);
 
     BusMessage ext;
     REQUIRE(ParseFrameLine("R1FFFFFFF4", ext));
@@ -101,49 +101,49 @@ TEST_CASE("remote frame with non-zero DLC is accepted")
 // including leftovers from a previous frame decoded into the same BusMessage.
 TEST_CASE("remote frame data area is zeroed")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("t1238DEADBEEFCAFEF00D", m));
-    CHECK(m.data[0] == 0xDE);
+    BusMessage message;
+    REQUIRE(ParseFrameLine("t1238DEADBEEFCAFEF00D", message));
+    CHECK(message.data[0] == 0xDE);
 
-    REQUIRE(ParseFrameLine("r1238", m));
-    CHECK(m.len == 8);
-    CHECK(m.data == decltype(m.data){});
+    REQUIRE(ParseFrameLine("r1238", message));
+    CHECK(message.len == 8);
+    CHECK(message.data == decltype(message.data){});
 }
 
 // Trailing payload on a remote frame is surplus, not a reason to reject the line.
 TEST_CASE("remote frame ignores trailing payload")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("r1232AABB", m));
-    CHECK(HasFlag(m, bus_flag::kRtr));
-    CHECK(m.len == 2);
-    CHECK(m.data[0] == 0);
-    CHECK(m.data[1] == 0);
+    BusMessage message;
+    REQUIRE(ParseFrameLine("r1232AABB", message));
+    CHECK(HasFlag(message, bus_flag::kRtr));
+    CHECK(message.len == 2);
+    CHECK(message.data[0] == 0);
+    CHECK(message.data[1] == 0);
 }
 
 // The caller owns timestamp, interface and direction; decoding a frame from an
 // error frame's leftovers must still clear the error bits and old flags.
 TEST_CASE("caller fields are kept, frame fields are replaced")
 {
-    BusMessage m{ .flags = bus_flag::kTx | bus_flag::kFd, .errors = bus_error::kCrc, .iface = 3, .ts_ns = 42 };
-    REQUIRE(ParseFrameLine("t1230", m));
-    CHECK(m.id == 0x123);
-    CHECK(m.len == 0);
-    CHECK(m.dlc == 0);
-    CHECK(m.flags == 0);
-    CHECK(m.errors == 0);
-    CHECK(m.iface == 3);
-    CHECK(m.ts_ns == 42);
+    BusMessage message{ .flags = bus_flag::kTx | bus_flag::kFd, .errors = bus_error::kCrc, .iface = 3, .ts_ns = 42 };
+    REQUIRE(ParseFrameLine("t1230", message));
+    CHECK(message.id == 0x123);
+    CHECK(message.len == 0);
+    CHECK(message.dlc == 0);
+    CHECK(message.flags == 0);
+    CHECK(message.errors == 0);
+    CHECK(message.iface == 3);
+    CHECK(message.ts_ns == 42);
 }
 
 TEST_CASE("lowercase hex")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("t7ab2dead", m));
-    CHECK(m.id == 0x7AB);
-    CHECK(m.len == 2);
-    CHECK(m.data[0] == 0xDE);
-    CHECK(m.data[1] == 0xAD);
+    BusMessage message;
+    REQUIRE(ParseFrameLine("t7ab2dead", message));
+    CHECK(message.id == 0x7AB);
+    CHECK(message.len == 2);
+    CHECK(message.data[0] == 0xDE);
+    CHECK(message.data[1] == 0xAD);
 }
 
 // A standard-format line can spell an id above the 11-bit range. The frame is
@@ -151,35 +151,35 @@ TEST_CASE("lowercase hex")
 // endorsed: such a line is malformed SLCAN to begin with.
 TEST_CASE("standard id above eleven bits is masked")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("tabc2dead", m));
-    CHECK(!HasFlag(m, bus_flag::kExtended));
-    CHECK(m.id == (0xABCu & 0x7FFu));
+    BusMessage message;
+    REQUIRE(ParseFrameLine("tabc2dead", message));
+    CHECK(!HasFlag(message, bus_flag::kExtended));
+    CHECK(message.id == (0xABCu & 0x7FFu));
 }
 
 TEST_CASE("FD frame")
 {
     // DLC nibble 9 means 12 bytes on an FD frame.
-    BusMessage m;
-    REQUIRE(ParseFrameLine("d1009000102030405060708090A0B", m));
+    BusMessage message;
+    REQUIRE(ParseFrameLine("d1009000102030405060708090A0B", message));
 
-    CHECK(m.id == 0x100);
-    CHECK(m.flags == bus_flag::kFd);
-    CHECK(m.len == 12);
-    CHECK(m.dlc == 9);
-    CHECK(m.data[0] == 0x00);
-    CHECK(m.data[11] == 0x0B);
+    CHECK(message.id == 0x100);
+    CHECK(message.flags == bus_flag::kFd);
+    CHECK(message.len == 12);
+    CHECK(message.dlc == 9);
+    CHECK(message.data[0] == 0x00);
+    CHECK(message.data[11] == 0x0B);
 }
 
 TEST_CASE("FD frame with bitrate switch")
 {
-    BusMessage m;
-    REQUIRE(ParseFrameLine("b2001AA", m));
+    BusMessage message;
+    REQUIRE(ParseFrameLine("b2001AA", message));
 
-    CHECK(m.id == 0x200);
-    CHECK(m.flags == (bus_flag::kFd | bus_flag::kBrs));
-    CHECK(m.len == 1);
-    CHECK(m.data[0] == 0xAA);
+    CHECK(message.id == 0x200);
+    CHECK(message.flags == (bus_flag::kFd | bus_flag::kBrs));
+    CHECK(message.len == 1);
+    CHECK(message.data[0] == 0xAA);
 
     BusMessage ext;
     REQUIRE(ParseFrameLine("B1234567800", ext));
@@ -194,45 +194,45 @@ TEST_CASE("FD DLC nibble mapping")
         { '0', 0 }, { '8', 8 }, { '9', 12 }, { 'A', 16 }, { 'B', 20 },
         { 'C', 24 }, { 'D', 32 }, { 'E', 48 }, { 'F', 64 },
     };
-    for (const auto& r : kRows)
+    for (const auto& row : kRows)
     {
-        CAPTURE(r.nibble);
-        const std::string line = std::string("d100") + r.nibble + std::string(r.bytes * 2, '5');   // 0x55 payload
+        CAPTURE(row.nibble);
+        const std::string line = std::string("d100") + row.nibble + std::string(row.bytes * 2, '5');   // 0x55 payload
 
-        BusMessage m;
-        REQUIRE(ParseFrameLine(line, m));
-        CHECK(m.len == r.bytes);
-        if (r.bytes > 0)
+        BusMessage message;
+        REQUIRE(ParseFrameLine(line, message));
+        CHECK(message.len == row.bytes);
+        if (row.bytes > 0)
         {
-            CHECK(m.data[r.bytes - 1] == 0x55);
+            CHECK(message.data[row.bytes - 1] == 0x55);
         }
     }
 }
 
 TEST_CASE("rejects empty line")
 {
-    BusMessage m;
-    CHECK(!ParseFrameLine("", m));
+    BusMessage message;
+    CHECK(!ParseFrameLine("", message));
 }
 
 TEST_CASE("rejects unknown type character")
 {
-    BusMessage m;
+    BusMessage message;
     for (const char* line : { "x1238", "z1238", "S6", "F", "1238" })
     {
         CAPTURE(line);
-        CHECK(!ParseFrameLine(line, m));
+        CHECK(!ParseFrameLine(line, message));
     }
 }
 
 TEST_CASE("rejects short line")
 {
-    BusMessage m;
+    BusMessage message;
     // Missing DLC, missing id digits, id shorter than an extended id needs.
     for (const char* line : { "t", "t1", "t12", "t123", "T1FFFFFF", "D1234567", "r12" })
     {
         CAPTURE(line);
-        CHECK(!ParseFrameLine(line, m));
+        CHECK(!ParseFrameLine(line, message));
     }
 }
 
@@ -240,53 +240,53 @@ TEST_CASE("rejects short line")
 // carries. (Remote frames are exempt -- they legitimately carry none.)
 TEST_CASE("rejects truncated payload")
 {
-    BusMessage m;
-    CHECK(!ParseFrameLine("t1238DEADBEEF", m));        // claims 8, has 4
-    CHECK(!ParseFrameLine("t1234DEADBE", m));          // claims 4, has 3.5
-    CHECK(!ParseFrameLine("d100F0011", m));            // claims 64, has 2
-    CHECK(!ParseFrameLine("T1FFFFFFF8AABB", m));       // extended, claims 8
+    BusMessage message;
+    CHECK(!ParseFrameLine("t1238DEADBEEF", message));        // claims 8, has 4
+    CHECK(!ParseFrameLine("t1234DEADBE", message));          // claims 4, has 3.5
+    CHECK(!ParseFrameLine("d100F0011", message));            // claims 64, has 2
+    CHECK(!ParseFrameLine("T1FFFFFFF8AABB", message));       // extended, claims 8
 }
 
 TEST_CASE("rejects non-hex identifier")
 {
-    BusMessage m;
-    CHECK(!ParseFrameLine("tG238DEADBEEF", m));
-    CHECK(!ParseFrameLine("t1-38DEADBEEF", m));
-    CHECK(!ParseFrameLine("t12 4DEADBEEF", m));
+    BusMessage message;
+    CHECK(!ParseFrameLine("tG238DEADBEEF", message));
+    CHECK(!ParseFrameLine("t1-38DEADBEEF", message));
+    CHECK(!ParseFrameLine("t12 4DEADBEEF", message));
 }
 
 TEST_CASE("rejects non-hex payload")
 {
-    BusMessage m;
-    CHECK(!ParseFrameLine("t1232DEZZ", m));
-    CHECK(!ParseFrameLine("t1231G0", m));
+    BusMessage message;
+    CHECK(!ParseFrameLine("t1232DEZZ", message));
+    CHECK(!ParseFrameLine("t1231G0", message));
 }
 
 // A classic CAN frame cannot carry more than 8 bytes, so DLC 9..F is invalid
 // there even though it is meaningful for FD.
 TEST_CASE("rejects classic DLC above eight")
 {
-    BusMessage m;
+    BusMessage message;
     for (const char* line : { "t1239", "t123A", "t123F", "r1239" })
     {
         CAPTURE(line);
-        CHECK(!ParseFrameLine(line, m));
+        CHECK(!ParseFrameLine(line, message));
     }
 }
 
 TEST_CASE("rejects FD DLC that is not a hex digit")
 {
-    BusMessage m;
-    CHECK(!ParseFrameLine("d100G", m));
+    BusMessage message;
+    CHECK(!ParseFrameLine("d100G", message));
 }
 
 // The line is a view into a receive buffer: bytes after it must never be read.
 TEST_CASE("does not read past the view")
 {
     constexpr char kBuffer[] = "t1238DEADBEEFCAFEF00D";
-    BusMessage m;
-    CHECK(!ParseFrameLine(std::string_view(kBuffer, 12), m));   // cut inside the payload
-    CHECK(ParseFrameLine(std::string_view(kBuffer, 21), m));
+    BusMessage message;
+    CHECK(!ParseFrameLine(std::string_view(kBuffer, 12), message));   // cut inside the payload
+    CHECK(ParseFrameLine(std::string_view(kBuffer, 21), message));
 }
 
 TEST_CASE("hex nibble encoding")

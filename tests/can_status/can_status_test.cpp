@@ -35,11 +35,11 @@ struct Context
 
 void AddIface(App& app, const char* name, const char* details = "")
 {
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &kFakeDriver;
-    i.index = static_cast<uint16_t>(app.ifaces.size() - 1);
-    i.info.name = name;
-    i.info.details = details;
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.index = static_cast<uint16_t>(app.ifaces.size() - 1);
+    iface.info.name = name;
+    iface.info.details = details;
 }
 
 CanStatusRow Row(IfaceState state, uint64_t rx, uint64_t rx_err, uint64_t tx, uint64_t tx_err)
@@ -73,14 +73,14 @@ void Frame(App& app, const WorkspaceTab& tab)
 
 ImGuiTable* Table(const WorkspaceTab& tab)
 {
-    ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(tab, "CAN Status").c_str());
-    REQUIRE(w != nullptr);
-    return ImGui::TableFindByID(w->GetID("##can_status"));
+    ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(tab, "CAN Status").c_str());
+    REQUIRE(window != nullptr);
+    return ImGui::TableFindByID(window->GetID("##can_status"));
 }
 
-std::vector<uint16_t> Order(const CanStatusState& s)
+std::vector<uint16_t> Order(const CanStatusState& can_status)
 {
-    return s.order;
+    return can_status.order;
 }
 
 } // namespace
@@ -92,10 +92,10 @@ TEST_CASE("rows render with a Bitrate column: setup bitrate, FD data bitrate, da
     Fill(app);
     const WorkspaceTab tab{.uid = 3};
     Frame(app, tab);
-    ImGuiTable* t = Table(tab);
-    REQUIRE(t != nullptr);
-    CHECK(std::string(ImGui::TableGetColumnName(t, 3)) == "Bitrate");
-    CHECK(std::string(ImGui::TableGetColumnName(t, 4)) == "State");
+    ImGuiTable* table = Table(tab);
+    REQUIRE(table != nullptr);
+    CHECK(std::string(ImGui::TableGetColumnName(table, 3)) == "Bitrate");
+    CHECK(std::string(ImGui::TableGetColumnName(table, 4)) == "State");
     const std::vector<std::string> expected = {"500k / 2M", "—", "83.333k", "—"};
     CHECK(app.can_status.bitrate == expected);
 }
@@ -122,15 +122,15 @@ TEST_CASE("sort by interface, state, rx/tx frames and errors, both directions")
     {
         ifaces.emplace_back().info.name = name;
     }
-    CanStatusState s;
-    s.rows = {Row(IfaceState::kPassive, 10, 1, 7, 0), Row(IfaceState::kOk, 300, 0, 2, 5),
+    CanStatusState can_status;
+    can_status.rows = {Row(IfaceState::kPassive, 10, 1, 7, 0), Row(IfaceState::kOk, 300, 0, 2, 5),
               Row(IfaceState::kBusOff, 20, 9, 0, 1), Row(IfaceState::kWarning, 5, 3, 40, 2)};
     const auto sorted = [&](CanStatusSort key, bool desc)
     {
-        s.sort_key = key;
-        s.sort_desc = desc;
-        SortCanStatus(s, ifaces);
-        return s.order;
+        can_status.sort_key = key;
+        can_status.sort_desc = desc;
+        SortCanStatus(can_status, ifaces);
+        return can_status.order;
     };
     using V = std::vector<uint16_t>;
     CHECK(sorted(CanStatusSort::kInterface, false) == V{0, 2, 3, 1}); // can0 can1 can2 vcan0
@@ -141,9 +141,9 @@ TEST_CASE("sort by interface, state, rx/tx frames and errors, both directions")
     CHECK(sorted(CanStatusSort::kRxErrors, false) == V{1, 0, 3, 2});  // 0 1 3 9
     CHECK(sorted(CanStatusSort::kTxFrames, false) == V{2, 1, 0, 3});  // 0 2 7 40
     CHECK(sorted(CanStatusSort::kTxErrors, true) == V{1, 3, 2, 0});   // 5 2 1 0
-    CHECK_FALSE(s.sort_dirty);
+    CHECK_FALSE(can_status.sort_dirty);
     // Not yet polled: zero counters, ties keep the interface order.
-    s.rows.resize(2);
+    can_status.rows.resize(2);
     CHECK(sorted(CanStatusSort::kRxFrames, false) == V{2, 3, 0, 1}); // 0 0 10 300
 }
 
@@ -155,15 +155,15 @@ TEST_CASE("clicking the Rx Frames header sorts ascending, again descending")
     const WorkspaceTab tab{.uid = 4};
     Frame(app, tab);
     CHECK(Order(app.can_status) == std::vector<uint16_t>{0, 2, 3, 1}); // default: Interface ascending
-    ImGuiTable* t = Table(tab);
-    REQUIRE(t != nullptr);
-    const ImGuiTableColumn& col = t->Columns[5];
-    REQUIRE(std::string(ImGui::TableGetColumnName(t, 5)) == "Rx Frames");
-    const ImVec2 at{(col.MinX + col.MaxX) * 0.5f, t->OuterRect.Min.y + ImGui::GetFrameHeight() * 0.5f};
+    ImGuiTable* table = Table(tab);
+    REQUIRE(table != nullptr);
+    const ImGuiTableColumn& col = table->Columns[5];
+    REQUIRE(std::string(ImGui::TableGetColumnName(table, 5)) == "Rx Frames");
+    const ImVec2 header_center{(col.MinX + col.MaxX) * 0.5f, table->OuterRect.Min.y + ImGui::GetFrameHeight() * 0.5f};
     ImGuiIO& io = ImGui::GetIO();
     const auto click = [&]
     {
-        io.AddMousePosEvent(at.x, at.y);
+        io.AddMousePosEvent(header_center.x, header_center.y);
         Frame(app, tab);
         io.AddMouseButtonEvent(0, true);
         Frame(app, tab);
@@ -187,9 +187,9 @@ TEST_CASE("j / k / G / gg move the selection along the display order")
     const WorkspaceTab tab{.uid = 5};
     Frame(app, tab); // the new window takes focus; order can0 can1 can2 vcan0 = 0 2 3 1
     CHECK(app.can_status.selected == -1);
-    const auto type = [&](ImWchar c)
+    const auto type = [&](ImWchar character)
     {
-        ImGui::GetIO().AddInputCharacter(c);
+        ImGui::GetIO().AddInputCharacter(character);
         Frame(app, tab);
     };
     type('j');
@@ -213,7 +213,7 @@ TEST_CASE("error frames are counted per interface from the trace, only the rows 
     App app;
     Fill(app);
     const WorkspaceTab tab{.uid = 3};
-    const auto add = [&](BusMessage m) { TraceAppend(app.trace, std::span(&m, 1)); };
+    const auto add = [&](BusMessage message) { TraceAppend(app.trace, std::span(&message, 1)); };
     add(BusMessage{.id = 1, .errors = bus_error::kGeneric, .iface = 0});
     add(BusMessage{.id = 2, .iface = 0});
     add(BusMessage{.id = 3, .errors = bus_error::kGeneric, .iface = 2});
@@ -221,9 +221,9 @@ TEST_CASE("error frames are counted per interface from the trace, only the rows 
     CHECK(app.can_status.rows[0].error_frames == 1);
     CHECK(app.can_status.rows[1].error_frames == 0);
     CHECK(app.can_status.rows[2].error_frames == 1);
-    ImGuiTable* t = Table(tab);
-    REQUIRE(t != nullptr);
-    CHECK(std::string(ImGui::TableGetColumnName(t, 8)) == "Error Frames");
+    ImGuiTable* table = Table(tab);
+    REQUIRE(table != nullptr);
+    CHECK(std::string(ImGui::TableGetColumnName(table, 8)) == "Error Frames");
     Frame(app, tab); // nothing new: counts stay
     CHECK(app.can_status.rows[0].error_frames == 1);
     add(BusMessage{.id = 4, .errors = bus_error::kGeneric, .iface = 0});

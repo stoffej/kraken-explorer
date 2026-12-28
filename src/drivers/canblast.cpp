@@ -126,21 +126,21 @@ void CanblastEnumerate(std::vector<IfaceInfo>& out)
         std::array<char, 1024> buf{};
         sockaddr_in from{};
         socklen_t from_len = sizeof(from);
-        const auto n = NetRecvfrom(fd, buf.data(), buf.size(), false, reinterpret_cast<sockaddr*>(&from), &from_len);
-        if (n <= 0)
+        const auto received = NetRecvfrom(fd, buf.data(), buf.size(), false, reinterpret_cast<sockaddr*>(&from), &from_len);
+        if (received <= 0)
         {
             continue;
         }
-        if (!IsDiscovery(buf.data(), static_cast<std::size_t>(n)))
+        if (!IsDiscovery(buf.data(), static_cast<std::size_t>(received)))
         {
             LogWarning("CANblaster: ignoring invalid discovery datagram");
             continue;
         }
-        std::array<char, INET_ADDRSTRLEN> ip{};
-        inet_ntop(AF_INET, &from.sin_addr, ip.data(), ip.size());
-        if (std::ranges::find(servers, ip.data()) == servers.end())
+        std::array<char, INET_ADDRSTRLEN> address{};
+        inet_ntop(AF_INET, &from.sin_addr, address.data(), address.size());
+        if (std::ranges::find(servers, address.data()) == servers.end())
         {
-            servers.emplace_back(ip.data());
+            servers.emplace_back(address.data());
         }
     }
     NetClose(fd);
@@ -154,11 +154,11 @@ void CanblastEnumerate(std::vector<IfaceInfo>& out)
             bitrates.push_back({.bitrate = br, .bitrate_fd = br_fd});
         }
     }
-    for (auto& s : servers)
+    for (auto& server : servers)
     {
         out.push_back({
-            .name = s,
-            .details = std::format("CANblaster server at {}", s),
+            .name = server,
+            .details = std::format("CANblaster server at {}", server),
             .version = "1",
             .bus_type = BusType::kCan,
             .capabilities = iface_cap::kConfigOs | iface_cap::kListenOnly | iface_cap::kAutoRestart,
@@ -169,23 +169,23 @@ void CanblastEnumerate(std::vector<IfaceInfo>& out)
 
 bool CanblastOpen(Iface& iface, const IfaceConfig&)
 {
-    auto s = std::make_unique<CanBlast>();
-    s->server.sin_family = AF_INET;
-    s->server.sin_port = htons(kHeartbeatPort);
-    if (inet_pton(AF_INET, iface.info.name.c_str(), &s->server.sin_addr) != 1)
+    auto can_blast = std::make_unique<CanBlast>();
+    can_blast->server.sin_family = AF_INET;
+    can_blast->server.sin_port = htons(kHeartbeatPort);
+    if (inet_pton(AF_INET, iface.info.name.c_str(), &can_blast->server.sin_addr) != 1)
     {
         LogError(std::format("CANblaster: invalid server address {}", iface.info.name));
         return false;
     }
     // ponytail: one socket per interface on a fixed port, so only one CANblaster server
     // can be open at a time (as before); demux on the sender address if that matters
-    s->fd = BindUdp(kFramePort, false);
-    if (s->fd < 0)
+    can_blast->fd = BindUdp(kFramePort, false);
+    if (can_blast->fd < 0)
     {
         LogError(std::format("CANblaster: cannot bind UDP port {}", kFramePort));
         return false;
     }
-    IfaceSetImpl(iface, std::move(s));
+    IfaceSetImpl(iface, std::move(can_blast));
     return true;
 }
 
@@ -205,64 +205,64 @@ bool CanblastSend(Iface& iface, const BusMessage&)
     return false;
 }
 
-void Heartbeat(CanBlast& s)
+void Heartbeat(CanBlast& can_blast)
 {
     const auto now = Clock::now();
-    if (now - s.last_heartbeat < kHeartbeatInterval)
+    if (now - can_blast.last_heartbeat < kHeartbeatInterval)
     {
         return;
     }
-    s.last_heartbeat = now;
+    can_blast.last_heartbeat = now;
     constexpr char kMsg[] = "Heartbeat";
-    ::sendto(s.fd, kMsg, sizeof(kMsg) - 1, 0, reinterpret_cast<const sockaddr*>(&s.server), sizeof(s.server));
+    ::sendto(can_blast.fd, kMsg, sizeof(kMsg) - 1, 0, reinterpret_cast<const sockaddr*>(&can_blast.server), sizeof(can_blast.server));
 }
 
 int CanblastRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
-    auto& s = IfaceImpl<CanBlast>(iface);
-    Heartbeat(s);
+    auto& can_blast = IfaceImpl<CanBlast>(iface);
+    Heartbeat(can_blast);
 
-    const int rv = NetWaitReadable(s.fd, std::min(timeout_ms, 1000));
-    if (rv <= 0)
+    const int ready = NetWaitReadable(can_blast.fd, std::min(timeout_ms, 1000));
+    if (ready <= 0)
     {
-        return rv == 0 ? 0 : -1;
+        return ready == 0 ? 0 : -1;
     }
 
-    int n = 0;
-    while (n < max)
+    int count = 0;
+    while (count < max)
     {
         std::array<uint8_t, socket_can::kCanfdMtu> buf{};
         sockaddr_in from{};
         socklen_t from_len = sizeof(from);
-        const auto nbytes = NetRecvfrom(s.fd, buf.data(), buf.size(), true, reinterpret_cast<sockaddr*>(&from), &from_len);
+        const auto nbytes = NetRecvfrom(can_blast.fd, buf.data(), buf.size(), true, reinterpret_cast<sockaddr*>(&from), &from_len);
         if (nbytes < 0)
         {
             break; // EAGAIN; a UDP socket has no hang-up to report
         }
         const auto size = static_cast<std::size_t>(nbytes);
-        if (from.sin_addr.s_addr != s.server.sin_addr.s_addr
+        if (from.sin_addr.s_addr != can_blast.server.sin_addr.s_addr
             || (size != socket_can::kCanMtu && size != socket_can::kCanfdMtu))
         {
-            ++s.rx_errors;
+            ++can_blast.rx_errors;
             continue;
         }
 
-        BusMessage& m = out[n++];
-        m = BusMessage{.iface = iface.index};
-        m.ts_ns = NowNs();
-        socket_can::DecodeFrame(buf.data(), size, m); // host byte order, as the Qt driver read it
-        ++s.rx_frames;
+        BusMessage& message = out[count++];
+        message = BusMessage{.iface = iface.index};
+        message.ts_ns = NowNs();
+        socket_can::DecodeFrame(buf.data(), size, message); // host byte order, as the Qt driver read it
+        ++can_blast.rx_frames;
     }
-    return n;
+    return count;
 }
 
 void CanblastStats(Iface& iface, IfaceStats& out)
 {
-    const auto& s = IfaceImpl<CanBlast>(iface);
+    const auto& can_blast = IfaceImpl<CanBlast>(iface);
     out.state = IfaceState::kOk;
-    out.rx_frames = s.rx_frames;
-    out.rx_errors = s.rx_errors;
-    out.tx_dropped = s.tx_dropped;
+    out.rx_frames = can_blast.rx_frames;
+    out.rx_errors = can_blast.rx_errors;
+    out.tx_dropped = can_blast.tx_dropped;
 }
 
 } // namespace

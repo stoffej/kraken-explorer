@@ -64,19 +64,19 @@ Setup Load(const std::string& xml)
 {
     pugi::xml_document doc;
     REQUIRE(doc.load_string(xml.c_str()));
-    Setup s;
-    SetupLoadXml(s, doc.child("setup"));
-    return s;
+    Setup setup;
+    SetupLoadXml(setup, doc.child("setup"));
+    return setup;
 }
 
-std::string Save(const Setup& s)
+std::string Save(const Setup& setup)
 {
     pugi::xml_document doc;
     pugi::xml_node root = doc.append_child("setup");
-    SetupSaveXml(s, root);
-    std::ostringstream os;
-    doc.save(os);
-    return os.str();
+    SetupSaveXml(setup, root);
+    std::ostringstream stream;
+    doc.save(stream);
+    return stream.str();
 }
 
 } // namespace
@@ -84,15 +84,15 @@ std::string Save(const Setup& s)
 TEST_CASE("load reads every attribute of the Qt format")
 {
     WriteDbc(8);
-    const Setup s = Load(Fixture());
+    const Setup setup = Load(Fixture());
 
-    REQUIRE(s.networks.size() == 2);
-    const SetupNetwork& n = s.networks[0];
-    CHECK(n.name == "Body");
-    CHECK(s.networks[1].name == "unnamed network");
-    REQUIRE(n.interfaces.size() == 2);
+    REQUIRE(setup.networks.size() == 2);
+    const SetupNetwork& network = setup.networks[0];
+    CHECK(network.name == "Body");
+    CHECK(setup.networks[1].name == "unnamed network");
+    REQUIRE(network.interfaces.size() == 2);
 
-    const SetupInterface& c = n.interfaces[0];
+    const SetupInterface& c = network.interfaces[0];
     CHECK(c.driver == "SocketCAN");
     CHECK(c.name == "vcan0");
     CHECK(c.iface == -1);
@@ -114,50 +114,50 @@ TEST_CASE("load reads every attribute of the Qt format")
     CHECK(c.custom_fd_bitrate == 70920);
     CHECK_FALSE(c.enabled);
 
-    const SetupInterface& l = n.interfaces[1];
-    CHECK(l.bus_type == BusType::kLin);
-    CHECK_FALSE(l.configure);                 // attribute missing -> "0"
-    CHECK(l.enabled);                         // attribute missing -> "1"
-    CHECK(l.fd_bitrate == 500000);            // loadXML default, not the constructor's
-    CHECK(l.lin_baudrate == 10417);
-    CHECK(l.lin_protocol == LinProtocolVersion::kV20);
-    CHECK(l.lin_node_mode == LinNodeMode::kSlave);
-    CHECK(l.lin_checksum_classic);
-    CHECK(l.lin_ldf_path == "/x/y.ldf");
-    CHECK(l.lin_schedule_table == "Normal");
-    CHECK(l.lin_slave_node == "Door");
-    CHECK(l.lin_timebase_ms == 10);
-    CHECK(l.lin_jitter_us == 50);
-    REQUIRE(l.lin_frame_defaults.size() == 2);
-    CHECK(l.lin_frame_defaults.at(16) == std::vector<uint8_t>{0x0a, 0x0b, 0xff});
-    CHECK(l.lin_frame_defaults.at(33).empty());
+    const SetupInterface& setup_interface = network.interfaces[1];
+    CHECK(setup_interface.bus_type == BusType::kLin);
+    CHECK_FALSE(setup_interface.configure);                 // attribute missing -> "0"
+    CHECK(setup_interface.enabled);                         // attribute missing -> "1"
+    CHECK(setup_interface.fd_bitrate == 500000);            // loadXML default, not the constructor's
+    CHECK(setup_interface.lin_baudrate == 10417);
+    CHECK(setup_interface.lin_protocol == LinProtocolVersion::kV20);
+    CHECK(setup_interface.lin_node_mode == LinNodeMode::kSlave);
+    CHECK(setup_interface.lin_checksum_classic);
+    CHECK(setup_interface.lin_ldf_path == "/x/y.ldf");
+    CHECK(setup_interface.lin_schedule_table == "Normal");
+    CHECK(setup_interface.lin_slave_node == "Door");
+    CHECK(setup_interface.lin_timebase_ms == 10);
+    CHECK(setup_interface.lin_jitter_us == 50);
+    REQUIRE(setup_interface.lin_frame_defaults.size() == 2);
+    CHECK(setup_interface.lin_frame_defaults.at(16) == std::vector<uint8_t>{0x0a, 0x0b, 0xff});
+    CHECK(setup_interface.lin_frame_defaults.at(33).empty());
 
     // Missing and empty filenames are logged and skipped.
-    REQUIRE(n.can_dbs.size() == 1);
-    CHECK(n.can_dbs[0]->path == kDbcPath);
+    REQUIRE(network.can_dbs.size() == 1);
+    CHECK(network.can_dbs[0]->path == kDbcPath);
 }
 
 TEST_CASE("missing attributes take the MeasurementInterface::loadXML defaults")
 {
-    const Setup s = Load(R"(<setup><network name="n"><interfaces><interface/></interfaces></network></setup>)");
-    const SetupInterface& i = s.networks.at(0).interfaces.at(0);
-    CHECK(i.bus_type == BusType::kCan);
-    CHECK(i.bitrate == 500000);
-    CHECK(i.sample_point == 875);
-    CHECK(i.fd_sample_point == 875);
-    CHECK(i.auto_restart_ms == 100);
-    CHECK(i.custom_bitrate == 0);
-    CHECK(i.lin_baudrate == 19200);
-    CHECK(i.lin_protocol == LinProtocolVersion::kV22A);
-    CHECK(i.lin_node_mode == LinNodeMode::kMonitor);
-    CHECK(i.lin_timebase_ms == 5);
+    const Setup setup = Load(R"(<setup><network name="n"><interfaces><interface/></interfaces></network></setup>)");
+    const SetupInterface& setup_interface = setup.networks.at(0).interfaces.at(0);
+    CHECK(setup_interface.bus_type == BusType::kCan);
+    CHECK(setup_interface.bitrate == 500000);
+    CHECK(setup_interface.sample_point == 875);
+    CHECK(setup_interface.fd_sample_point == 875);
+    CHECK(setup_interface.auto_restart_ms == 100);
+    CHECK(setup_interface.custom_bitrate == 0);
+    CHECK(setup_interface.lin_baudrate == 19200);
+    CHECK(setup_interface.lin_protocol == LinProtocolVersion::kV22A);
+    CHECK(setup_interface.lin_node_mode == LinNodeMode::kMonitor);
+    CHECK(setup_interface.lin_timebase_ms == 5);
 }
 
 TEST_CASE("save writes the Qt attribute set and round-trips")
 {
     WriteDbc(8);
-    const Setup s = Load(Fixture());
-    const std::string xml = Save(s);
+    const Setup setup = Load(Fixture());
+    const std::string xml = Save(setup);
 
     pugi::xml_document doc;
     REQUIRE(doc.load_string(xml.c_str()));
@@ -181,9 +181,9 @@ TEST_CASE("save writes the Qt attribute set and round-trips")
     CHECK(std::string(frame.attribute("id").value()) == "16");
     CHECK(std::string(frame.attribute("data").value()) == "0A0BFF");
 
-    const pugi::xml_node db = doc.child("setup").child("network").child("databases").child("database");
-    CHECK(std::string(db.attribute("db-type").value()) == "dbc");
-    CHECK(std::string(db.attribute("filename").value()) == kDbcPath);
+    const pugi::xml_node element = doc.child("setup").child("network").child("databases").child("database");
+    CHECK(std::string(element.attribute("db-type").value()) == "dbc");
+    CHECK(std::string(element.attribute("filename").value()) == kDbcPath);
 
     CHECK(Save(Load(xml)) == xml);
 }
@@ -191,59 +191,59 @@ TEST_CASE("save writes the Qt attribute set and round-trips")
 TEST_CASE("cache finds DBC messages by identifier and survives a reload")
 {
     WriteDbc(8);
-    Setup s = Load(Fixture());
+    Setup setup = Load(Fixture());
 
-    BusMessage m{.id = 0x233, .flags = bus_flag::kExtended};
-    const CanDbMessage* msg = SetupFindCanMessage(s, m);
+    BusMessage message{.id = 0x233, .flags = bus_flag::kExtended};
+    const CanDbMessage* msg = SetupFindCanMessage(setup, message);
     REQUIRE(msg);
     CHECK(msg->name == "Ext");
     CHECK(msg->dlc == 8);
 
-    BusMessage err = m;
+    BusMessage err = message;
     err.errors = bus_error::kAck;
-    CHECK(SetupFindCanMessage(s, err) == nullptr);
-    m.type = BusType::kLin;
-    CHECK(SetupFindCanMessage(s, m) == nullptr);
-    m.type = BusType::kCan;
+    CHECK(SetupFindCanMessage(setup, err) == nullptr);
+    message.type = BusType::kLin;
+    CHECK(SetupFindCanMessage(setup, message) == nullptr);
+    message.type = BusType::kCan;
 
     // A copy (setup dialog) shares the databases.
-    const Setup copy = s;
-    CHECK(copy.networks[0].can_dbs[0] == s.networks[0].can_dbs[0]);
+    const Setup copy = setup;
+    CHECK(copy.networks[0].can_dbs[0] == setup.networks[0].can_dbs[0]);
 
     WriteDbc(4);
-    const uint64_t gen = s.generation;
+    const uint64_t gen = setup.generation;
     std::vector<std::string> errors;
-    CHECK(SetupReloadDatabases(s, &errors));
+    CHECK(SetupReloadDatabases(setup, &errors));
     CHECK(errors.empty());
-    CHECK(s.generation > gen);
-    CHECK(SetupFindCanMessage(s, m) == msg);   // updated in place
+    CHECK(setup.generation > gen);
+    CHECK(SetupFindCanMessage(setup, message) == msg);   // updated in place
     CHECK(msg->dlc == 4);
 
-    s.networks[0].can_dbs[0]->path = "/does/not/exist.dbc";
-    CHECK_FALSE(SetupReloadDatabases(s, &errors));
+    setup.networks[0].can_dbs[0]->path = "/does/not/exist.dbc";
+    CHECK_FALSE(SetupReloadDatabases(setup, &errors));
     CHECK(errors.size() == 1);
 }
 
 TEST_CASE("find network by name")
 {
-    Setup s = Load(Fixture());
-    CHECK(SetupFindNetwork(s, "Body") == &s.networks[0]);
-    CHECK(SetupFindNetwork(s, "nope") == nullptr);
+    Setup setup = Load(Fixture());
+    CHECK(SetupFindNetwork(setup, "Body") == &setup.networks[0]);
+    CHECK(SetupFindNetwork(setup, "nope") == nullptr);
 }
 
 TEST_CASE("DBC lookup is per network and tells standard from extended ids")
 {
-    const std::string a = std::string(TEST_DIR) + "/setup_net_a.dbc";
-    const std::string b = std::string(TEST_DIR) + "/setup_net_b.dbc";
+    const std::string path_a = std::string(TEST_DIR) + "/setup_net_a.dbc";
+    const std::string path_b = std::string(TEST_DIR) + "/setup_net_b.dbc";
     const std::string head = "VERSION \"\"\n\nNS_:\n\nBS_:\n\nBU_: ECU\n\n";
-    std::ofstream(a) << head << "BO_ 256 StdA: 8 ECU\n\n"
+    std::ofstream(path_a) << head << "BO_ 256 StdA: 8 ECU\n\n"
                      << "BO_ 2147483904 ExtA: 8 ECU\n";   // 0x80000100 = extended 0x100
-    std::ofstream(b) << head << "BO_ 256 StdB: 8 ECU\n";
+    std::ofstream(path_b) << head << "BO_ 256 StdB: 8 ECU\n";
     Setup s = Load(R"(<setup>
   <network name="A"><interfaces><interface bus-type="can" driver="SocketCAN" name="vcan0"/></interfaces>
-    <databases><database db-type="dbc" filename=")" + a + R"("/></databases></network>
+    <databases><database db-type="dbc" filename=")" + path_a + R"("/></databases></network>
   <network name="B"><interfaces><interface bus-type="can" driver="SocketCAN" name="vcan1"/></interfaces>
-    <databases><database db-type="dbc" filename=")" + b + R"("/></databases></network>
+    <databases><database db-type="dbc" filename=")" + path_b + R"("/></databases></network>
 </setup>)");
     s.networks[0].interfaces[0].iface = 0;
     s.networks[1].interfaces[0].iface = 1;
@@ -254,8 +254,8 @@ TEST_CASE("DBC lookup is per network and tells standard from extended ids")
 
     const auto name = [&](uint16_t iface, bool ext)
     {
-        const BusMessage m{.id = 0x100, .flags = ext ? bus_flag::kExtended : uint16_t{0}, .iface = iface};
-        const CanDbMessage* msg = SetupFindCanMessage(s, m);
+        const BusMessage message{.id = 0x100, .flags = ext ? bus_flag::kExtended : uint16_t{0}, .iface = iface};
+        const CanDbMessage* msg = SetupFindCanMessage(s, message);
         return msg ? msg->name : std::string("-");
     };
     CHECK(name(0, false) == "StdA");

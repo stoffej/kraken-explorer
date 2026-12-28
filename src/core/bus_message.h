@@ -106,27 +106,27 @@ inline constexpr std::array<uint8_t, 16> kBusDlcLengths = { 0, 1, 2, 3, 4, 5, 6,
 [[nodiscard]] constexpr bool IsErrorFrame(const BusMessage& m) noexcept { return m.errors != 0; }
 
 // Sets len and dlc together. Lengths above 64 fall back to 8, as before the port.
-constexpr void SetLength(BusMessage& m, int length) noexcept
+constexpr void SetLength(BusMessage& message, int length) noexcept
 {
-    m.len = static_cast<uint8_t>((length >= 0 && length <= kBusMaxDataBytes) ? length : 8);
-    m.dlc = BusLengthToDlc(m.len);
+    message.len = static_cast<uint8_t>((length >= 0 && length <= kBusMaxDataBytes) ? length : 8);
+    message.dlc = BusLengthToDlc(message.len);
 }
 
 // Standard ids are masked to 11 bits, extended to 29.
-[[nodiscard]] constexpr uint32_t CanId(const BusMessage& m) noexcept
+[[nodiscard]] constexpr uint32_t CanId(const BusMessage& message) noexcept
 {
-    return m.id & (HasFlag(m, bus_flag::kExtended) ? kCanIdMaskExtended : kCanIdMaskStandard);
+    return message.id & (HasFlag(message, bus_flag::kExtended) ? kCanIdMaskExtended : kCanIdMaskStandard);
 }
 
 // Raw signal access. Big-endian (Motorola) start bits are the sequential MSB-first
 // bit index DbcParser produces; little-endian ones the usual Intel LSB offset.
-[[nodiscard]] uint64_t ExtractRawSignal(const BusMessage& m, uint16_t start_bit, uint16_t length, bool big_endian) noexcept;
+[[nodiscard]] uint64_t ExtractRawSignal(const BusMessage& message, uint16_t start_bit, uint16_t length, bool big_endian) noexcept;
 // Bits beyond m.len are dropped rather than written.
-void InjectRawSignal(BusMessage& m, uint16_t start_bit, uint16_t length, bool big_endian, uint64_t value) noexcept;
+void InjectRawSignal(BusMessage& message, uint16_t start_bit, uint16_t length, bool big_endian, uint64_t value) noexcept;
 
 // Formatters append to a caller-owned buffer, so a reused string does not allocate per row.
 // "0x123", "0x1ABCDEF0" (extended) or "0x3C" (LIN), upper-case hex.
-void AppendId(std::string& out, const BusMessage& m);
+void AppendId(std::string& out, const BusMessage& message);
 // Upper-case hex with `sep` between bytes: "0142FF", "01 42 FF".
 void AppendHexBytes(std::string& out, std::span<const uint8_t> bytes, std::string_view sep = {});
 // "01 42 FF" (hex) or "A . ! . " (ascii: '.' for non-printables, one space after each byte).
@@ -134,4 +134,4 @@ void AppendBytes(std::string& out, std::span<const uint8_t> bytes, bool ascii);
 // "ERROR: ACK+CRC", or "ERROR" when no known bit is set.
 void AppendErrorFlags(std::string& out, uint16_t errors);
 // Payload column: nothing for an empty frame, the error flags for an error frame, else AppendBytes().
-void AppendData(std::string& out, const BusMessage& m, bool ascii);
+void AppendData(std::string& out, const BusMessage& message, bool ascii);

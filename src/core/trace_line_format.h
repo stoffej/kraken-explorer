@@ -37,19 +37,19 @@ inline constexpr std::string_view kAscFooter = "End TriggerBlock";
 void AppendAscHeader(std::string& out, std::chrono::system_clock::time_point start);
 
 // One ASC event line. `start_ns` is the timestamp relative times are measured from.
-void AppendAscLine(std::string& out, const BusMessage& m, int64_t start_ns, int channel);
+void AppendAscLine(std::string& out, const BusMessage& message, int64_t start_ns, int channel);
 
 // One Linux candump -L line.
-void AppendCandumpLine(std::string& out, const BusMessage& m, std::string_view iface_name);
+void AppendCandumpLine(std::string& out, const BusMessage& message, std::string_view iface_name);
 
 // Parses a whitespace-split ASC CAN FD event ("<time> CANFD <channel> ...") into
-// `m`: id, flags, direction, channel as iface, length and data. The timestamp is
+// `message`: id, flags, direction, channel as iface, length and data. The timestamp is
 // left to the caller. Accepts the Vector layout, with or without a symbolic frame
 // name, and the layout older versions wrote before it was fixed:
 //   Vector:   <id> [name] <BRS> <ESI> <DLC hex> <data length> <data...>
 //   legacy:   <id> <flags> 0 0 <length> <length> <data...>
 // Returns false for anything malformed.
-[[nodiscard]] bool ParseAscCanfdLine(std::span<const std::string_view> parts, BusMessage& m);
+[[nodiscard]] bool ParseAscCanfdLine(std::span<const std::string_view> parts, BusMessage& message);
 
 // PEAK PCAN trace (.trc). Written as version 2.1 with the python-can column set
 // (;$COLUMNS=N,O,T,B,I,d,R,L,D), CRLF line ends as PEAK writes them. Read: 1.0,
@@ -71,10 +71,10 @@ void ParseTrcHeaderLine(std::string_view line, TrcLayout& layout);
 // direction, bus number (1 when the layout has none) as iface, length, data.
 // DT/FD/FB/FE/BI/RR/ER in 2.x, Rx/Tx/Error in 1.x; false for status/event lines
 // and anything malformed.
-[[nodiscard]] bool ParseTrcLine(std::span<const std::string_view> parts, const TrcLayout& layout, BusMessage& m);
+[[nodiscard]] bool ParseTrcLine(std::span<const std::string_view> parts, const TrcLayout& layout, BusMessage& message);
 
 // Version 2.1 header; every line ends in "\r\n".
 void AppendTrcHeader(std::string& out, int64_t start_ns);
 
 // One version 2.1 line: message `number` (1-based), time relative to `start_ns`, 1-based `bus`.
-void AppendTrcLine(std::string& out, const BusMessage& m, uint64_t number, int64_t start_ns, int bus);
+void AppendTrcLine(std::string& out, const BusMessage& message, uint64_t number, int64_t start_ns, int bus);

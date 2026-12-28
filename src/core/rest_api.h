@@ -53,4 +53,4 @@ void RestApiStop(RestApi& api, App& app);
 [[nodiscard]] std::string JsonGet(std::string_view body, std::string_view key);
 
 // s as a JSON string literal, quotes and escapes included.
-[[nodiscard]] std::string JsonString(std::string_view s);
+[[nodiscard]] std::string JsonString(std::string_view text);

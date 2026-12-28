@@ -10,9 +10,9 @@
 #include "ui_test.h"
 
 // Expected colors are the Kraken palette hex values (abyss / shallow water).
-static bool IsRgb(const ImVec4& c, unsigned hex)
+static bool IsRgb(const ImVec4& color, unsigned hex)
 {
-    return ImGui::ColorConvertFloat4ToU32(c) == ImGui::ColorConvertFloat4ToU32(
+    return ImGui::ColorConvertFloat4ToU32(color) == ImGui::ColorConvertFloat4ToU32(
                {((hex >> 16) & 0xff) / 255.0f, ((hex >> 8) & 0xff) / 255.0f, (hex & 0xff) / 255.0f, 1.0f});
 }
 
@@ -33,9 +33,9 @@ TEST_CASE("themes and embedded fonts")
     CHECK(ImGui::CalcTextSize("i").x == doctest::Approx(ImGui::CalcTextSize("W").x));
     ImGui::PopFont();
     // T87b: ≈ (U+2248, only in Noto Sans Mono) and the squid U+1F991 (no emoji font) were drawn as U+FFFD.
-    for (ImFont* f : {fonts.ui, fonts.mono})
+    for (ImFont* font : {fonts.ui, fonts.mono})
     {
-        ImFontBaked* baked = f->GetFontBaked(15.0f);
+        ImFontBaked* baked = font->GetFontBaked(15.0f);
         const ImFontGlyph* approx = baked->FindGlyphNoFallback(0x2248);
         REQUIRE(approx != nullptr);
         CHECK(approx->Visible);
@@ -48,18 +48,18 @@ TEST_CASE("themes and embedded fonts")
     CHECK(ImGui::CalcTextSize("\xF0\x9F\xA6\x91").x == doctest::Approx(15.0f)); // UTF-8 squid: one glyph, one em
     ImGui::EndFrame();
 
-    const ImVec4* c = ImGui::GetStyle().Colors;
+    const ImVec4* colors = ImGui::GetStyle().Colors;
     ThemeApply(true);
-    CHECK(IsRgb(c[ImGuiCol_WindowBg], 0x0a1f26));
-    CHECK(IsRgb(c[ImGuiCol_Text], 0xd8f3ef));
-    CHECK(IsRgb(c[ImGuiCol_TableRowBg], 0x061418));
-    CHECK(IsRgb(c[ImGuiCol_TabSelectedOverline], 0x19d3c5));
-    CHECK(IsRgb(c[ImGuiCol_CheckMark], 0x19d3c5));
+    CHECK(IsRgb(colors[ImGuiCol_WindowBg], 0x0a1f26));
+    CHECK(IsRgb(colors[ImGuiCol_Text], 0xd8f3ef));
+    CHECK(IsRgb(colors[ImGuiCol_TableRowBg], 0x061418));
+    CHECK(IsRgb(colors[ImGuiCol_TabSelectedOverline], 0x19d3c5));
+    CHECK(IsRgb(colors[ImGuiCol_CheckMark], 0x19d3c5));
 
     ThemeApply(false);
-    CHECK(IsRgb(c[ImGuiCol_WindowBg], 0xf3eee2));
-    CHECK(IsRgb(c[ImGuiCol_Text], 0x0b2a30));
-    CHECK(IsRgb(c[ImGuiCol_TabSelectedOverline], 0x08727c));
+    CHECK(IsRgb(colors[ImGuiCol_WindowBg], 0xf3eee2));
+    CHECK(IsRgb(colors[ImGuiCol_Text], 0x0b2a30));
+    CHECK(IsRgb(colors[ImGuiCol_TabSelectedOverline], 0x08727c));
     CHECK(ImGui::GetStyle().FrameRounding == 4.0f);
     CHECK(ImGui::GetStyle().DockingSeparatorSize == 4.0f);
     ImGui::DestroyContext();
@@ -81,16 +81,16 @@ TEST_CASE("kraken app icon rasterises teal on transparent")
 // WCAG 2 relative luminance of an ImU32 colour, and the contrast ratio of two colours.
 static double Luminance(unsigned u32)
 {
-    const ImVec4 c = ImGui::ColorConvertU32ToFloat4(u32);
-    const auto lin = [](float v) { return v <= 0.03928f ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
-    return 0.2126 * lin(c.x) + 0.7152 * lin(c.y) + 0.0722 * lin(c.z);
+    const ImVec4 color = ImGui::ColorConvertU32ToFloat4(u32);
+    const auto lin = [](float channel) { return channel <= 0.03928f ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(color.x) + 0.7152 * lin(color.y) + 0.0722 * lin(color.z);
 }
 
-static double Contrast(unsigned a, unsigned b)
+static double Contrast(unsigned color_a, unsigned color_b)
 {
-    const double la = Luminance(a);
-    const double lb = Luminance(b);
-    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+    const double luminance_a = Luminance(color_a);
+    const double luminance_b = Luminance(color_b);
+    return (std::max(luminance_a, luminance_b) + 0.05) / (std::min(luminance_a, luminance_b) + 0.05);
 }
 
 TEST_CASE("status text colours follow the theme and stay readable")
@@ -123,13 +123,13 @@ TEST_CASE("status text colours follow the theme and stay readable")
     CHECK(ThemeSignalColorRemap(0xFF4AA8E0u) == 0xFF4AA8E0u);                 // own colours stay
 
     // Hints, accent text/lines and field borders stay readable in both themes (GUI test F3-F5).
-    for (const bool d : {true, false})
+    for (const bool is_dark : {true, false})
     {
-        CAPTURE(d);
-        ThemeApply(d);
-        const unsigned bg = ImGui::GetColorU32(ImGuiCol_WindowBg);
+        CAPTURE(is_dark);
+        ThemeApply(is_dark);
+        const unsigned background = ImGui::GetColorU32(ImGuiCol_WindowBg);
         const unsigned popup = ImGui::GetColorU32(ImGuiCol_PopupBg);
-        CHECK(Contrast(ImGui::GetColorU32(ImGuiCol_TextDisabled), bg) >= 4.5);
+        CHECK(Contrast(ImGui::GetColorU32(ImGuiCol_TextDisabled), background) >= 4.5);
         CHECK(Contrast(ImGui::GetColorU32(ImGuiCol_TextDisabled), popup) >= 4.5);
         CHECK(Contrast(ImGui::GetColorU32(ImGuiCol_CheckMark), ImGui::GetColorU32(ImGuiCol_FrameBg)) >= 3.0);
         for (unsigned i = 0; i < 8; ++i)
@@ -137,7 +137,7 @@ TEST_CASE("status text colours follow the theme and stay readable")
             CAPTURE(i);
             CHECK(Contrast(ThemeSignalColor(i), popup) >= 3.0); // the plot bg is deep, as dark as the popup
         }
-        if (!d)
+        if (!is_dark)
         {
             CHECK(ImGui::GetStyle().FrameBorderSize > 0.0f);
             CHECK(Contrast(ImGui::GetColorU32(ImGuiCol_Border), popup) >= 3.0);

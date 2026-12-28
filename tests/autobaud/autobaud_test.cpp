@@ -58,11 +58,11 @@ int FakeRead(Iface&, BusMessage* out, int, int timeout_ms)
 const DriverOps kFakeCan = {
     .name = "FakeCan",
     .enumerate = nullptr,
-    .open = [](Iface&, const IfaceConfig& c)
+    .open = [](Iface&, const IfaceConfig& config)
     {
-        opens.push_back(c);
-        current = c.bitrate;
-        return c.bitrate != 800000; // a rate the adapter refuses
+        opens.push_back(config);
+        current = config.bitrate;
+        return config.bitrate != 800000; // a rate the adapter refuses
     },
     .close = [](Iface&) { ++closes; },
     .send = [](Iface&, const BusMessage&) { return true; },

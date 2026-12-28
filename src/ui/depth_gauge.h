@@ -12,13 +12,13 @@
 inline constexpr ImU32 kDialBrass = IM_COL32(0xe0, 0xa8, 0x4a, 255);
 inline constexpr float kDialStart = 0.75f * std::numbers::pi_v<float>;
 inline constexpr float kDialSpan = 1.5f * std::numbers::pi_v<float>;
-void DialFace(ImDrawList* dl, ImVec2 c, float r);
+void DialFace(ImDrawList* draw_list, ImVec2 center, float radius);
 // Ticks end at r * outer; major ones every fifth tick.
-void DialTicks(ImDrawList* dl, ImVec2 c, float r, float outer);
+void DialTicks(ImDrawList* draw_list, ImVec2 center, float radius, float outer);
 // Slim rounded needle with a glow and a shadow, from the centre to radius r at `angle`.
-void DialNeedle(ImDrawList* dl, ImVec2 c, float r, float angle, ImU32 col);
-// Dark cap with an accent ring over the needle's pivot; r = the dial's radius.
-void DialHub(ImDrawList* dl, ImVec2 c, float r);
+void DialNeedle(ImDrawList* draw_list, ImVec2 center, float radius, float angle, ImU32 col);
+// Dark cap with an accent ring over the needle's pivot; radius = the dial's radius.
+void DialHub(ImDrawList* draw_list, ImVec2 center, float radius);
 
 // Progress strip of the Replay window: water filling the strip from `fill_from` to `fill_to`
 // (fractions of the width), a kraken tentacle behind it, the percent at the right. mark_a /

@@ -67,7 +67,7 @@ struct CanStatusState
 
 // Rebuilds s.order from ifaces by s.sort_key / s.sort_desc (ties: Iface::index); interfaces
 // without a polled row sort as zero counters / unknown state.
-void SortCanStatus(CanStatusState& s, const std::deque<Iface>& ifaces);
+void SortCanStatus(CanStatusState& can_status, const std::deque<Iface>& ifaces);
 
 // Up/Down (and Delete for vcan) for a SocketCAN interface; nothing for other drivers.
 void DrawLinkButtons(App& app, const Iface& iface);
@@ -81,8 +81,8 @@ void DrawNewVcanButton(App& app);
 
 // Status text for a failed `ip` call ("" for ok); the link buttons and REST /vcan show it.
 // With no polkit agent the text ends in ": sudo ...", the command that installs the polkit rule.
-[[nodiscard]] std::string IpErrorText(IpResult r, const std::string& name);
+[[nodiscard]] std::string IpErrorText(IpResult ip_result, const std::string& name);
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
 [[nodiscard]] SetupInterface* SetupOf(Setup& setup, const Iface& iface);
 
-void DrawCanStatus(App& app, CanStatusState& s, const WorkspaceTab& tab);
+void DrawCanStatus(App& app, CanStatusState& can_status, const WorkspaceTab& tab);

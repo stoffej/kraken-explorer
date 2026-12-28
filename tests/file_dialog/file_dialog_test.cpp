@@ -79,12 +79,12 @@ TEST_CASE("listing and sorting a directory")
     CHECK(error.empty());
     REQUIRE(entries.size() == 5);
     const auto names = [&] {
-        std::vector<std::string> n;
-        for (const auto& e : entries)
+        std::vector<std::string> listed;
+        for (const auto& file_entry : entries)
         {
-            n.push_back(e.name);
+            listed.push_back(file_entry.name);
         }
-        return n;
+        return listed;
     };
 
     FileDialogSort(entries, FileSortColumn::kName, true);
@@ -128,12 +128,12 @@ TEST_CASE("folder with only hidden entries is empty, not unreadable")
     CHECK(FileDialogList(root, false, error).empty());
     CHECK(error.empty());
 
-    FileDialog d;
-    FileDialogOpen(d, FileDialogMode::kOpen, "Open", root.string(), {});
-    CHECK(d.entries.empty());
-    CHECK_FALSE(d.unreadable);
-    d.error = "x is not a folder"; // a validation message must not turn the list into "Cannot read"
-    CHECK_FALSE(d.unreadable);
+    FileDialog dialog;
+    FileDialogOpen(dialog, FileDialogMode::kOpen, "Open", root.string(), {});
+    CHECK(dialog.entries.empty());
+    CHECK_FALSE(dialog.unreadable);
+    dialog.error = "x is not a folder"; // a validation message must not turn the list into "Cannot read"
+    CHECK_FALSE(dialog.unreadable);
     fs::remove_all(root);
 }
 
@@ -149,15 +149,15 @@ TEST_CASE("address bar: cut, paste and Enter on a folder or file path")
     fs::create_directories(tmp / "b");
     std::ofstream(tmp / "b" / "x.asc") << "date\n";
 
-    FileDialog d;
-    FileDialogOpen(d, FileDialogMode::kOpen, "Open", (tmp / "a").string());
+    FileDialog dialog;
+    FileDialogOpen(dialog, FileDialogMode::kOpen, "Open", (tmp / "a").string());
     std::vector<std::string> result;
     const auto frame = [&]
     {
         ImGui::NewFrame();
-        if (auto r = FileDialogDraw(d); !r.empty())
+        if (auto picked = FileDialogDraw(dialog); !picked.empty())
         {
-            result = std::move(r);
+            result = std::move(picked);
         }
         ImGui::EndFrame();
     };
@@ -176,22 +176,22 @@ TEST_CASE("address bar: cut, paste and Enter on a folder or file path")
     };
     frame();
     frame();
-    CHECK_FALSE(d.edit_location);
+    CHECK_FALSE(dialog.edit_location);
 
     press(ImGuiMod_Ctrl | ImGuiKey_L);
     frame();
-    CHECK(d.edit_location);
+    CHECK(dialog.edit_location);
     press(ImGuiMod_Ctrl | ImGuiKey_X); // the whole path is selected on entry
     CHECK(UiTest::Clipboard() == (tmp / "a").string());
-    CHECK(d.location.empty());
+    CHECK(dialog.location.empty());
 
     UiTest::Clipboard() = "\"" + (tmp / "b").string() + "\"\n";
     press(ImGuiMod_Ctrl | ImGuiKey_V);
-    CHECK(d.location.contains((tmp / "b").string())); // whatever of the quotes / newline the field keeps, Enter strips
+    CHECK(dialog.location.contains((tmp / "b").string())); // whatever of the quotes / newline the field keeps, Enter strips
     press(ImGuiKey_Enter);
-    CHECK(d.dir == tmp / "b");
-    CHECK_FALSE(d.edit_location);
-    CHECK(d.error.empty());
+    CHECK(dialog.dir == tmp / "b");
+    CHECK_FALSE(dialog.edit_location);
+    CHECK(dialog.error.empty());
 
     press(ImGuiMod_Ctrl | ImGuiKey_L);
     frame();
@@ -199,48 +199,48 @@ TEST_CASE("address bar: cut, paste and Enter on a folder or file path")
     press(ImGuiMod_Ctrl | ImGuiKey_V); // replaces the selected path
     press(ImGuiKey_Enter);
     CHECK(result == std::vector<std::string>{(tmp / "b" / "x.asc").string()});
-    CHECK_FALSE(d.visible);
+    CHECK_FALSE(dialog.visible);
 
     // Reopened: Ctrl+L, Esc, Ctrl+L works again (a GTK bug that must not be ours), and Esc in
     // the field does not close the dialog.
-    FileDialogOpen(d, FileDialogMode::kOpen, "Open", (tmp / "a").string());
+    FileDialogOpen(dialog, FileDialogMode::kOpen, "Open", (tmp / "a").string());
     frame();
     frame();
     press(ImGuiMod_Ctrl | ImGuiKey_L);
-    CHECK(d.edit_location);
+    CHECK(dialog.edit_location);
     press(ImGuiKey_Escape);
-    CHECK_FALSE(d.edit_location);
-    CHECK(d.visible);
+    CHECK_FALSE(dialog.edit_location);
+    CHECK(dialog.visible);
     press(ImGuiMod_Ctrl | ImGuiKey_L);
-    CHECK(d.edit_location);
+    CHECK(dialog.edit_location);
     press(ImGuiKey_Escape);
 
     // Nothing focused: a typed "/" starts a path with the caret after it, "~" is home.
     io.AddInputCharacter('/');
     frame();
-    CHECK(d.edit_location);
-    CHECK(d.location == "/");
+    CHECK(dialog.edit_location);
+    CHECK(dialog.location == "/");
     frame();
     io.AddInputCharactersUTF8("tmp");
     frame();
-    CHECK(d.location == "/tmp");
+    CHECK(dialog.location == "/tmp");
     press(ImGuiKey_Escape);
     io.AddInputCharacter('~');
     frame();
     frame();
     press(ImGuiKey_Enter);
-    CHECK(d.dir == PlatformHomeDir().lexically_normal());
+    CHECK(dialog.dir == PlatformHomeDir().lexically_normal());
 
     // Nothing focused: Ctrl+V puts the clipboard's path in the field, Enter goes there.
     UiTest::Clipboard() = "  '" + (tmp / "b").string() + "'\n";
     press(ImGuiMod_Ctrl | ImGuiKey_V);
-    CHECK(d.edit_location);
-    CHECK(d.location == (tmp / "b").string());
+    CHECK(dialog.edit_location);
+    CHECK(dialog.location == (tmp / "b").string());
     press(ImGuiKey_Enter);
-    CHECK(d.dir == tmp / "b");
+    CHECK(dialog.dir == tmp / "b");
 
     // A quoted full path pasted into the Name field opens that file (Explorer, GTK).
-    d.file_name = "\"" + (tmp / "b" / "x.asc").string() + "\"";
+    dialog.file_name = "\"" + (tmp / "b" / "x.asc").string() + "\"";
     result.clear();
     press(ImGuiKey_Enter);
     CHECK(result == std::vector<std::string>{(tmp / "b" / "x.asc").string()});
@@ -252,20 +252,20 @@ TEST_CASE("address bar: a click past the breadcrumbs edits the path")
 {
     const UiTest ui;
     ImGuiIO& io = ImGui::GetIO();
-    FileDialog d;
-    FileDialogOpen(d, FileDialogMode::kOpen, "Open", fs::temp_directory_path().string());
+    FileDialog dialog;
+    FileDialogOpen(dialog, FileDialogMode::kOpen, "Open", fs::temp_directory_path().string());
     const auto frame = [&]
     {
         ImGui::NewFrame();
-        (void)FileDialogDraw(d);
+        (void)FileDialogDraw(dialog);
         ImGui::EndFrame();
     };
     frame();
     frame();
-    ImGuiWindow* w = ImGui::FindWindowByName("Open###file_dialog");
-    REQUIRE(w != nullptr);
+    ImGuiWindow* window = ImGui::FindWindowByName("Open###file_dialog");
+    REQUIRE(window != nullptr);
     // The empty end of the address bar: right side of the first row.
-    io.AddMousePosEvent(w->Pos.x + w->Size.x - 30.0f, w->Pos.y + ImGui::GetFrameHeight() * 2.0f);
+    io.AddMousePosEvent(window->Pos.x + window->Size.x - 30.0f, window->Pos.y + ImGui::GetFrameHeight() * 2.0f);
     frame();
     frame();
     CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_TextInput);
@@ -273,20 +273,20 @@ TEST_CASE("address bar: a click past the breadcrumbs edits the path")
     frame();
     io.AddMouseButtonEvent(0, false);
     frame();
-    CHECK(d.edit_location);
+    CHECK(dialog.edit_location);
     frame();
     frame();
     io.AddInputCharacter('Q');
     frame();
-    CHECK(d.location == "Q"); // the whole path was selected, typing replaces it; not the name field
-    CHECK(d.file_name.empty());
+    CHECK(dialog.location == "Q"); // the whole path was selected, typing replaces it; not the name field
+    CHECK(dialog.file_name.empty());
     io.AddKeyEvent(ImGuiKey_Escape, true);
     frame();
     io.AddKeyEvent(ImGuiKey_Escape, false);
     frame();
-    CHECK_FALSE(d.edit_location); // back to the breadcrumbs, the dialog stays
-    CHECK(d.visible);
-    CHECK(d.location == d.dir.string()); // the shown folder again (Windows' temp path has a trailing separator) // the whole path was selected, typing replaces it
+    CHECK_FALSE(dialog.edit_location); // back to the breadcrumbs, the dialog stays
+    CHECK(dialog.visible);
+    CHECK(dialog.location == dialog.dir.string()); // the shown folder again (Windows' temp path has a trailing separator) // the whole path was selected, typing replaces it
 }
 
 // The same driver as above, for the edge cases of the address bar and the Name field.
@@ -318,9 +318,9 @@ struct AddressBarRig
     void Frame()
     {
         ImGui::NewFrame();
-        if (auto r = FileDialogDraw(d); !r.empty())
+        if (auto picked = FileDialogDraw(d); !picked.empty())
         {
-            result = std::move(r);
+            result = std::move(picked);
         }
         ImGui::EndFrame();
     }
@@ -349,9 +349,9 @@ struct AddressBarRig
     }
     ImGuiWindow* Window()
     {
-        ImGuiWindow* w = ImGui::FindWindowByName("Edge###file_dialog");
-        REQUIRE(w != nullptr);
-        return w;
+        ImGuiWindow* window = ImGui::FindWindowByName("Edge###file_dialog");
+        REQUIRE(window != nullptr);
+        return window;
     }
     void Click(float x, float y)
     {
@@ -366,11 +366,11 @@ struct AddressBarRig
     // bottom where the mouse shows the text cursor) and type.
     void TypeName(const char* text)
     {
-        ImGuiWindow* w = Window();
+        ImGuiWindow* window = Window();
         bool found = false;
-        for (float y = w->Pos.y + w->Size.y - 4.0f; y > w->Pos.y && !found; y -= 4.0f)
+        for (float y = window->Pos.y + window->Size.y - 4.0f; y > window->Pos.y && !found; y -= 4.0f)
         {
-            io.AddMousePosEvent(w->Pos.x + w->Size.x * 0.4f, y);
+            io.AddMousePosEvent(window->Pos.x + window->Size.x * 0.4f, y);
             Frame();
             found = ImGui::GetMouseCursor() == ImGuiMouseCursor_TextInput;
         }
@@ -387,187 +387,187 @@ struct AddressBarRig
 
 TEST_CASE("address bar: relative paths, trailing slash, quotes and spaces")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kOpen, r.tmp);
-    r.EnterPath("a");
-    CHECK(r.d.dir == r.tmp / "a");
-    CHECK(r.d.error.empty());
-    r.EnterPath("..");
-    CHECK(r.d.dir == r.tmp);
-    r.EnterPath((r.tmp / "a").string() + "/");
-    CHECK(r.d.dir == r.tmp / "a");
-    r.EnterPath("\"" + (r.tmp / "with space" / "deep").string() + "\"\r\n");
-    CHECK(r.d.dir == r.tmp / "with space" / "deep");
-    CHECK_FALSE(r.d.edit_location);
-    r.EnterPath("'" + (r.tmp / "with space" / "y.asc").string() + "'");
-    CHECK(r.result == std::vector<std::string>{(r.tmp / "with space" / "y.asc").string()});
-    CHECK_FALSE(r.d.visible);
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
+    address_bar_rig.EnterPath("a");
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "a");
+    CHECK(address_bar_rig.d.error.empty());
+    address_bar_rig.EnterPath("..");
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp);
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "a").string() + "/");
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "a");
+    address_bar_rig.EnterPath("\"" + (address_bar_rig.tmp / "with space" / "deep").string() + "\"\r\n");
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space" / "deep");
+    CHECK_FALSE(address_bar_rig.d.edit_location);
+    address_bar_rig.EnterPath("'" + (address_bar_rig.tmp / "with space" / "y.asc").string() + "'");
+    CHECK(address_bar_rig.result == std::vector<std::string>{(address_bar_rig.tmp / "with space" / "y.asc").string()});
+    CHECK_FALSE(address_bar_rig.d.visible);
 }
 
 TEST_CASE("address bar: a missing path is an error that stays for the next Ctrl+L, an empty one does nothing")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kOpen, r.tmp);
-    r.EnterPath((r.tmp / "nope").string());
-    CHECK(r.d.dir == r.tmp);
-    CHECK(r.d.error == (r.tmp / "nope").string() + " not found");
-    CHECK_FALSE(r.d.edit_location);
-    r.Press(ImGuiMod_Ctrl | ImGuiKey_L);
-    CHECK(r.d.location == (r.tmp / "nope").string()); // to correct it
-    r.Press(ImGuiKey_Escape);
-    CHECK(r.d.visible);
-    r.EnterPath(" ");
-    CHECK(r.d.visible);
-    CHECK(r.d.dir == r.tmp);
-    CHECK(r.d.error.empty()); // an emptied field drops the rejected text and its error
-    r.Press(ImGuiMod_Ctrl | ImGuiKey_L);
-    CHECK(r.d.location == r.tmp.string());
-    r.Press(ImGuiKey_Escape);
-    r.EnterPath((r.tmp / "nope").string());
-    CHECK_FALSE(r.d.error.empty());
-    r.EnterPath("a");
-    CHECK(r.d.error.empty()); // navigating clears it
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "nope").string());
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp);
+    CHECK(address_bar_rig.d.error == (address_bar_rig.tmp / "nope").string() + " not found");
+    CHECK_FALSE(address_bar_rig.d.edit_location);
+    address_bar_rig.Press(ImGuiMod_Ctrl | ImGuiKey_L);
+    CHECK(address_bar_rig.d.location == (address_bar_rig.tmp / "nope").string()); // to correct it
+    address_bar_rig.Press(ImGuiKey_Escape);
+    CHECK(address_bar_rig.d.visible);
+    address_bar_rig.EnterPath(" ");
+    CHECK(address_bar_rig.d.visible);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp);
+    CHECK(address_bar_rig.d.error.empty()); // an emptied field drops the rejected text and its error
+    address_bar_rig.Press(ImGuiMod_Ctrl | ImGuiKey_L);
+    CHECK(address_bar_rig.d.location == address_bar_rig.tmp.string());
+    address_bar_rig.Press(ImGuiKey_Escape);
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "nope").string());
+    CHECK_FALSE(address_bar_rig.d.error.empty());
+    address_bar_rig.EnterPath("a");
+    CHECK(address_bar_rig.d.error.empty()); // navigating clears it
 }
 
 TEST_CASE("address bar in Save mode: an existing file asks before replacing, a new file's path fills the name")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kSave, r.tmp / "out.asc");
-    r.EnterPath((r.tmp / "a" / "x.asc").string());
-    CHECK(r.d.dir == r.tmp / "a");
-    CHECK(r.d.file_name == "x.asc");
-    CHECK(r.d.confirm_path == (r.tmp / "a" / "x.asc").string()); // "Replace?"
-    CHECK(r.result.empty());
-    r.Press(ImGuiKey_Enter); // Replace
-    CHECK(r.result == std::vector<std::string>{(r.tmp / "a" / "x.asc").string()});
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kSave, address_bar_rig.tmp / "out.asc");
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "a" / "x.asc").string());
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "a");
+    CHECK(address_bar_rig.d.file_name == "x.asc");
+    CHECK(address_bar_rig.d.confirm_path == (address_bar_rig.tmp / "a" / "x.asc").string()); // "Replace?"
+    CHECK(address_bar_rig.result.empty());
+    address_bar_rig.Press(ImGuiKey_Enter); // Replace
+    CHECK(address_bar_rig.result == std::vector<std::string>{(address_bar_rig.tmp / "a" / "x.asc").string()});
 
-    r.result.clear();
-    r.Open(FileDialogMode::kSave, r.tmp / "out.asc");
-    r.EnterPath((r.tmp / "with space" / "new").string());
-    CHECK(r.d.dir == r.tmp / "with space");
-    CHECK(r.d.file_name == "new");
-    CHECK(r.result.empty());
-    CHECK(r.d.visible);
-    r.Press(ImGuiKey_Enter); // Save, with the filter's extension
-    CHECK(r.result == std::vector<std::string>{(r.tmp / "with space" / "new.asc").string()});
+    address_bar_rig.result.clear();
+    address_bar_rig.Open(FileDialogMode::kSave, address_bar_rig.tmp / "out.asc");
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "with space" / "new").string());
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space");
+    CHECK(address_bar_rig.d.file_name == "new");
+    CHECK(address_bar_rig.result.empty());
+    CHECK(address_bar_rig.d.visible);
+    address_bar_rig.Press(ImGuiKey_Enter); // Save, with the filter's extension
+    CHECK(address_bar_rig.result == std::vector<std::string>{(address_bar_rig.tmp / "with space" / "new.asc").string()});
 
-    r.result.clear();
-    r.Open(FileDialogMode::kSave, r.tmp / "out.asc");
-    r.EnterPath((r.tmp / "missing" / "new.asc").string());
-    CHECK(r.result.empty());
-    CHECK(r.d.error == (r.tmp / "missing" / "new.asc").string() + " not found");
+    address_bar_rig.result.clear();
+    address_bar_rig.Open(FileDialogMode::kSave, address_bar_rig.tmp / "out.asc");
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "missing" / "new.asc").string());
+    CHECK(address_bar_rig.result.empty());
+    CHECK(address_bar_rig.d.error == (address_bar_rig.tmp / "missing" / "new.asc").string() + " not found");
 }
 
 TEST_CASE("address bar in SelectFolder mode: a file path is refused, a folder is entered, Enter selects it")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kSelectFolder, r.tmp);
-    r.EnterPath((r.tmp / "a" / "x.asc").string());
-    CHECK(r.result.empty());
-    CHECK(r.d.visible);
-    CHECK(r.d.error == (r.tmp / "a" / "x.asc").string() + " is not a folder");
-    r.EnterPath((r.tmp / "a").string());
-    CHECK(r.d.dir == r.tmp / "a");
-    CHECK(r.result.empty());
-    r.Press(ImGuiKey_Enter); // Select
-    CHECK(r.result == std::vector<std::string>{(r.tmp / "a").string()});
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kSelectFolder, address_bar_rig.tmp);
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "a" / "x.asc").string());
+    CHECK(address_bar_rig.result.empty());
+    CHECK(address_bar_rig.d.visible);
+    CHECK(address_bar_rig.d.error == (address_bar_rig.tmp / "a" / "x.asc").string() + " is not a folder");
+    address_bar_rig.EnterPath((address_bar_rig.tmp / "a").string());
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "a");
+    CHECK(address_bar_rig.result.empty());
+    address_bar_rig.Press(ImGuiKey_Enter); // Select
+    CHECK(address_bar_rig.result == std::vector<std::string>{(address_bar_rig.tmp / "a").string()});
 }
 
 TEST_CASE("address bar: ~ expands to HOME, also with a sub path; typed ~/ in one frame is kept whole")
 {
-    AddressBarRig r;
+    AddressBarRig address_bar_rig;
     const char* old_home = std::getenv("HOME");
     const fs::path saved_home = old_home != nullptr ? old_home : "";
-    TestSetenv("HOME", r.tmp / "with space");
-    r.Open(FileDialogMode::kOpen, r.tmp);
-    r.EnterPath("~");
-    CHECK(r.d.dir == r.tmp / "with space");
-    r.EnterPath("~/deep");
-    CHECK(r.d.dir == r.tmp / "with space" / "deep");
-    r.EnterPath("~/y.asc");
-    CHECK(r.result == std::vector<std::string>{(r.tmp / "with space" / "y.asc").string()});
+    TestSetenv("HOME", address_bar_rig.tmp / "with space");
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
+    address_bar_rig.EnterPath("~");
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space");
+    address_bar_rig.EnterPath("~/deep");
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space" / "deep");
+    address_bar_rig.EnterPath("~/y.asc");
+    CHECK(address_bar_rig.result == std::vector<std::string>{(address_bar_rig.tmp / "with space" / "y.asc").string()});
 
     // Save mode: a Name of "~" goes home, it does not save a ".asc" there.
-    r.result.clear();
-    r.Open(FileDialogMode::kSave, r.tmp / "out.asc");
-    r.TypeName("~");
-    REQUIRE(r.d.file_name == "~");
-    r.Press(ImGuiKey_Enter);
-    CHECK(r.result.empty());
-    CHECK(r.d.dir == r.tmp / "with space");
-    CHECK_FALSE(fs::exists(r.tmp / "with space" / ".asc"));
+    address_bar_rig.result.clear();
+    address_bar_rig.Open(FileDialogMode::kSave, address_bar_rig.tmp / "out.asc");
+    address_bar_rig.TypeName("~");
+    REQUIRE(address_bar_rig.d.file_name == "~");
+    address_bar_rig.Press(ImGuiKey_Enter);
+    CHECK(address_bar_rig.result.empty());
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space");
+    CHECK_FALSE(fs::exists(address_bar_rig.tmp / "with space" / ".asc"));
 
     // Fast typing lands two characters in one frame (no text field was active to trickle them).
-    r.io.AddInputCharactersUTF8("~/de");
-    r.Frame();
-    CHECK(r.d.edit_location);
-    CHECK(r.d.location == "~/de");
-    r.Frame();
-    r.io.AddInputCharactersUTF8("ep");
-    r.Frame();
-    CHECK(r.d.location == "~/deep");
-    r.Press(ImGuiKey_Enter);
-    CHECK(r.d.dir == r.tmp / "with space" / "deep");
+    address_bar_rig.io.AddInputCharactersUTF8("~/de");
+    address_bar_rig.Frame();
+    CHECK(address_bar_rig.d.edit_location);
+    CHECK(address_bar_rig.d.location == "~/de");
+    address_bar_rig.Frame();
+    address_bar_rig.io.AddInputCharactersUTF8("ep");
+    address_bar_rig.Frame();
+    CHECK(address_bar_rig.d.location == "~/deep");
+    address_bar_rig.Press(ImGuiKey_Enter);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space" / "deep");
     TestSetenv("HOME", saved_home);
 }
 
 TEST_CASE("address bar: Ctrl+V with multi-line text on the clipboard is not a path and does nothing")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kOpen, r.tmp);
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
     UiTest::Clipboard() = "line one\nline two\n";
-    r.Press(ImGuiMod_Ctrl | ImGuiKey_V);
-    CHECK_FALSE(r.d.edit_location);
-    CHECK(r.d.dir == r.tmp);
-    UiTest::Clipboard() = (r.tmp / "a").string() + "\n";
-    r.Press(ImGuiMod_Ctrl | ImGuiKey_V);
-    CHECK(r.d.edit_location);
-    r.Press(ImGuiKey_Enter);
-    CHECK(r.d.dir == r.tmp / "a");
+    address_bar_rig.Press(ImGuiMod_Ctrl | ImGuiKey_V);
+    CHECK_FALSE(address_bar_rig.d.edit_location);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp);
+    UiTest::Clipboard() = (address_bar_rig.tmp / "a").string() + "\n";
+    address_bar_rig.Press(ImGuiMod_Ctrl | ImGuiKey_V);
+    CHECK(address_bar_rig.d.edit_location);
+    address_bar_rig.Press(ImGuiKey_Enter);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "a");
 }
 
 TEST_CASE("address bar: a click elsewhere restores the breadcrumbs without navigating")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kOpen, r.tmp);
-    r.Press(ImGuiMod_Ctrl | ImGuiKey_L);
-    r.io.AddInputCharactersUTF8("/nowhere");
-    r.Frame();
-    CHECK(r.d.location == "/nowhere");
-    ImGuiWindow* w = r.Window();
-    r.Click(w->Pos.x + w->Size.x * 0.5f, w->Pos.y + w->Size.y * 0.5f); // the file list
-    CHECK_FALSE(r.d.edit_location);
-    CHECK(r.d.dir == r.tmp);
-    CHECK(r.d.error.empty());
-    CHECK(r.d.location == r.tmp.string()); // the abandoned text is gone
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
+    address_bar_rig.Press(ImGuiMod_Ctrl | ImGuiKey_L);
+    address_bar_rig.io.AddInputCharactersUTF8("/nowhere");
+    address_bar_rig.Frame();
+    CHECK(address_bar_rig.d.location == "/nowhere");
+    ImGuiWindow* window = address_bar_rig.Window();
+    address_bar_rig.Click(window->Pos.x + window->Size.x * 0.5f, window->Pos.y + window->Size.y * 0.5f); // the file list
+    CHECK_FALSE(address_bar_rig.d.edit_location);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp);
+    CHECK(address_bar_rig.d.error.empty());
+    CHECK(address_bar_rig.d.location == address_bar_rig.tmp.string()); // the abandoned text is gone
 }
 
 TEST_CASE("Ctrl+L while typing a name moves to the address bar; '/' typed into the name stays there")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kOpen, r.tmp);
-    r.TypeName("a/b");
-    CHECK(r.d.file_name == "a/b"); // not the address bar's '/'
-    CHECK_FALSE(r.d.edit_location);
-    r.Press(ImGuiMod_Ctrl | ImGuiKey_L);
-    CHECK(r.d.edit_location);
-    r.io.AddInputCharactersUTF8("a");
-    r.Frame();
-    CHECK(r.d.location == "a"); // typing continues in the address bar
-    CHECK(r.d.file_name == "a/b");
-    r.Press(ImGuiKey_Enter);
-    CHECK(r.d.dir == r.tmp / "a");
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
+    address_bar_rig.TypeName("a/b");
+    CHECK(address_bar_rig.d.file_name == "a/b"); // not the address bar's '/'
+    CHECK_FALSE(address_bar_rig.d.edit_location);
+    address_bar_rig.Press(ImGuiMod_Ctrl | ImGuiKey_L);
+    CHECK(address_bar_rig.d.edit_location);
+    address_bar_rig.io.AddInputCharactersUTF8("a");
+    address_bar_rig.Frame();
+    CHECK(address_bar_rig.d.location == "a"); // typing continues in the address bar
+    CHECK(address_bar_rig.d.file_name == "a/b");
+    address_bar_rig.Press(ImGuiKey_Enter);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "a");
 }
 
 TEST_CASE("Name field: a folder path navigates, a quoted file path with spaces opens it")
 {
-    AddressBarRig r;
-    r.Open(FileDialogMode::kOpen, r.tmp);
-    r.TypeName(("\"" + (r.tmp / "with space").string() + "\" ").c_str());
-    r.Press(ImGuiKey_Enter);
-    CHECK(r.d.dir == r.tmp / "with space");
-    CHECK(r.result.empty());
-    r.TypeName((" '" + (r.tmp / "with space" / "y.asc").string() + "'").c_str());
-    r.Press(ImGuiKey_Enter);
-    CHECK(r.result == std::vector<std::string>{(r.tmp / "with space" / "y.asc").string()});
+    AddressBarRig address_bar_rig;
+    address_bar_rig.Open(FileDialogMode::kOpen, address_bar_rig.tmp);
+    address_bar_rig.TypeName(("\"" + (address_bar_rig.tmp / "with space").string() + "\" ").c_str());
+    address_bar_rig.Press(ImGuiKey_Enter);
+    CHECK(address_bar_rig.d.dir == address_bar_rig.tmp / "with space");
+    CHECK(address_bar_rig.result.empty());
+    address_bar_rig.TypeName((" '" + (address_bar_rig.tmp / "with space" / "y.asc").string() + "'").c_str());
+    address_bar_rig.Press(ImGuiKey_Enter);
+    CHECK(address_bar_rig.result == std::vector<std::string>{(address_bar_rig.tmp / "with space" / "y.asc").string()});
 }

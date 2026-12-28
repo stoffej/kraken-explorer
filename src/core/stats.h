@@ -16,33 +16,33 @@ struct Stats
 
 // Reorders v (std::nth_element) to find the median, so pass a scratch copy you may shuffle.
 // Even count: mean of the two middle values. Empty span: all zero.
-[[nodiscard]] inline Stats StatsOf(std::span<double> v) noexcept
+[[nodiscard]] inline Stats StatsOf(std::span<double> samples) noexcept
 {
-    if (v.empty())
+    if (samples.empty())
     {
         return {};
     }
-    Stats s{.min = v[0], .max = v[0]};
+    Stats stats{.min = samples[0], .max = samples[0]};
     double sum = 0.0;
-    for (const double x : v)
+    for (const double x : samples)
     {
-        s.min = std::min(s.min, x);
-        s.max = std::max(s.max, x);
+        stats.min = std::min(stats.min, x);
+        stats.max = std::max(stats.max, x);
         sum += x;
     }
-    s.mean = sum / static_cast<double>(v.size());
-    double sq = 0.0;
-    for (const double x : v)
+    stats.mean = sum / static_cast<double>(samples.size());
+    double sum_squares = 0.0;
+    for (const double x : samples)
     {
-        sq += (x - s.mean) * (x - s.mean);
+        sum_squares += (x - stats.mean) * (x - stats.mean);
     }
-    s.stddev = std::sqrt(sq / static_cast<double>(v.size()));
-    const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-    std::nth_element(v.begin(), mid, v.end());
-    s.median = *mid;
-    if (v.size() % 2 == 0)
+    stats.stddev = std::sqrt(sum_squares / static_cast<double>(samples.size()));
+    const auto mid = samples.begin() + static_cast<std::ptrdiff_t>(samples.size() / 2);
+    std::nth_element(samples.begin(), mid, samples.end());
+    stats.median = *mid;
+    if (samples.size() % 2 == 0)
     {
-        s.median = (s.median + *std::max_element(v.begin(), mid)) / 2.0; // lower middle = max of the left half
+        stats.median = (stats.median + *std::max_element(samples.begin(), mid)) / 2.0; // lower middle = max of the left half
     }
-    return s;
+    return stats;
 }

@@ -44,9 +44,9 @@ std::string Error(int& status, int code, std::string_view text)
 
 std::optional<int> JsonInt(std::string_view body, std::string_view key)
 {
-    const std::string v = JsonGet(body, key);
+    const std::string text = JsonGet(body, key);
     int out = 0;
-    if (v.empty() || std::from_chars(v.data(), v.data() + v.size(), out).ec != std::errc{})
+    if (text.empty() || std::from_chars(text.data(), text.data() + text.size(), out).ec != std::errc{})
     {
         return std::nullopt;
     }
@@ -68,33 +68,33 @@ WorkspaceTab* FindTab(App& app, std::string_view body)
 // "Message.Signal", or "Signal" when only one message has it (as /graph does).
 std::optional<SignalEntry> FindSignal(const Setup& setup, std::string_view name)
 {
-    SignalSearch s;
-    SignalSearchUpdate(s, setup, "");
+    SignalSearch search;
+    SignalSearchUpdate(search, setup, "");
     std::optional<SignalEntry> found;
-    for (const SignalEntry& e : s.entries)
+    for (const SignalEntry& entry : search.entries)
     {
-        if (e.label == name)
+        if (entry.label == name)
         {
-            return e;
+            return entry;
         }
-        if (e.label.size() > name.size() && e.label.ends_with(name) && e.label[e.label.size() - name.size() - 1] == '.')
+        if (entry.label.size() > name.size() && entry.label.ends_with(name) && entry.label[entry.label.size() - name.size() - 1] == '.')
         {
             if (found)
             {
                 return std::nullopt; // ambiguous
             }
-            found = e;
+            found = entry;
         }
     }
     return found;
 }
 
-std::string HexBytes(const BusMessage& m)
+std::string HexBytes(const BusMessage& message)
 {
     std::string out;
-    for (int i = 0; i < m.len; ++i)
+    for (int i = 0; i < message.len; ++i)
     {
-        out += std::format("{}{:02X}", i == 0 ? "" : " ", m.data[static_cast<std::size_t>(i)]);
+        out += std::format("{}{:02X}", i == 0 ? "" : " ", message.data[static_cast<std::size_t>(i)]);
     }
     return out;
 }
@@ -123,15 +123,15 @@ std::string GeneratorJson(App& app, std::string_view sub, std::string_view body,
         row.msg.iface = iface != app.ifaces.end() ? iface->index : gen.iface;
         if (const std::string name = JsonGet(body, "message"); !name.empty())
         {
-            for (const SetupNetwork& n : app.setup.networks)
+            for (const SetupNetwork& network : app.setup.networks)
             {
-                for (const auto& db : n.can_dbs)
+                for (const auto& db : network.can_dbs)
                 {
-                    for (const auto& [raw_id, m] : db->messages)
+                    for (const auto& [raw_id, message] : db->messages)
                     {
-                        if (row.db == nullptr && m.name == name)
+                        if (row.db == nullptr && message.name == name)
                         {
-                            row.db = &m;
+                            row.db = &message;
                         }
                     }
                 }
@@ -173,11 +173,11 @@ std::string GeneratorJson(App& app, std::string_view sub, std::string_view body,
         std::string rows;
         for (std::size_t i = 0; i < gen.rows.size(); ++i)
         {
-            const TxCyclic& r = gen.rows[i];
+            const TxCyclic& tx_cyclic = gen.rows[i];
             rows += std::format("{}{{\"index\":{},\"name\":{},\"id\":{},\"iface\":{},\"interval_ms\":{},\"enabled\":{},\"data\":{}}}",
-                                rows.empty() ? "" : ",", i, JsonString(r.name), r.msg.id,
-                                JsonString(r.msg.iface < app.ifaces.size() ? app.ifaces[r.msg.iface].info.name : ""),
-                                r.interval_ms, r.enabled, JsonString(HexBytes(r.msg)));
+                                rows.empty() ? "" : ",", i, JsonString(tx_cyclic.name), tx_cyclic.msg.id,
+                                JsonString(tx_cyclic.msg.iface < app.ifaces.size() ? app.ifaces[tx_cyclic.msg.iface].info.name : ""),
+                                tx_cyclic.interval_ms, tx_cyclic.enabled, JsonString(HexBytes(tx_cyclic.msg)));
         }
         return std::format("{{\"tab\":{},\"rows\":[{}]}}", JsonString(tab->title), rows);
     }
@@ -231,9 +231,9 @@ std::string GeneratorJson(App& app, std::string_view sub, std::string_view body,
     }
     else if (sub == "signal")
     {
-        const std::string v = JsonGet(body, "value");
+        const std::string text = JsonGet(body, "value");
         double value = 0.0;
-        if (row.db != sig->can_msg || v.empty() || FloatFromChars(v.data(), v.data() + v.size(), value).ec != std::errc{})
+        if (row.db != sig->can_msg || text.empty() || FloatFromChars(text.data(), text.data() + text.size(), value).ec != std::errc{})
         {
             return Error(status, 400, row.db != sig->can_msg ? "the row is not that signal's message" : "value missing");
         }
@@ -255,26 +255,26 @@ std::string MacrosJson(App& app, std::string_view sub, std::string_view body, in
     if (sub.empty())
     {
         std::string out;
-        for (const Macro& m : app.macros.items)
+        for (const Macro& macro : app.macros.items)
         {
-            out += std::format("{}{{\"name\":{},\"steps\":{},\"running\":{}}}", out.empty() ? "" : ",", JsonString(m.name),
-                               m.steps.size(), m.running->load());
+            out += std::format("{}{{\"name\":{},\"steps\":{},\"running\":{}}}", out.empty() ? "" : ",", JsonString(macro.name),
+                               macro.steps.size(), macro.running->load());
         }
         return std::format("{{\"macros\":[{}]}}", out);
     }
     const std::string name = JsonGet(body, "name");
-    const auto m = std::ranges::find(app.macros.items, name, &Macro::name);
-    if (m == app.macros.items.end())
+    const auto found = std::ranges::find(app.macros.items, name, &Macro::name);
+    if (found == app.macros.items.end())
     {
         return Error(status, 400, "no such macro (see GET /macros)");
     }
     if (sub == "run")
     {
-        return MacroStart(app, *m) ? "{\"running\":true}" : Error(status, 409, "the macro is running");
+        return MacroStart(app, *found) ? "{\"running\":true}" : Error(status, 409, "the macro is running");
     }
     if (sub == "stop")
     {
-        MacroStop(*m);
+        MacroStop(*found);
         return "{\"running\":false}";
     }
     return Error(status, 404, "no such route");
@@ -296,9 +296,9 @@ std::string ScriptJson(App& app, std::string_view sub, std::string_view body, in
         uint64_t total = 0;
         {
             std::scoped_lock lock(py.mutex);
-            for (const PyConsoleRun& r : py.console)
+            for (const PyConsoleRun& py_console_run : py.console)
             {
-                text += r.text;
+                text += py_console_run.text;
             }
             total = py.console_total;
         }
@@ -339,9 +339,9 @@ std::string ScriptJson(App& app, std::string_view sub, std::string_view body, in
 std::string TabsJson(const App& app)
 {
     std::string out;
-    for (const WorkspaceTab& t : app.workspace.tabs)
+    for (const WorkspaceTab& tab : app.workspace.tabs)
     {
-        out += (out.empty() ? "" : ",") + JsonString(t.title);
+        out += (out.empty() ? "" : ",") + JsonString(tab.title);
     }
     return std::format("{{\"tabs\":[{}],\"current\":{},\"workspace\":{}}}", out, app.workspace.current,
                        JsonString(app.settings.workspace_path));
@@ -439,18 +439,18 @@ GraphState* FindGraph(App& app, std::string_view body)
         return nullptr;
     }
     const std::string name = JsonGet(body, "graph");
-    const auto g = std::ranges::find_if(tab->graphs, [&](const GraphState& gs)
+    const auto found = std::ranges::find_if(tab->graphs, [&](const GraphState& graph)
     {
-        return (gs.id == 0 ? std::string("Graph") : std::format("Graph {}", gs.id)) == (name.empty() ? "Graph" : name);
+        return (graph.id == 0 ? std::string("Graph") : std::format("Graph {}", graph.id)) == (name.empty() ? "Graph" : name);
     });
-    return g == tab->graphs.end() ? nullptr : &*g;
+    return found == tab->graphs.end() ? nullptr : &*found;
 }
 
 std::string GraphExportJson(App& app, std::string_view body, int& status)
 {
-    GraphState* g = FindGraph(app, body);
+    GraphState* graph = FindGraph(app, body);
     const std::string path = JsonGet(body, "path");
-    if (g == nullptr)
+    if (graph == nullptr)
     {
         return Error(status, 400, "no such tab or graph (\"Graph\", \"Graph 2\", ...)");
     }
@@ -461,10 +461,10 @@ std::string GraphExportJson(App& app, std::string_view body, int& status)
     if (Iequals(std::filesystem::path(path).extension().string(), ".png"))
     {
         // Drawn off screen at the end of the graph window, rendered by main.cpp after the frame.
-        g->png_path = g->png_last = path;
+        graph->png_path = graph->png_last = path;
         return std::format("{{\"png\":{},\"pending\":true}}", JsonString(path));
     }
-    GraphExportCsv(*g, path);
+    GraphExportCsv(*graph, path);
     return std::filesystem::exists(path) ? std::format("{{\"csv\":{}}}", JsonString(path)) : Error(status, 500, "cannot write " + path);
 }
 
@@ -473,18 +473,18 @@ std::string GraphExportJson(App& app, std::string_view body, int& status)
 // x does; the docked "Graph" has none (409).
 std::string GraphEditJson(App& app, std::string_view sub, std::string_view body, int& status)
 {
-    GraphState* g = FindGraph(app, body);
-    if (g == nullptr)
+    GraphState* graph = FindGraph(app, body);
+    if (graph == nullptr)
     {
         return Error(status, 400, "no such tab or graph (\"Graph\", \"Graph 2\", ...)");
     }
     if (sub == "/close")
     {
-        if (g->id == 0)
+        if (graph->id == 0)
         {
             return Error(status, 409, "the docked \"Graph\" cannot be closed; remove its signals instead");
         }
-        g->open = false; // erased after the next frame's draw, like the window's x
+        graph->open = false; // erased after the next frame's draw, like the window's x
         return "{\"closed\":true}";
     }
     const std::string list = JsonGet(body, "signals");
@@ -494,13 +494,13 @@ std::string GraphEditJson(App& app, std::string_view sub, std::string_view body,
         const std::size_t comma = rest.find(',');
         const std::string_view name = Trim(rest.substr(0, comma));
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
-        for (std::size_t i = g->signals.size(); i-- > 0;)
+        for (std::size_t i = graph->signals.size(); i-- > 0;)
         {
-            const std::string label = GraphSignalLabel(g->signals[i]);
-            if (!name.empty() && (label == name || g->signals[i].name == name))
+            const std::string label = GraphSignalLabel(graph->signals[i]);
+            if (!name.empty() && (label == name || graph->signals[i].name == name))
             {
                 removed += (removed.empty() ? "" : ",") + JsonString(label);
-                GraphRemoveSignal(*g, i);
+                GraphRemoveSignal(*graph, i);
             }
         }
     }
@@ -533,8 +533,8 @@ std::string ConvertJson(App& app, std::string_view sub, std::string_view body, i
     }
     if (sub == "database")
     {
-        const std::string r = ConvertDatabase(in, out);
-        return r.starts_with("Error") ? Error(status, 400, r) : std::format("{{\"status\":{}}}", JsonString(r));
+        const std::string result = ConvertDatabase(in, out);
+        return result.starts_with("Error") ? Error(status, 400, result) : std::format("{{\"status\":{}}}", JsonString(result));
     }
     if (sub == "log")
     {
@@ -555,9 +555,9 @@ std::string ConvertJson(App& app, std::string_view sub, std::string_view body, i
         s.log_status.clear();
         std::promise<std::string> done;
         s.log_result = done.get_future();
-        s.worker = std::jthread([&s, in, out, f = s.log_format, done = std::move(done)](const std::stop_token& stop) mutable
+        s.worker = std::jthread([&s, in, out, format_index = s.log_format, done = std::move(done)](const std::stop_token& stop) mutable
         {
-            done.set_value(ConvertLog(in, out, f, s, stop));
+            done.set_value(ConvertLog(in, out, format_index, s, stop));
         });
         return "{\"started\":true}";
     }
@@ -584,7 +584,7 @@ std::string WatchJson(App& app, std::string_view sub, std::string_view body, int
     {
         return Error(status, 400, "no such tab");
     }
-    WatchWindow& w = app.watch_windows[tab->uid];
+    WatchWindow& watch_window = app.watch_windows[tab->uid];
     if (sub == "add")
     {
         const std::string list = JsonGet(body, "signals");
@@ -597,29 +597,29 @@ std::string WatchJson(App& app, std::string_view sub, std::string_view body, int
             {
                 continue;
             }
-            const auto e = FindSignal(app.setup, name);
-            if (!e || e->can_sig == nullptr)
+            const auto entry = FindSignal(app.setup, name);
+            if (!entry || entry->can_sig == nullptr)
             {
                 return Error(status, 400, std::format("unknown or ambiguous CAN signal \"{}\" (\"Message.Signal\")", name));
             }
-            WatchAdd(w, app.setup, *e);
+            WatchAdd(watch_window, app.setup, *entry);
         }
-        w.open = true;
+        watch_window.open = true;
     }
     else if (sub == "reset")
     {
-        WatchReset(w);
+        WatchReset(watch_window);
     }
     else if (!sub.empty())
     {
         return Error(status, 404, "no such route");
     }
     std::string out;
-    for (const WatchItem& i : w.items)
+    for (const WatchItem& watch_item : watch_window.items)
     {
         out += std::format("{}{{\"signal\":{},\"has_value\":{},\"value\":{},\"min\":{},\"max\":{},\"count\":{}}}",
-                           out.empty() ? "" : ",", JsonString(i.msg != nullptr ? i.msg->name + "." + i.signal : i.signal),
-                           i.has_value, i.value, i.min, i.max, i.count);
+                           out.empty() ? "" : ",", JsonString(watch_item.msg != nullptr ? watch_item.msg->name + "." + watch_item.signal : watch_item.signal),
+                           watch_item.has_value, watch_item.value, watch_item.min, watch_item.max, watch_item.count);
     }
     return std::format("{{\"items\":[{}]}}", out);
 }
@@ -632,8 +632,8 @@ std::string SettingsJson(App& app, std::string_view method, std::string_view bod
     if (method == "POST")
     {
         const std::string theme = JsonGet(body, "theme");
-        const auto t = std::ranges::find(kThemes, theme);
-        if (!theme.empty() && t == kThemes.end())
+        const auto found = std::ranges::find(kThemes, theme);
+        if (!theme.empty() && found == kThemes.end())
         {
             return Error(status, 400, "theme: system, light or dark");
         }
@@ -642,9 +642,9 @@ std::string SettingsJson(App& app, std::string_view method, std::string_view bod
         {
             return Error(status, 400, "font_scale: 100..175 (percent)");
         }
-        if (t != kThemes.end())
+        if (found != kThemes.end())
         {
-            app.settings.theme = static_cast<ThemeMode>(t - kThemes.begin());
+            app.settings.theme = static_cast<ThemeMode>(found - kThemes.begin());
         }
         app.settings.font_scale_pct = scale.value_or(app.settings.font_scale_pct);
         if (ImGui::GetCurrentContext() != nullptr)

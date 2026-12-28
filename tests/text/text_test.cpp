@@ -34,11 +34,11 @@ TEST_CASE("durations read as seconds, minutes, hours and days")
 
 TEST_CASE("big numbers are grouped by thousands")
 {
-    const auto grouped = [](uint64_t n)
+    const auto grouped = [](uint64_t value)
     {
-        std::string s;
-        AppendGrouped(s, n);
-        return s;
+        std::string text;
+        AppendGrouped(text, value);
+        return text;
     };
     CHECK(grouped(0) == "0");
     CHECK(grouped(999) == "999");
@@ -92,30 +92,30 @@ TEST_CASE("parse_number: whole string only, both signs for signed, bases, no lea
     CHECK_FALSE(ParseNumber("12 ", i));
     CHECK_FALSE(ParseNumber("", i));
     CHECK_FALSE(ParseNumber("99999999999", i)); // overflow
-    uint8_t b = 0;
-    CHECK(ParseNumber("ff", b, 16));
-    CHECK(b == 0xFF);
-    CHECK_FALSE(ParseNumber("100", b, 16));
-    CHECK_FALSE(ParseNumber("-1", b, 16));
-    double d = 0.0;
-    CHECK(ParseNumber("1e3", d));
-    CHECK(d == 1000.0);
-    CHECK(ParseNumber(".5", d));
-    CHECK_FALSE(ParseNumber("1.5x", d));
+    uint8_t byte = 0;
+    CHECK(ParseNumber("ff", byte, 16));
+    CHECK(byte == 0xFF);
+    CHECK_FALSE(ParseNumber("100", byte, 16));
+    CHECK_FALSE(ParseNumber("-1", byte, 16));
+    double value = 0.0;
+    CHECK(ParseNumber("1e3", value));
+    CHECK(value == 1000.0);
+    CHECK(ParseNumber(".5", value));
+    CHECK_FALSE(ParseNumber("1.5x", value));
     CHECK(Trim("\t a b \r\n") == "a b");
     CHECK(Trim("   ").empty());
     CHECK(Iequals("AbC", "aBc"));
     CHECK_FALSE(Iequals("abc", "abcd"));
-    std::string g;
-    AppendGrouped(g, 0);
-    CHECK(g == "0");
-    g.clear();
-    AppendGrouped(g, 999);
-    CHECK(g == "999");
-    g.clear();
-    AppendGrouped(g, 1000);
-    CHECK(g == "1 000");
-    g.clear();
-    AppendGrouped(g, UINT64_MAX);
-    CHECK(g == "18 446 744 073 709 551 615");
+    std::string text;
+    AppendGrouped(text, 0);
+    CHECK(text == "0");
+    text.clear();
+    AppendGrouped(text, 999);
+    CHECK(text == "999");
+    text.clear();
+    AppendGrouped(text, 1000);
+    CHECK(text == "1 000");
+    text.clear();
+    AppendGrouped(text, UINT64_MAX);
+    CHECK(text == "18 446 744 073 709 551 615");
 }

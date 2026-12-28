@@ -77,8 +77,8 @@ void MacroRun(std::stop_token stop, std::vector<MacroStep> steps, std::deque<Ifa
                std::shared_ptr<std::atomic<bool>> running);
 
 // Starts the macro unless it is still running (false). MacroStop joins it.
-bool MacroStart(App& app, Macro& m);
-void MacroStop(Macro& m);
+bool MacroStart(App& app, Macro& macro);
+void MacroStop(Macro& macro);
 
 // Every frame: starts the macros whose chord was pressed and draws the "Macros" window while open.
 void MacrosFrame(App& app, Macros& macros);

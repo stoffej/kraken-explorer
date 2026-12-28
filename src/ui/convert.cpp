@@ -50,9 +50,9 @@ struct DbFormat
 constexpr DbFormat kConvertDbFormats[] = {{"DBC (*.dbc)", ".dbc"}, {"BUSMASTER DBF (*.dbf)", ".dbf"}};
 const std::vector<FileFilter> kDbReadFilters = {{"CAN Databases", "*.dbc *.dbf *.sym"}, {"All Files", "*"}};
 
-const char* TraceFormatLabel(TraceFileFormat f)
+const char* TraceFormatLabel(TraceFileFormat trace_file_format)
 {
-    switch (f)
+    switch (trace_file_format)
     {
         case TraceFileFormat::kCanDump:   return "Linux candump (*.candump)";
         case TraceFileFormat::kVectorAsc: return "Vector ASC (*.asc)";
@@ -72,7 +72,7 @@ std::string WithExtension(const std::string& in, std::string_view ext)
 }
 
 // A path field with a Browse button that opens d.
-void PathField(const char* id, std::string& path, FileDialog& d, FileDialogMode mode, const char* title,
+void PathField(const char* id, std::string& path, FileDialog& dialog, FileDialogMode mode, const char* title,
                 const std::vector<FileFilter>& filters)
 {
     ImGui::PushID(id);
@@ -81,9 +81,9 @@ void PathField(const char* id, std::string& path, FileDialog& d, FileDialogMode 
     ImGui::SameLine();
     if (ImGui::Button("Browse..."))
     {
-        FileDialogOpen(d, mode, title, path, filters);
+        FileDialogOpen(dialog, mode, title, path, filters);
     }
-    for (const std::string& picked : FileDialogDraw(d))
+    for (const std::string& picked : FileDialogDraw(dialog))
     {
         path = picked;
     }
@@ -106,17 +106,17 @@ void StatusLine(const std::string& status)
     ImGui::TextWrapped("%s", status.c_str());
 }
 
-void DrawLogTab(ConvertState& s)
+void DrawLogTab(ConvertState& convert)
 {
-    const bool busy = s.worker.joinable() && s.log_result.valid();
+    const bool busy = convert.worker.joinable() && convert.log_result.valid();
     ImGui::BeginDisabled(busy);
     ImGui::TextUnformatted("Input");
-    const std::string before = s.log_in;
-    PathField("in", s.log_in, s.log_in_dialog, FileDialogMode::kOpen, "Log to Convert", kTraceReadFilters);
-    const TraceFileFormat format = kTraceFileFormats[static_cast<std::size_t>(s.log_format)];
-    if (s.log_in != before && !s.log_in.empty())
+    const std::string before = convert.log_in;
+    PathField("in", convert.log_in, convert.log_in_dialog, FileDialogMode::kOpen, "Log to Convert", kTraceReadFilters);
+    const TraceFileFormat format = kTraceFileFormats[static_cast<std::size_t>(convert.log_format)];
+    if (convert.log_in != before && !convert.log_in.empty())
     {
-        s.log_out = WithExtension(s.log_in, std::string(".") + std::string(TraceFormatExtension(format)));
+        convert.log_out = WithExtension(convert.log_in, std::string(".") + std::string(TraceFormatExtension(format)));
     }
     ImGui::TextUnformatted("Output format");
     ImGui::SetNextItemWidth(-1.0f);
@@ -124,104 +124,104 @@ void DrawLogTab(ConvertState& s)
     {
         for (int i = 0; i < static_cast<int>(kTraceFileFormats.size()); ++i)
         {
-            if (ImGui::Selectable(TraceFormatLabel(kTraceFileFormats[static_cast<std::size_t>(i)]), i == s.log_format))
+            if (ImGui::Selectable(TraceFormatLabel(kTraceFileFormats[static_cast<std::size_t>(i)]), i == convert.log_format))
             {
-                s.log_format = i;
-                s.log_out = WithExtension(s.log_out.empty() ? s.log_in : s.log_out,
+                convert.log_format = i;
+                convert.log_out = WithExtension(convert.log_out.empty() ? convert.log_in : convert.log_out,
                                            std::string(".") + std::string(TraceFormatExtension(kTraceFileFormats[static_cast<std::size_t>(i)])));
             }
         }
         ImGui::EndCombo();
     }
     ImGui::TextUnformatted("Output");
-    PathField("out", s.log_out, s.log_out_dialog, FileDialogMode::kSave, "Converted Log",
+    PathField("out", convert.log_out, convert.log_out_dialog, FileDialogMode::kSave, "Converted Log",
                {{TraceFormatLabel(format), std::string("*.") + std::string(TraceFormatExtension(format))}, {"All Files", "*"}});
     ImGui::EndDisabled();
 
     if (!busy)
     {
-        ImGui::BeginDisabled(s.log_in.empty() || s.log_out.empty());
+        ImGui::BeginDisabled(convert.log_in.empty() || convert.log_out.empty());
         if (ImGui::Button("Convert"))
         {
-            s.log_status.clear();
+            convert.log_status.clear();
             std::promise<std::string> done;
-            s.log_result = done.get_future();
-            s.worker = std::jthread([&s, in = s.log_in, out = s.log_out, f = s.log_format, done = std::move(done)](const std::stop_token& stop) mutable
+            convert.log_result = done.get_future();
+            convert.worker = std::jthread([&convert, input_path = convert.log_in, out = convert.log_out, format_index = convert.log_format, done = std::move(done)](const std::stop_token& stop) mutable
             {
-                done.set_value(ConvertLog(in, out, f, s, stop));
+                done.set_value(ConvertLog(input_path, out, format_index, convert, stop));
             });
         }
         ImGui::EndDisabled();
     }
     else
     {
-        const uint64_t total = s.total.load();
-        const float fraction = total == 0 ? 0.5f * s.read_fraction.load() : 0.5f + 0.5f * static_cast<float>(s.written.load()) / static_cast<float>(total);
+        const uint64_t total = convert.total.load();
+        const float fraction = total == 0 ? 0.5f * convert.read_fraction.load() : 0.5f + 0.5f * static_cast<float>(convert.written.load()) / static_cast<float>(total);
         std::string done_count;
-        AppendGrouped(done_count, total == 0 ? s.read_frames.load() : s.written.load());
+        AppendGrouped(done_count, total == 0 ? convert.read_frames.load() : convert.written.load());
         const std::string label = std::format("{} {} frames", total == 0 ? "Reading" : "Writing", done_count);
         ImGui::ProgressBar(fraction, ImVec2(-ImGui::CalcTextSize("Cancel").x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x, 0.0f),
                            label.c_str());
         ImGui::SameLine();
         if (ImGui::Button("Cancel"))
         {
-            s.worker.request_stop();
+            convert.worker.request_stop();
         }
-        if (s.log_result.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        if (convert.log_result.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
-            s.log_status = s.log_result.get();
-            s.worker = {};
+            convert.log_status = convert.log_result.get();
+            convert.worker = {};
         }
     }
-    StatusLine(s.log_status);
+    StatusLine(convert.log_status);
 }
 
-void DrawDbTab(ConvertState& s)
+void DrawDbTab(ConvertState& convert)
 {
     ImGui::TextUnformatted("Input (DBC, DBF or SYM)");
-    const std::string before = s.db_in;
-    PathField("dbin", s.db_in, s.db_in_dialog, FileDialogMode::kOpen, "Database to Convert", kDbReadFilters);
-    if (s.db_in != before && !s.db_in.empty())
+    const std::string before = convert.db_in;
+    PathField("dbin", convert.db_in, convert.db_in_dialog, FileDialogMode::kOpen, "Database to Convert", kDbReadFilters);
+    if (convert.db_in != before && !convert.db_in.empty())
     {
         // The other format by default: .dbc -> .dbf, anything else -> .dbc.
-        s.db_format = std::filesystem::path(s.db_in).extension() == ".dbc" ? 1 : 0;
-        s.db_out = WithExtension(s.db_in, kConvertDbFormats[s.db_format].extension);
+        convert.db_format = std::filesystem::path(convert.db_in).extension() == ".dbc" ? 1 : 0;
+        convert.db_out = WithExtension(convert.db_in, kConvertDbFormats[convert.db_format].extension);
     }
     ImGui::TextUnformatted("Output format");
     ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::BeginCombo("##dbformat", kConvertDbFormats[s.db_format].label))
+    if (ImGui::BeginCombo("##dbformat", kConvertDbFormats[convert.db_format].label))
     {
         for (int i = 0; i < static_cast<int>(std::size(kConvertDbFormats)); ++i)
         {
-            if (ImGui::Selectable(kConvertDbFormats[i].label, i == s.db_format))
+            if (ImGui::Selectable(kConvertDbFormats[i].label, i == convert.db_format))
             {
-                s.db_format = i;
-                s.db_out = WithExtension(s.db_out.empty() ? s.db_in : s.db_out, kConvertDbFormats[i].extension);
+                convert.db_format = i;
+                convert.db_out = WithExtension(convert.db_out.empty() ? convert.db_in : convert.db_out, kConvertDbFormats[i].extension);
             }
         }
         ImGui::EndCombo();
     }
     ImGui::TextUnformatted("Output");
-    PathField("dbout", s.db_out, s.db_out_dialog, FileDialogMode::kSave, "Converted Database",
-               {{kConvertDbFormats[s.db_format].label, std::string("*") + kConvertDbFormats[s.db_format].extension}, {"All Files", "*"}});
-    ImGui::BeginDisabled(s.db_in.empty() || s.db_out.empty());
+    PathField("dbout", convert.db_out, convert.db_out_dialog, FileDialogMode::kSave, "Converted Database",
+               {{kConvertDbFormats[convert.db_format].label, std::string("*") + kConvertDbFormats[convert.db_format].extension}, {"All Files", "*"}});
+    ImGui::BeginDisabled(convert.db_in.empty() || convert.db_out.empty());
     if (ImGui::Button("Convert##db"))
     {
-        s.db_status = ConvertDatabase(s.db_in, s.db_out);
+        convert.db_status = ConvertDatabase(convert.db_in, convert.db_out);
     }
     ImGui::EndDisabled();
-    StatusLine(s.db_status);
+    StatusLine(convert.db_status);
 }
 
 } // namespace
 
-std::string ConvertLog(const std::string& src, const std::string& dst, int format_index, ConvertState& s, const std::stop_token& stop)
+std::string ConvertLog(const std::string& src, const std::string& dst, int format_index, ConvertState& convert, const std::stop_token& stop)
 {
-    const auto t0 = std::chrono::steady_clock::now();
-    s.read_fraction = 0.0f;
-    s.read_frames = 0;
-    s.written = 0;
-    s.total = 0;
+    const auto start_time = std::chrono::steady_clock::now();
+    convert.read_fraction = 0.0f;
+    convert.read_frames = 0;
+    convert.written = 0;
+    convert.total = 0;
     std::error_code ec;
     if (std::filesystem::equivalent(src, dst, ec))
     {
@@ -233,7 +233,7 @@ std::string ConvertLog(const std::string& src, const std::string& dst, int forma
     if (!cache)
     {
         cache = FrameCacheBuild(src, cache_path, TraceFormatFromPath(src).value_or(TraceFileFormat::kVectorAsc),
-                                  {.stop = stop, .fraction = &s.read_fraction, .frames = &s.read_frames});
+                                  {.stop = stop, .fraction = &convert.read_fraction, .frames = &convert.read_frames});
     }
     if (stop.stop_requested())
     {
@@ -247,7 +247,7 @@ std::string ConvertLog(const std::string& src, const std::string& dst, int forma
     {
         return "Error: " + cache.error();
     }
-    s.total = cache->recs.size();
+    convert.total = cache->recs.size();
     bool ok = false;
     {
         std::vector<char> buffer(std::size_t{4} << 20);
@@ -261,7 +261,7 @@ std::string ConvertLog(const std::string& src, const std::string& dst, int forma
         }
         const std::vector<std::string>& names = cache->channels;
         ok = WriteTraceFile(out, format, cache->recs, cache->overflow,
-                              [&names](uint16_t i) { return i < names.size() ? names[i] : std::to_string(i); }, &s.written, stop);
+                              [&names](uint16_t i) { return i < names.size() ? names[i] : std::to_string(i); }, &convert.written, stop);
         out.close();
         ok = ok && !out.fail();
     }
@@ -272,11 +272,11 @@ std::string ConvertLog(const std::string& src, const std::string& dst, int forma
         std::filesystem::remove(dst, ec);
         return stop.stop_requested() ? "Cancelled" : "Error: writing " + dst + " failed (disk full?)";
     }
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
     std::string count;
     AppendGrouped(count, frames);
-    const double mb = static_cast<double>(std::filesystem::file_size(dst, ec)) / (1 << 20);
-    return std::format("Wrote {} frames to {} ({:.0f} MB) in {}{}", count, std::filesystem::path(dst).filename().string(), mb,
+    const double megabytes = static_cast<double>(std::filesystem::file_size(dst, ec)) / (1 << 20);
+    return std::format("Wrote {} frames to {} ({:.0f} MB) in {}{}", count, std::filesystem::path(dst).filename().string(), megabytes,
                        FormatDuration(secs, secs < 10.0 ? 2 : 0), secs < 60.0 ? " s" : "");
 }
 
@@ -299,38 +299,38 @@ std::string ConvertDatabase(const std::string& src, const std::string& dst)
         return "Error: " + error;
     }
     std::size_t signals = 0;
-    for (const auto& [id, m] : db.messages)
+    for (const auto& [id, message] : db.messages)
     {
-        signals += m.signals.size();
+        signals += message.signals.size();
     }
     return std::format("Wrote {} messages, {} signals to {}", db.messages.size(), signals, std::filesystem::path(dst).filename().string());
 }
 
-void DrawConvert(App& app, ConvertState& s)
+void DrawConvert(App& app, ConvertState& convert)
 {
     if (MenuTake(app.menu, Command::kConvert))
     {
-        s.open = true;
+        convert.open = true;
         ImGui::SetWindowFocus("Convert");
     }
-    if (!s.open)
+    if (!convert.open)
     {
         return;
     }
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowSize(ImVec2(em * 36.0f, 0.0f), ImGuiCond_Appearing);
-    if (ImGui::Begin("Convert", &s.open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize))
+    if (ImGui::Begin("Convert", &convert.open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize))
     {
         if (ImGui::BeginTabBar("##convert"))
         {
             if (ImGui::BeginTabItem("Log"))
             {
-                DrawLogTab(s);
+                DrawLogTab(convert);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Database"))
             {
-                DrawDbTab(s);
+                DrawDbTab(convert);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();

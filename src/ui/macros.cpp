@@ -45,8 +45,8 @@
 namespace
 {
 
-constexpr std::array<const char*, static_cast<std::size_t>(MacroStepKind::kCount)> kIndNames = {"send", "wait", "command", "script"};
-constexpr std::array<const char*, static_cast<std::size_t>(MacroStepKind::kCount)> kIndLabels = {"Send", "Wait", "Command", "Script"};
+constexpr std::array<const char*, static_cast<std::size_t>(MacroStepKind::kCount)> kKindNames = {"send", "wait", "command", "script"};
+constexpr std::array<const char*, static_cast<std::size_t>(MacroStepKind::kCount)> kKindLabels = {"Send", "Wait", "Command", "Script"};
 
 std::string_view PlainLabel(Command cmd)
 {
@@ -54,11 +54,11 @@ std::string_view PlainLabel(Command cmd)
     return label.substr(0, label.find("##"));
 }
 
-std::string FrameText(const App& app, const BusMessage& m)
+std::string FrameText(const App& app, const BusMessage& message)
 {
-    std::string out = std::format("0x{:X}  [{}]  ", m.id, m.len);
-    AppendHexBytes(out, std::span(m.data).first(m.len), " ");
-    out += m.iface < app.ifaces.size() ? std::format("  on {}", app.ifaces[m.iface].info.name) : std::string("  (no interface)");
+    std::string out = std::format("0x{:X}  [{}]  ", message.id, message.len);
+    AppendHexBytes(out, std::span(message.data).first(message.len), " ");
+    out += message.iface < app.ifaces.size() ? std::format("  on {}", app.ifaces[message.iface].info.name) : std::string("  (no interface)");
     return out;
 }
 
@@ -108,12 +108,12 @@ void DrawStep(App& app, MacroStep& step)
     }
 }
 
-void DrawMacro(App& app, Macros& macros, Macro& m)
+void DrawMacro(App& app, Macros& macros, Macro& macro)
 {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
-    ImGui::InputTextWithHint("##name", "Name", &m.name);
+    ImGui::InputTextWithHint("##name", "Name", &macro.name);
     ImGui::SameLine();
-    if (ImGui::Button(macros.capture ? "Press keys..." : (m.chord != 0 ? ChordName(m.chord).c_str() : "No key"), ImVec2(ImGui::GetFontSize() * 9.0f, 0.0f)))
+    if (ImGui::Button(macros.capture ? "Press keys..." : (macro.chord != 0 ? ChordName(macro.chord).c_str() : "No key"), ImVec2(ImGui::GetFontSize() * 9.0f, 0.0f)))
     {
         macros.capture = !macros.capture;
     }
@@ -122,21 +122,21 @@ void DrawMacro(App& app, Macros& macros, Macro& m)
     {
         if (const int chord = ChordCapture(); chord != kChordCaptureWaiting)
         {
-            m.chord = chord == kChordCaptureCancelled ? m.chord : chord;
+            macro.chord = chord == kChordCaptureCancelled ? macro.chord : chord;
             macros.capture = false;
         }
     }
     ImGui::SameLine();
-    const bool running = *m.running;
+    const bool running = *macro.running;
     if (ImGui::Button(running ? "Stop" : "Run"))
     {
-        running ? MacroStop(m) : static_cast<void>(MacroStart(app, m));
+        running ? MacroStop(macro) : static_cast<void>(MacroStart(app, macro));
     }
-    if (m.chord != 0)
+    if (macro.chord != 0)
     {
         for (int c = 0; c < static_cast<int>(Command::kCount); ++c)
         {
-            if (CommandChord(app.menu, static_cast<Command>(c)) == m.chord)
+            if (CommandChord(app.menu, static_cast<Command>(c)) == macro.chord)
             {
                 ImGui::SameLine();
                 ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kWarn)), "also runs \"%s\"",
@@ -157,10 +157,10 @@ void DrawMacro(App& app, Macros& macros, Macro& m)
         ImGui::TableSetupColumn("##edit", ImGuiTableColumnFlags_WidthFixed, em * 6.0f);
         ImGui::TableHeadersRow();
         std::size_t remove = SIZE_MAX;
-        std::size_t up = SIZE_MAX;
-        for (std::size_t i = 0; i < m.steps.size(); ++i)
+        std::size_t move_up = SIZE_MAX;
+        for (std::size_t i = 0; i < macro.steps.size(); ++i)
         {
-            MacroStep& step = m.steps[i];
+            MacroStep& step = macro.steps[i];
             ImGui::PushID(static_cast<int>(i));
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -169,7 +169,7 @@ void DrawMacro(App& app, Macros& macros, Macro& m)
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth(-FLT_MIN);
             int kind = static_cast<int>(step.kind);
-            if (ImGui::Combo("##kind", &kind, kIndLabels.data(), static_cast<int>(kIndLabels.size())))
+            if (ImGui::Combo("##kind", &kind, kKindLabels.data(), static_cast<int>(kKindLabels.size())))
             {
                 step.kind = static_cast<MacroStepKind>(kind);
             }
@@ -179,14 +179,14 @@ void DrawMacro(App& app, Macros& macros, Macro& m)
             ImGui::BeginDisabled(i == 0);
             if (ImGui::ArrowButton("##up", ImGuiDir_Up))
             {
-                up = i;
+                move_up = i;
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::BeginDisabled(i + 1 == m.steps.size());
+            ImGui::BeginDisabled(i + 1 == macro.steps.size());
             if (ImGui::ArrowButton("##down", ImGuiDir_Down))
             {
-                up = i + 1;
+                move_up = i + 1;
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
@@ -195,17 +195,17 @@ void DrawMacro(App& app, Macros& macros, Macro& m)
                 remove = i;
             }
             VimYankTableRow({{.label = "#", .text = std::to_string(i + 1)},
-                                {.label = "Step", .text = kIndLabels[static_cast<std::size_t>(kind)]}});
+                                {.label = "Step", .text = kKindLabels[static_cast<std::size_t>(kind)]}});
             ImGui::PopID();
         }
         VimYankEndTable();
-        if (up != SIZE_MAX)
+        if (move_up != SIZE_MAX)
         {
-            std::swap(m.steps[up], m.steps[up - 1]);
+            std::swap(macro.steps[move_up], macro.steps[move_up - 1]);
         }
         if (remove != SIZE_MAX)
         {
-            m.steps.erase(m.steps.begin() + static_cast<std::ptrdiff_t>(remove));
+            macro.steps.erase(macro.steps.begin() + static_cast<std::ptrdiff_t>(remove));
         }
     }
     for (int k = 0; k < static_cast<int>(MacroStepKind::kCount); ++k)
@@ -214,17 +214,17 @@ void DrawMacro(App& app, Macros& macros, Macro& m)
         {
             ImGui::SameLine();
         }
-        if (ImGui::Button(std::format("+ {}", kIndLabels[static_cast<std::size_t>(k)]).c_str()))
+        if (ImGui::Button(std::format("+ {}", kKindLabels[static_cast<std::size_t>(k)]).c_str()))
         {
             MacroStep step{.kind = static_cast<MacroStepKind>(k)};
             // A new frame goes where the one before it went.
-            const auto prev = std::ranges::find(m.steps.rbegin(), m.steps.rend(), MacroStepKind::kSend, &MacroStep::kind);
-            step.frame.iface = prev != m.steps.rend() ? prev->frame.iface : (app.ifaces.empty() ? UINT16_MAX : uint16_t{0});
+            const auto prev = std::ranges::find(macro.steps.rbegin(), macro.steps.rend(), MacroStepKind::kSend, &MacroStep::kind);
+            step.frame.iface = prev != macro.steps.rend() ? prev->frame.iface : (app.ifaces.empty() ? UINT16_MAX : uint16_t{0});
             if (IfaceRxExtended(app, step.frame.iface).value_or(false))
             {
                 step.frame.flags |= bus_flag::kExtended;
             }
-            m.steps.push_back(std::move(step));
+            macro.steps.push_back(std::move(step));
         }
     }
 }
@@ -236,7 +236,7 @@ void MacroRun(std::stop_token stop, std::vector<MacroStep> steps, std::deque<Ifa
 {
     PlatformFineTimers();
     std::mutex mutex;
-    std::condition_variable_any cv; // only to sleep until the wait is over or the stop request
+    std::condition_variable_any condition; // only to sleep until the wait is over or the stop request
     for (const MacroStep& step : steps)
     {
         if (stop.stop_requested())
@@ -254,7 +254,7 @@ void MacroRun(std::stop_token stop, std::vector<MacroStep> steps, std::deque<Ifa
         case MacroStepKind::kWait:
         {
             std::unique_lock lock(mutex);
-            cv.wait_for(lock, stop, std::chrono::milliseconds(step.wait_ms), [] { return false; });
+            condition.wait_for(lock, stop, std::chrono::milliseconds(step.wait_ms), [] { return false; });
             break;
         }
         case MacroStepKind::kCommand:
@@ -280,20 +280,20 @@ void MacroRun(std::stop_token stop, std::vector<MacroStep> steps, std::deque<Ifa
     }
 }
 
-bool MacroStart(App& app, Macro& m)
+bool MacroStart(App& app, Macro& macro)
 {
-    if (*m.running)
+    if (*macro.running)
     {
         return false;
     }
-    *m.running = true;
-    m.worker = std::jthread(MacroRun, m.steps, std::ref(app.ifaces), std::ref(app.tasks), m.running);
+    *macro.running = true;
+    macro.worker = std::jthread(MacroRun, macro.steps, std::ref(app.ifaces), std::ref(app.tasks), macro.running);
     return true;
 }
 
-void MacroStop(Macro& m)
+void MacroStop(Macro& macro)
 {
-    m.worker = {}; // request_stop + join
+    macro.worker = {}; // request_stop + join
 }
 
 void MacrosFrame(App& app, Macros& macros)
@@ -305,11 +305,11 @@ void MacrosFrame(App& app, Macros& macros)
     macros.capture = macros.capture && macros.open;
     if (!macros.capture && !app.menu.capturing_shortcut)
     {
-        for (Macro& m : macros.items)
+        for (Macro& macro : macros.items)
         {
-            if (m.chord != 0 && ImGui::Shortcut(m.chord, ImGuiInputFlags_RouteGlobal))
+            if (macro.chord != 0 && ImGui::Shortcut(macro.chord, ImGuiInputFlags_RouteGlobal))
             {
-                MacroStart(app, m);
+                MacroStart(app, macro);
             }
         }
     }
@@ -317,8 +317,8 @@ void MacrosFrame(App& app, Macros& macros)
     {
         return;
     }
-    const float px = ImGui::GetFontSize() / 15.0f;
-    ImGui::SetNextWindowSize(ImVec2(760.0f * px, 420.0f * px), ImGuiCond_FirstUseEver);
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
+    ImGui::SetNextWindowSize(ImVec2(760.0f * ui_scale, 420.0f * ui_scale), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Macros", &macros.open))
     {
         const float em = ImGui::GetFontSize();
@@ -341,9 +341,9 @@ void MacrosFrame(App& app, Macros& macros)
         ImGui::Separator();
         for (int i = 0; i < static_cast<int>(macros.items.size()); ++i)
         {
-            const Macro& m = macros.items[static_cast<std::size_t>(i)];
-            const std::string label = std::format("{}{}{}##{}", *m.running ? "> " : "", m.name,
-                                                  m.chord != 0 ? std::format("  [{}]", ChordName(m.chord)) : std::string(), i);
+            const Macro& macro = macros.items[static_cast<std::size_t>(i)];
+            const std::string label = std::format("{}{}{}##{}", *macro.running ? "> " : "", macro.name,
+                                                  macro.chord != 0 ? std::format("  [{}]", ChordName(macro.chord)) : std::string(), i);
             if (ImGui::Selectable(label.c_str(), i == macros.selected))
             {
                 macros.selected = i;
@@ -368,41 +368,41 @@ void MacrosFrame(App& app, Macros& macros)
 
 void MacrosSaveXml(const Macros& macros, const std::deque<Iface>& ifaces, pugi::xml_node el)
 {
-    for (const Macro& m : macros.items)
+    for (const Macro& macro : macros.items)
     {
         pugi::xml_node mn = el.append_child("macro");
-        mn.append_attribute("name") = m.name.c_str();
-        mn.append_attribute("key") = ChordName(m.chord).c_str();
-        for (const MacroStep& step : m.steps)
+        mn.append_attribute("name") = macro.name.c_str();
+        mn.append_attribute("key") = ChordName(macro.chord).c_str();
+        for (const MacroStep& step : macro.steps)
         {
-            pugi::xml_node s = mn.append_child("step");
-            s.append_attribute("kind") = kIndNames[static_cast<std::size_t>(step.kind)];
+            pugi::xml_node element = mn.append_child("step");
+            element.append_attribute("kind") = kKindNames[static_cast<std::size_t>(step.kind)];
             switch (step.kind)
             {
             case MacroStepKind::kSend:
             {
-                const BusMessage& f = step.frame;
+                const BusMessage& message = step.frame;
                 std::string data;
-                AppendHexBytes(data, std::span(f.data).first(f.len), " ");
-                s.append_attribute("id") = std::format("0x{:X}", f.id).c_str();
-                s.append_attribute("dlc") = f.len;
-                s.append_attribute("extended") = HasFlag(f, bus_flag::kExtended) ? 1 : 0;
-                s.append_attribute("rtr") = HasFlag(f, bus_flag::kRtr) ? 1 : 0;
-                s.append_attribute("fd") = HasFlag(f, bus_flag::kFd) ? 1 : 0;
-                s.append_attribute("brs") = HasFlag(f, bus_flag::kBrs) ? 1 : 0;
-                s.append_attribute("interface") = f.iface < ifaces.size() ? ifaces[f.iface].info.name.c_str() : "";
-                s.append_attribute("driver") = f.iface < ifaces.size() && ifaces[f.iface].ops != nullptr ? ifaces[f.iface].ops->name : "";
-                s.append_attribute("data") = data.c_str();
+                AppendHexBytes(data, std::span(message.data).first(message.len), " ");
+                element.append_attribute("id") = std::format("0x{:X}", message.id).c_str();
+                element.append_attribute("dlc") = message.len;
+                element.append_attribute("extended") = HasFlag(message, bus_flag::kExtended) ? 1 : 0;
+                element.append_attribute("rtr") = HasFlag(message, bus_flag::kRtr) ? 1 : 0;
+                element.append_attribute("fd") = HasFlag(message, bus_flag::kFd) ? 1 : 0;
+                element.append_attribute("brs") = HasFlag(message, bus_flag::kBrs) ? 1 : 0;
+                element.append_attribute("interface") = message.iface < ifaces.size() ? ifaces[message.iface].info.name.c_str() : "";
+                element.append_attribute("driver") = message.iface < ifaces.size() && ifaces[message.iface].ops != nullptr ? ifaces[message.iface].ops->name : "";
+                element.append_attribute("data") = data.c_str();
                 break;
             }
             case MacroStepKind::kWait:
-                s.append_attribute("ms") = step.wait_ms;
+                element.append_attribute("ms") = step.wait_ms;
                 break;
             case MacroStepKind::kCommand:
-                s.append_attribute("command") = std::string(PlainLabel(step.command)).c_str();
+                element.append_attribute("command") = std::string(PlainLabel(step.command)).c_str();
                 break;
             case MacroStepKind::kScript:
-                s.append_attribute("path") = step.script.c_str();
+                element.append_attribute("path") = step.script.c_str();
                 break;
             case MacroStepKind::kCount:
                 break;
@@ -418,37 +418,37 @@ void MacrosLoadXml(Macros& macros, const std::deque<Iface>& ifaces, pugi::xml_no
     macros.capture = false;
     for (const pugi::xml_node mn : el.children("macro"))
     {
-        Macro m{.name = mn.attribute("name").as_string(), .chord = std::max(0, ChordParse(mn.attribute("key").as_string()))};
-        for (const pugi::xml_node s : mn.children("step"))
+        Macro macro{.name = mn.attribute("name").as_string(), .chord = std::max(0, ChordParse(mn.attribute("key").as_string()))};
+        for (const pugi::xml_node element : mn.children("step"))
         {
-            const auto k = std::ranges::find(kIndNames, std::string_view(s.attribute("kind").as_string()));
-            if (k == kIndNames.end())
+            const auto kind_name = std::ranges::find(kKindNames, std::string_view(element.attribute("kind").as_string()));
+            if (kind_name == kKindNames.end())
             {
                 continue; // a step kind of a newer version
             }
-            MacroStep step{.kind = static_cast<MacroStepKind>(k - kIndNames.begin())};
-            BusMessage& f = step.frame;
-            f.id = static_cast<uint32_t>(std::strtoul(s.attribute("id").as_string(), nullptr, 16)) & kCanIdMaskExtended;
-            f.flags = static_cast<uint16_t>((s.attribute("extended").as_int() != 0 ? bus_flag::kExtended : 0)
-                                            | (s.attribute("rtr").as_int() != 0 ? bus_flag::kRtr : 0)
-                                            | (s.attribute("fd").as_int() != 0 ? bus_flag::kFd : 0)
-                                            | (s.attribute("brs").as_int() != 0 ? bus_flag::kBrs : 0));
-            SetLength(f, std::clamp(s.attribute("dlc").as_int(), 0, kBusMaxDataBytes));
-            std::string_view data = s.attribute("data").as_string();
-            for (std::size_t i = 0; i < f.len && !data.empty(); ++i)
+            MacroStep step{.kind = static_cast<MacroStepKind>(kind_name - kKindNames.begin())};
+            BusMessage& message = step.frame;
+            message.id = static_cast<uint32_t>(std::strtoul(element.attribute("id").as_string(), nullptr, 16)) & kCanIdMaskExtended;
+            message.flags = static_cast<uint16_t>((element.attribute("extended").as_int() != 0 ? bus_flag::kExtended : 0)
+                                            | (element.attribute("rtr").as_int() != 0 ? bus_flag::kRtr : 0)
+                                            | (element.attribute("fd").as_int() != 0 ? bus_flag::kFd : 0)
+                                            | (element.attribute("brs").as_int() != 0 ? bus_flag::kBrs : 0));
+            SetLength(message, std::clamp(element.attribute("dlc").as_int(), 0, kBusMaxDataBytes));
+            std::string_view data = element.attribute("data").as_string();
+            for (std::size_t i = 0; i < message.len && !data.empty(); ++i)
             {
-                const auto sp = data.find(' ');
-                f.data[i] = static_cast<uint8_t>(std::strtoul(std::string(data.substr(0, sp)).c_str(), nullptr, 16));
-                data = sp == std::string_view::npos ? std::string_view{} : data.substr(sp + 1);
+                const auto space = data.find(' ');
+                message.data[i] = static_cast<uint8_t>(std::strtoul(std::string(data.substr(0, space)).c_str(), nullptr, 16));
+                data = space == std::string_view::npos ? std::string_view{} : data.substr(space + 1);
             }
-            const int index = IfacesFind(ifaces, s.attribute("driver").as_string(), s.attribute("interface").as_string());
-            f.iface = static_cast<uint16_t>(index >= 0 ? index : UINT16_MAX);
-            step.wait_ms = std::clamp(s.attribute("ms").as_int(100), 0, 3'600'000);
-            const Command cmd = CommandByLabel(s.attribute("command").as_string());
+            const int index = IfacesFind(ifaces, element.attribute("driver").as_string(), element.attribute("interface").as_string());
+            message.iface = static_cast<uint16_t>(index >= 0 ? index : UINT16_MAX);
+            step.wait_ms = std::clamp(element.attribute("ms").as_int(100), 0, 3'600'000);
+            const Command cmd = CommandByLabel(element.attribute("command").as_string());
             step.command = cmd != Command::kCount ? cmd : Command::kMeasurementStart;
-            step.script = s.attribute("path").as_string();
-            m.steps.push_back(std::move(step));
+            step.script = element.attribute("path").as_string();
+            macro.steps.push_back(std::move(step));
         }
-        macros.items.push_back(std::move(m));
+        macros.items.push_back(std::move(macro));
     }
 }

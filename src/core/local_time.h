@@ -52,21 +52,21 @@
 
 template <typename Duration>
 [[nodiscard]] std::chrono::local_time<std::common_type_t<Duration, std::chrono::seconds>>
-ToLocalTime(std::chrono::sys_time<Duration> t)
+ToLocalTime(std::chrono::sys_time<Duration> time)
 {
     using namespace std::chrono;
     using Result = local_time<std::common_type_t<Duration, seconds>>;
 #if __cpp_lib_chrono >= 201907L
     const time_zone* zone = LocalZone();
-    return zone != nullptr ? zone->to_local(t) : Result{t.time_since_epoch()};
+    return zone != nullptr ? zone->to_local(time) : Result{time.time_since_epoch()};
 #else
-    const std::time_t s = system_clock::to_time_t(floor<seconds>(t));
+    const std::time_t s = system_clock::to_time_t(floor<seconds>(time));
     std::tm tm{};
     if (localtime_r(&s, &tm) == nullptr)
     {
-        return Result{t.time_since_epoch()};
+        return Result{time.time_since_epoch()};
     }
-    return Result{t.time_since_epoch() + seconds(tm.tm_gmtoff)};
+    return Result{time.time_since_epoch() + seconds(tm.tm_gmtoff)};
 #endif
 }
 
@@ -74,15 +74,15 @@ ToLocalTime(std::chrono::sys_time<Duration> t)
 // moment of the change (tzdb's choose::earliest; mktime picks as the C library does).
 template <typename Duration>
 [[nodiscard]] std::chrono::sys_time<std::common_type_t<Duration, std::chrono::seconds>>
-ToSysTime(std::chrono::local_time<Duration> t)
+ToSysTime(std::chrono::local_time<Duration> time)
 {
     using namespace std::chrono;
     using Result = sys_time<std::common_type_t<Duration, seconds>>;
 #if __cpp_lib_chrono >= 201907L
     const time_zone* zone = LocalZone();
-    return zone != nullptr ? zone->to_sys(t, choose::earliest) : Result{t.time_since_epoch()};
+    return zone != nullptr ? zone->to_sys(time, choose::earliest) : Result{time.time_since_epoch()};
 #else
-    const local_seconds secs = floor<seconds>(t);
+    const local_seconds secs = floor<seconds>(time);
     const local_days day = floor<days>(secs);
     const year_month_day ymd{day};
     const hh_mm_ss hms{secs - day};
@@ -97,8 +97,8 @@ ToSysTime(std::chrono::local_time<Duration> t)
     const std::time_t s = std::mktime(&tm);
     if (s == -1)
     {
-        return Result{t.time_since_epoch()};
+        return Result{time.time_since_epoch()};
     }
-    return Result{seconds(s) + (t - secs)};
+    return Result{seconds(s) + (time - secs)};
 #endif
 }

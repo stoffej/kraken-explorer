@@ -35,22 +35,22 @@ namespace
 
 Iface& AddFake(App& app, const char* name, BusType bus = BusType::kCan)
 {
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &kFakeDriver;
-    i.index = static_cast<uint16_t>(app.ifaces.size() - 1);
-    i.info.name = name;
-    i.info.bus_type = bus;
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.index = static_cast<uint16_t>(app.ifaces.size() - 1);
+    iface.info.name = name;
+    iface.info.bus_type = bus;
     if (app.setup.networks.empty())
     {
         app.setup.networks.push_back({.name = "Net"});
     }
     app.setup.networks[0].interfaces.push_back({.driver = "Fake", .name = name, .bus_type = bus});
-    return i;
+    return iface;
 }
 
-bool Has(const std::string& s, std::string_view part)
+bool Has(const std::string& body, std::string_view part)
 {
-    return s.find(part) != std::string::npos;
+    return body.find(part) != std::string::npos;
 }
 
 } // namespace
@@ -77,8 +77,8 @@ TEST_CASE("GET /interface/<name>: the full setup; unknown names and routes")
 TEST_CASE("POST /interface/<name>: CAN fields, validation, 409 while measuring")
 {
     App app;
-    Iface& i = AddFake(app, "fake0");
-    i.info.capabilities = iface_cap::kCanfd;
+    Iface& iface = AddFake(app, "fake0");
+    iface.info.capabilities = iface_cap::kCanfd;
     int status = 0;
     std::string body = RestApiHandle(app, "POST", "/interface/fake0", R"({"listen_only": false})", status);
     CHECK(status == 200);
@@ -88,43 +88,43 @@ TEST_CASE("POST /interface/<name>: CAN fields, validation, 409 while measuring")
                                            "auto_restart": true, "auto_restart_ms": 50, "fd_bitrate": 4000000})",
                                        status);
     CHECK(status == 200);
-    const SetupInterface& si = app.setup.networks[0].interfaces[0];
-    CHECK(si.bitrate == 250000);
-    CHECK(si.sample_point == 800);
-    CHECK(si.listen_only);
-    CHECK(si.one_shot);
-    CHECK(si.auto_restart);
-    CHECK(si.auto_restart_ms == 50);
-    CHECK(si.can_fd); // no bitrate list: taken as given
+    const SetupInterface& setup_interface = app.setup.networks[0].interfaces[0];
+    CHECK(setup_interface.bitrate == 250000);
+    CHECK(setup_interface.sample_point == 800);
+    CHECK(setup_interface.listen_only);
+    CHECK(setup_interface.one_shot);
+    CHECK(setup_interface.auto_restart);
+    CHECK(setup_interface.auto_restart_ms == 50);
+    CHECK(setup_interface.can_fd); // no bitrate list: taken as given
     CHECK(Has(body, "\"fd_bitrate\":4000000"));
 
     (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"can_fd": false})", status);
     CHECK(status == 200);
-    CHECK_FALSE(si.can_fd);
-    CHECK(si.fd_bitrate == 0);
+    CHECK_FALSE(setup_interface.can_fd);
+    CHECK(setup_interface.fd_bitrate == 0);
 
     // Bad values leave the setup untouched.
     body = RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 100000, "listen_only": "maybe"})", status);
     CHECK(status == 400);
     CHECK(Has(body, "listen_only"));
-    CHECK(si.bitrate == 250000);
+    CHECK(setup_interface.bitrate == 250000);
     (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"sample_point": 1001})", status);
     CHECK(status == 400);
     (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": "12x"})", status);
     CHECK(status == 400);
-    i.info.capabilities = 0;
+    iface.info.capabilities = 0;
     (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"can_fd": true})", status);
     CHECK(status == 400); // no iface_cap::canfd
-    CHECK_FALSE(si.can_fd);
+    CHECK_FALSE(setup_interface.can_fd);
 
     // An interface listing its bit timings: a rate it does not offer is refused with the choices.
-    i.info.bitrates = {{.bitrate = 500000, .sample_point = 875}, {.bitrate = 1000000, .sample_point = 750}};
+    iface.info.bitrates = {{.bitrate = 500000, .sample_point = 875}, {.bitrate = 1000000, .sample_point = 750}};
     body = RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 125000})", status);
     CHECK(status == 400);
     CHECK(Has(body, "[500000,1000000]"));
     (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 1000000, "sample_point": 750})", status);
     CHECK(status == 200);
-    CHECK(si.bitrate == 1000000);
+    CHECK(setup_interface.bitrate == 1000000);
 
     app.measuring = true;
     (void)RestApiHandle(app, "POST", "/interface/fake0", R"({"bitrate": 500000})", status);
@@ -152,13 +152,13 @@ TEST_CASE("POST /interface/<name>: LIN fields")
                         "lin_slave_node": "SlaveA", "lin_jitter_us": 100})",
                     status);
     CHECK(status == 200);
-    const SetupInterface& si = app.setup.networks[0].interfaces[0];
-    CHECK(si.lin_baudrate == 10400);
-    CHECK(si.lin_protocol == LinProtocolVersion::kV21);
-    CHECK(si.lin_node_mode == LinNodeMode::kSlave);
-    CHECK(si.lin_checksum_classic);
-    CHECK(si.lin_slave_node == "SlaveA");
-    CHECK(si.lin_jitter_us == 100);
+    const SetupInterface& setup_interface = app.setup.networks[0].interfaces[0];
+    CHECK(setup_interface.lin_baudrate == 10400);
+    CHECK(setup_interface.lin_protocol == LinProtocolVersion::kV21);
+    CHECK(setup_interface.lin_node_mode == LinNodeMode::kSlave);
+    CHECK(setup_interface.lin_checksum_classic);
+    CHECK(setup_interface.lin_slave_node == "SlaveA");
+    CHECK(setup_interface.lin_jitter_us == 100);
     const std::string body = RestApiHandle(app, "POST", "/interface/lin0", R"({"lin_protocol": "3.0"})", status);
     CHECK(status == 400);
     CHECK(Has(body, "2.2A"));
@@ -196,11 +196,11 @@ Frames {
     body = RestApiHandle(app, "POST", "/interface/lin0/ldf", std::format(R"({{"path": {}}})", JsonString(ldf)), status);
     REQUIRE(status == 200);
     CHECK(app.setup.networks[0].lin_dbs.size() == 1);
-    const SetupInterface& si = app.setup.networks[0].interfaces[0];
-    CHECK(si.lin_baudrate == 9600);
-    CHECK(si.lin_timebase_ms == 10);
-    CHECK(si.lin_protocol == LinProtocolVersion::kV21);
-    CHECK(si.lin_ldf_path == ldf);
+    const SetupInterface& setup_interface = app.setup.networks[0].interfaces[0];
+    CHECK(setup_interface.lin_baudrate == 9600);
+    CHECK(setup_interface.lin_timebase_ms == 10);
+    CHECK(setup_interface.lin_protocol == LinProtocolVersion::kV21);
+    CHECK(setup_interface.lin_ldf_path == ldf);
     // Loading it again replaces it.
     (void)RestApiHandle(app, "POST", "/interface/lin0/ldf", std::format(R"({{"path": {}}})", JsonString(ldf)), status);
     CHECK(app.setup.networks[0].lin_dbs.size() == 1);

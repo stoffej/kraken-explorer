@@ -70,7 +70,7 @@ void IconsShutdown();
 // Draw helpers, size in logical pixels (0 = current font size), tinted with ImGuiCol_Text.
 void IconImage(Icon icon, float size = 0.0f);
 // On a draw list at `pos` (top-left), size x size pixels, tinted `col`; submits no item.
-void IconDraw(ImDrawList* dl, Icon icon, const ImVec2& pos, float size, unsigned int col);
+void IconDraw(ImDrawList* draw_list, Icon icon, const ImVec2& pos, float size, unsigned int col);
 bool IconButton(const char* id, Icon icon, float size = 0.0f);
 
 // Button with an icon left of label (label is also the ImGui id, so keep it unique per window).

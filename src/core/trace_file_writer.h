@@ -48,7 +48,7 @@ struct MdfLayout
     uint64_t dt_length_at = 0;
 };
 MdfLayout AppendMdfHeader(std::vector<uint8_t>& out, int64_t start_ns, uint64_t record_count, bool unfinalized);
-void AppendMdfRecord(std::vector<uint8_t>& out, const BusMessage& m, int64_t start_ns);
+void AppendMdfRecord(std::vector<uint8_t>& out, const BusMessage& message, int64_t start_ns);
 bool MdfFinalize(std::ostream& out, const MdfLayout& layout, uint64_t record_count);
 
 // Interface label for candump lines and pcapng interface descriptions.

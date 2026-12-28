@@ -95,25 +95,25 @@ struct PyState
 // thread). Clears the console. Returns false, with the reason on the console, when a
 // script is still running or Python failed to start.
 // `name` is the file name tracebacks show.
-bool PythonRun(App& app, PyState& s, std::string code, std::string name = "<script>");
+bool PythonRun(App& app, PyState& python, std::string code, std::string name = "<script>");
 
 // Asks the running script to stop (KeyboardInterrupt at its next Python line, receive()
 // and input() return at once) and returns without waiting.
-void PythonStop(PyState& s);
+void PythonStop(PyState& python);
 
 // Main thread, every frame: joins the worker once the script has finished.
-void PythonPoll(PyState& s);
+void PythonPoll(PyState& python);
 
 // Main thread, at exit: stops the script, keeps draining main-thread tasks until it has
 // ended (time.sleep() is interrupted; another blocking C call delays this), finalises Python.
-void PythonShutdown(App& app, PyState& s);
+void PythonShutdown(App& app, PyState& python);
 
 // A line typed into the console; becomes the next sys.stdin line of the script.
-void PythonInput(PyState& s, std::string line);
+void PythonInput(PyState& python, std::string line);
 
 // App::rx_consumers entry (user = &PyState): TX-echo and filter gate, then queue for receive().
 void PythonRxConsumer(void* user, const BusMessage& msg);
 
 // Appends script output; any thread.
-void PythonConsoleAppend(PyState& s, std::string text, bool error);
-void PythonConsoleClear(PyState& s);
+void PythonConsoleAppend(PyState& python, std::string text, bool error);
+void PythonConsoleClear(PyState& python);

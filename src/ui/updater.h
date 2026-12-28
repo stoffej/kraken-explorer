@@ -96,18 +96,18 @@ struct Updater
 
 // The latest release from the GitHub API's JSON; version empty when it does not parse.
 [[nodiscard]] UpdateRelease UpdaterParseRelease(std::string_view json);
-// a > b, dotted numbers ("0.0.10" > "0.0.9"); a leading 'v' is skipped.
-[[nodiscard]] bool UpdaterNewer(std::string_view a, std::string_view b);
+// lhs > rhs, dotted numbers ("0.0.10" > "0.0.9"); a leading 'v' is skipped.
+[[nodiscard]] bool UpdaterNewer(std::string_view lhs, std::string_view rhs);
 // The asset an install of kind takes, nullptr when it has none.
-[[nodiscard]] const UpdateAsset* UpdaterPickAsset(const UpdateRelease& r, InstallKind kind);
+[[nodiscard]] const UpdateAsset* UpdaterPickAsset(const UpdateRelease& update_release, InstallKind kind);
 
 // Detects the install kind; main.cpp, once.
-void UpdaterInit(Updater& u, bool enabled);
+void UpdaterInit(Updater& updater, bool enabled);
 // Starts a check now (manual) or when due; every frame.
-void UpdaterPoll(App& app, Updater& u, bool now = false);
+void UpdaterPoll(App& app, Updater& updater, bool now = false);
 // Menu bar label, empty when there is nothing to show; highlight: an update to act on.
-[[nodiscard]] std::string UpdaterLabel(const Updater& u, bool& highlight);
+[[nodiscard]] std::string UpdaterLabel(const Updater& updater, bool& highlight);
 // A download runs: main.cpp keeps the 4 Hz tick so its progress shows.
-[[nodiscard]] bool UpdaterDownloading(const Updater& u);
-// The update window while u.popup.
-void DrawUpdater(App& app, Updater& u);
+[[nodiscard]] bool UpdaterDownloading(const Updater& updater);
+// The update window while updater.popup.
+void DrawUpdater(App& app, Updater& updater);

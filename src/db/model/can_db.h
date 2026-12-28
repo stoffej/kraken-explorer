@@ -97,22 +97,22 @@ struct CanDb
 // updated in place (matched by raw id / name), the muxer is rebuilt from `other`.
 void CanDbUpdateFrom(CanDb& db, const CanDb& other);
 
-[[nodiscard]] uint64_t CanSignalExtractRaw(const CanDbSignal& sig, const BusMessage& m) noexcept;
+[[nodiscard]] uint64_t CanSignalExtractRaw(const CanDbSignal& sig, const BusMessage& message) noexcept;
 [[nodiscard]] double CanSignalRawToPhysical(const CanDbSignal& sig, uint64_t raw) noexcept;
-[[nodiscard]] double CanSignalExtractPhysical(const CanDbSignal& sig, const BusMessage& m) noexcept;
-void CanSignalInjectRaw(const CanDbSignal& sig, BusMessage& m, uint64_t raw) noexcept;
+[[nodiscard]] double CanSignalExtractPhysical(const CanDbSignal& sig, const BusMessage& message) noexcept;
+void CanSignalInjectRaw(const CanDbSignal& sig, BusMessage& message, uint64_t raw) noexcept;
 // Rounds to the nearest raw value; unsigned signals saturate at 0. Float signals store
 // (physical - offset) / factor as IEEE bits.
-void CanSignalInjectPhysical(const CanDbSignal& sig, BusMessage& m, double physical) noexcept;
+void CanSignalInjectPhysical(const CanDbSignal& sig, BusMessage& message, double physical) noexcept;
 // Printf format for sig's physical values: integer signals with the decimals of factor and offset
 // ("%.2f" for 0.01, "%.7f" for 1e-07), so every value is exact and computed ones (B - A, mean)
 // carry no float noise; float32 "%.7g", float64 "%.15g".
 [[nodiscard]] std::string CanSignalPrintf(const CanDbSignal& sig);
 // A physical value of sig in that format; "-0.00" comes out as "0.00".
-[[nodiscard]] std::string CanSignalFormat(const CanDbSignal& sig, double v);
+[[nodiscard]] std::string CanSignalFormat(const CanDbSignal& sig, double value);
 // Empty when the value has no name.
 [[nodiscard]] std::string_view CanSignalValueName(const CanDbSignal& sig, uint64_t value);
 
-// Whether `sig` of `msg` is decodable from frame `m`: id matches, the bits fit in m.len,
+// Whether `sig` of `msg` is decodable from frame `message`: id matches, the bits fit in message.len,
 // and a muxed signal's mux value equals what the muxer reads.
-[[nodiscard]] bool CanSignalPresent(const CanDbMessage& msg, const CanDbSignal& sig, const BusMessage& m) noexcept;
+[[nodiscard]] bool CanSignalPresent(const CanDbMessage& msg, const CanDbSignal& sig, const BusMessage& message) noexcept;

@@ -31,7 +31,7 @@ namespace detail
 
 consteval std::array<uint8_t, 256> MakeCrc8h2fTable() noexcept
 {
-    std::array<uint8_t, 256> t{};
+    std::array<uint8_t, 256> table{};
     for (int i = 0; i < 256; ++i)
     {
         auto crc = static_cast<uint8_t>(i);
@@ -40,9 +40,9 @@ consteval std::array<uint8_t, 256> MakeCrc8h2fTable() noexcept
             crc = (crc & 0x80u) ? static_cast<uint8_t>((crc << 1) ^ 0x2Fu)
                                 : static_cast<uint8_t>(crc << 1);
         }
-        t[i] = crc;
+        table[i] = crc;
     }
-    return t;
+    return table;
 }
 
 inline constexpr auto kCrc8h2fTable = MakeCrc8h2fTable();

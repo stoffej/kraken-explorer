@@ -30,11 +30,11 @@ void RunToEnd(App& app)
     PythonPoll(app.python);
 }
 
-std::string ConsoleText(PyState& py, bool errors_only = false)
+std::string ConsoleText(PyState& python, bool errors_only = false)
 {
-    const std::lock_guard lock(py.mutex);
+    const std::lock_guard lock(python.mutex);
     std::string out;
-    for (const PyConsoleRun& run : py.console)
+    for (const PyConsoleRun& run : python.console)
     {
         if (!errors_only || run.error)
         {
@@ -139,9 +139,9 @@ print("dropped", kraken.rx_dropped(), len(kraken.receive(timeout=0)))
     CHECK(dropped_out.find("dropped 5 10000\n") != std::string::npos);
     {
         const std::lock_guard lock(GetLogState().mutex);
-        const bool warned = std::ranges::any_of(GetLogState().entries, [](const LogEntry& e)
+        const bool warned = std::ranges::any_of(GetLogState().entries, [](const LogEntry& log_entry)
         {
-            return e.text.find("receive() queue full") != std::string::npos;
+            return log_entry.text.find("receive() queue full") != std::string::npos;
         });
         CHECK(warned);
     }
@@ -165,10 +165,10 @@ print("dropped", kraken.rx_dropped(), len(kraken.receive(timeout=0)))
     static const DriverOps kFakeOps{.name = "Fake"};
     for (const char* name : {"fake0", "fake1", "fake2"})
     {
-        Iface& f = app.ifaces.emplace_back();
-        f.ops = &kFakeOps;
-        f.info.name = name;
-        f.index = static_cast<uint16_t>(app.ifaces.size() - 1);
+        Iface& iface = app.ifaces.emplace_back();
+        iface.ops = &kFakeOps;
+        iface.info.name = name;
+        iface.index = static_cast<uint16_t>(app.ifaces.size() - 1);
     }
     app.setup.networks.push_back({.name = "n", .interfaces = {
         SetupInterface{.driver = "Fake", .name = "fake0"},
@@ -207,10 +207,10 @@ for iid in (7, 0):
     // T87b a2 F7: tracebacks name the file and the script's own line numbers.
     REQUIRE(PythonRun(app, py, "x = 1\n\ndef f():\n    1 / 0\nf()\n", "err.py"));
     RunToEnd(app);
-    const std::string tb = ConsoleText(py, true);
-    CAPTURE(tb);
-    CHECK(tb.find("err.py(4): f") != std::string::npos);
-    CHECK(tb.find("err.py(5): <module>") != std::string::npos);
+    const std::string traceback = ConsoleText(py, true);
+    CAPTURE(traceback);
+    CHECK(traceback.find("err.py(4): f") != std::string::npos);
+    CHECK(traceback.find("err.py(5): <module>") != std::string::npos);
 
     // T87b a2 F8: Stop ends a script (and a thread of it) blocked in time.sleep at once.
     REQUIRE(PythonRun(app, py, R"(
@@ -220,10 +220,10 @@ print("sleeping")
 time.sleep(30)
 )"));
     WaitFor(app, "sleeping");
-    const auto t0 = std::chrono::steady_clock::now();
+    const auto stop_time = std::chrono::steady_clock::now();
     PythonStop(py);
     RunToEnd(app);
-    CHECK(std::chrono::steady_clock::now() - t0 < 1s);
+    CHECK(std::chrono::steady_clock::now() - stop_time < 1s);
     CHECK(ConsoleText(py, true).empty());
 
     // T87c: lin_* without interface_id go to the first open LIN interface, not id 0 / a CAN one.
@@ -231,7 +231,7 @@ time.sleep(30)
     static const DriverOps kLinOps{
         .name = "Fake",
         .lin_sleep_wakeup = [](Iface& i, bool wake) { lin_calls.emplace_back(i.index, wake ? 1 : 0); },
-        .lin_set_schedule = [](Iface& i, uint8_t n) { lin_calls.emplace_back(i.index, 10 + n); }};
+        .lin_set_schedule = [](Iface& i, uint8_t table) { lin_calls.emplace_back(i.index, 10 + table); }};
     app.ifaces[1].ops = &kLinOps; // CAN, open, before the LIN one: must not be picked
     app.ifaces[1].open = true;
     app.ifaces[2].ops = &kLinOps;

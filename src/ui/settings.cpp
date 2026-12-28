@@ -67,11 +67,11 @@ void SettingsIniWrite(const App& app, std::string& out)
     line("uds/p2", app.uds.p2);
     line("uds/p2star", app.uds.p2_star);
     line("uds/tester", app.uds.tester);
-    for (const UdsEcu& e : app.uds.learner.ecus)
+    for (const UdsEcu& ecu : app.uds.learner.ecus)
     {
-        if (!e.name.empty()) // only the ones the user named are worth keeping
+        if (!ecu.name.empty()) // only the ones the user named are worth keeping
         {
-            line("uds/ecu", std::format("{} {} {:X} {:X} {}", e.iface, e.extended ? 1 : 0, e.tx_id, e.rx_id, e.name));
+            line("uds/ecu", std::format("{} {} {:X} {:X} {}", ecu.iface, ecu.extended ? 1 : 0, ecu.tx_id, ecu.rx_id, ecu.name));
         }
     }
     line("mainWindow/CANblaster", app.menu.canblaster ? 1 : 0);
@@ -104,15 +104,15 @@ void SettingsIniWrite(const App& app, std::string& out)
 
 void SettingsIniReadLine(App& app, std::string_view line)
 {
-    const auto eq = line.find('=');
-    if (eq == std::string_view::npos)
+    const auto equals_pos = line.find('=');
+    if (equals_pos == std::string_view::npos)
     {
         return;
     }
-    const std::string_view key = line.substr(0, eq);
-    const std::string_view value = line.substr(eq + 1);
+    const std::string_view key = line.substr(0, equals_pos);
+    const std::string_view value = line.substr(equals_pos + 1);
     RecordingConfig& rec = app.recorder.config;
-    int n = 0;
+    int number = 0;
     if (key == "ui/theme")
     {
         if (const auto* it = std::ranges::find(kThemeNames, value); it != std::end(kThemeNames))
@@ -120,9 +120,9 @@ void SettingsIniReadLine(App& app, std::string_view line)
             app.settings.theme = static_cast<ThemeMode>(it - std::begin(kThemeNames));
         }
     }
-    else if (key == "ui/font_scale" && ParseNumber(value, n))
+    else if (key == "ui/font_scale" && ParseNumber(value, number))
     {
-        app.settings.font_scale_pct = std::clamp(n, 50, 300);
+        app.settings.font_scale_pct = std::clamp(number, 50, 300);
     }
     else if (key == "update/check")
     {
@@ -144,9 +144,9 @@ void SettingsIniReadLine(App& app, std::string_view line)
     {
         app.uds.brs = value == "1";
     }
-    else if (key == "uds/txlen" && ParseNumber(value, n))
+    else if (key == "uds/txlen" && ParseNumber(value, number))
     {
-        app.uds.tx_len_idx = std::clamp(n, 0, 7);
+        app.uds.tx_len_idx = std::clamp(number, 0, 7);
     }
     else if (key == "uds/padding")
     {
@@ -167,11 +167,11 @@ void SettingsIniReadLine(App& app, std::string_view line)
     else if (key == "uds/ecu")
     {
         // "<iface> <ext> <txHex> <rxHex> <name...>"
-        std::string s(value);
+        std::string ecu_text(value);
         unsigned iface = 0, ext = 0;
         uint32_t tx = 0, rx = 0;
         char name[128] = {0};
-        if (std::sscanf(s.c_str(), "%u %u %x %x %127[^\n]", &iface, &ext, &tx, &rx, name) >= 4)
+        if (std::sscanf(ecu_text.c_str(), "%u %u %x %x %127[^\n]", &iface, &ext, &tx, &rx, name) >= 4)
         {
             UdsLearnerAdd(app.uds.learner, {.iface = static_cast<uint16_t>(iface), .extended = ext != 0,
                                               .tx_id = tx, .rx_id = rx, .name = name});
@@ -189,9 +189,9 @@ void SettingsIniReadLine(App& app, std::string_view line)
             app.menu.chords[static_cast<std::size_t>(cmd)] = chord;
         }
     }
-    else if (key == "trace/maxSize" && ParseNumber(value, n) && n >= 1000)
+    else if (key == "trace/maxSize" && ParseNumber(value, number) && number >= 1000)
     {
-        app.trace.max_size = static_cast<uint64_t>(std::min(n, 10000000));
+        app.trace.max_size = static_cast<uint64_t>(std::min(number, 10000000));
     }
     else if (key == "recording/folder")
     {
@@ -205,9 +205,9 @@ void SettingsIniReadLine(App& app, std::string_view line)
     {
         rec.format = TraceFormatFromName(value).value_or(rec.format);
     }
-    else if (key == "recording/splitSizeMb" && ParseNumber(value, n) && n >= 0)
+    else if (key == "recording/splitSizeMb" && ParseNumber(value, number) && number >= 0)
     {
-        rec.split_size_mb = n;
+        rec.split_size_mb = number;
     }
     else if (key == "recording/stayArmed")
     {
@@ -220,17 +220,17 @@ void SettingsIniReadLine(App& app, std::string_view line)
     else if (key == "workspace/tab")
     {
         unsigned uid = 0;
-        const auto sp = value.find(' ');
-        const auto dup = [&] { return std::ranges::any_of(app.workspace.tabs, [&](const WorkspaceTab& t) { return t.uid == uid; }); };
-        if (sp != std::string_view::npos && ParseNumber(value.substr(0, sp), uid) && uid > 0 && !dup())
+        const auto space_pos = value.find(' ');
+        const auto dup = [&] { return std::ranges::any_of(app.workspace.tabs, [&](const WorkspaceTab& tab) { return tab.uid == uid; }); };
+        if (space_pos != std::string_view::npos && ParseNumber(value.substr(0, space_pos), uid) && uid > 0 && !dup())
         {
-            WorkspaceAddTab(app.workspace, std::string(value.substr(sp + 1)), uid);
+            WorkspaceAddTab(app.workspace, std::string(value.substr(space_pos + 1)), uid);
         }
     }
-    else if (key == "workspace/currentTab" && ParseNumber(value, n) && n >= 0
-             && n < static_cast<int>(app.workspace.tabs.size()))
+    else if (key == "workspace/currentTab" && ParseNumber(value, number) && number >= 0
+             && number < static_cast<int>(app.workspace.tabs.size()))
     {
-        app.workspace.current = n;
+        app.workspace.current = number;
     }
 }
 
@@ -240,8 +240,8 @@ std::string SettingsStripIni(std::string_view ini)
     bool skip = false;
     while (!ini.empty())
     {
-        const auto nl = ini.find('\n');
-        const std::string_view line = ini.substr(0, nl == std::string_view::npos ? ini.size() : nl + 1);
+        const auto newline_pos = ini.find('\n');
+        const std::string_view line = ini.substr(0, newline_pos == std::string_view::npos ? ini.size() : newline_pos + 1);
         ini.remove_prefix(line.size());
         if (line.starts_with('['))
         {
@@ -288,9 +288,9 @@ void SettingsSave(App& app)
     const std::string tmp = app.settings.ini_path + ".tmp";
     std::error_code ec;
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << ImGui::SaveIniSettingsToMemory(); // also clears io.WantSaveIniSettings
-        if (!f.flush())
+        std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
+        file << ImGui::SaveIniSettingsToMemory(); // also clears io.WantSaveIniSettings
+        if (!file.flush())
         {
             ec = std::make_error_code(std::errc::io_error);
         }
@@ -338,30 +338,30 @@ void WorkspaceXml(const App& app, pugi::xml_document& doc)
     pugi::xml_node tabs = root.append_child("tabs");
     for (const auto& tab : app.workspace.tabs)
     {
-        pugi::xml_node el = tabs.append_child("tab");
-        el.append_attribute("title") = tab.title.c_str();
-        el.append_attribute("uid") = tab.uid; // keys the dockspace ids in <layout>
+        pugi::xml_node element = tabs.append_child("tab");
+        element.append_attribute("title") = tab.title.c_str();
+        element.append_attribute("uid") = tab.uid; // keys the dockspace ids in <layout>
         if (const auto gen = app.tx_generators.find(tab.uid); gen != app.tx_generators.end())
         {
-            TxGeneratorSaveXml(gen->second, app.ifaces, el.append_child("txgeneratorwindow"));
+            TxGeneratorSaveXml(gen->second, app.ifaces, element.append_child("txgeneratorwindow"));
         }
         if (const auto lin = app.lin_controls.find(tab.uid); lin != app.lin_controls.end() && lin->second.open)
         {
-            LinControlSaveXml(lin->second, app.ifaces, el.append_child("lincontrolwindow"));
+            LinControlSaveXml(lin->second, app.ifaces, element.append_child("lincontrolwindow"));
         }
-        if (const auto ip = app.instrument_panels.find(tab.uid); ip != app.instrument_panels.end() && ip->second.open)
+        if (const auto panel = app.instrument_panels.find(tab.uid); panel != app.instrument_panels.end() && panel->second.open)
         {
-            InstrumentPanelSaveXml(ip->second, app.ifaces, el.append_child("instrumentpanel"));
+            InstrumentPanelSaveXml(panel->second, app.ifaces, element.append_child("instrumentpanel"));
         }
-        if (const auto ww = app.watch_windows.find(tab.uid); ww != app.watch_windows.end() && ww->second.open)
+        if (const auto watch = app.watch_windows.find(tab.uid); watch != app.watch_windows.end() && watch->second.open)
         {
-            WatchSaveXml(ww->second, el.append_child("watchwindow"));
+            WatchSaveXml(watch->second, element.append_child("watchwindow"));
         }
-        if (const auto tw = app.trace_windows.find(tab.uid); tw != app.trace_windows.end())
+        if (const auto trace_window = app.trace_windows.find(tab.uid); trace_window != app.trace_windows.end())
         {
-            TraceWindowSaveXml(tw->second, app.ifaces, el.append_child("tracewindow"));
+            TraceWindowSaveXml(trace_window->second, app.ifaces, element.append_child("tracewindow"));
         }
-        GraphSaveXml(tab.graphs, app.ifaces, el);
+        GraphSaveXml(tab.graphs, app.ifaces, element);
     }
     if (!app.macros.items.empty())
     {
@@ -434,9 +434,9 @@ bool WorkspaceLoad(App& app, const std::string& path)
     WorkspaceTabs& ws = app.workspace;
     ws.tabs.clear();
     app.tx_generators.clear(); // joins their sender threads
-    for (auto& [uid, r] : app.replays)
+    for (auto& [uid, replay] : app.replays)
     {
-        ReplayStop(r); // the loaded file's uids are reused: the old tabs' players must not reappear
+        ReplayStop(replay); // the loaded file's uids are reused: the old tabs' players must not reappear
     }
     app.replays.clear();
     app.value_searches.clear();
@@ -462,9 +462,9 @@ bool WorkspaceLoad(App& app, const std::string& path)
         }
         if (const pugi::xml_node lin = el.child("lincontrolwindow"); lin)
         {
-            LinControl& lc = app.lin_controls[tab.uid];
-            lc.open = true;
-            LinControlLoadXml(lc, app.ifaces, lin);
+            LinControl& lin_control = app.lin_controls[tab.uid];
+            lin_control.open = true;
+            LinControlLoadXml(lin_control, app.ifaces, lin);
         }
         if (const pugi::xml_node ip = el.child("instrumentpanel"); ip)
         {
@@ -472,11 +472,11 @@ bool WorkspaceLoad(App& app, const std::string& path)
             panel.open = true;
             InstrumentPanelLoadXml(panel, app.ifaces, ip);
         }
-        if (const pugi::xml_node ww = el.child("watchwindow"); ww)
+        if (const pugi::xml_node element = el.child("watchwindow"); element)
         {
             WatchWindow& watch = app.watch_windows[tab.uid];
             watch.open = true;
-            WatchLoadXml(watch, ww);
+            WatchLoadXml(watch, element);
         }
     }
     ws.next_uid = std::max(ws.next_uid, next_uid);

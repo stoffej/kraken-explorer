@@ -130,13 +130,13 @@ TEST_CASE("workspace XML round trip resolves the interface by driver + name")
     Iface& lin = ifaces.emplace_back();
     lin.ops = &kFakeLin;
     lin.info.name = "lin0";
-    LinControl lc;
-    lc.requests.push_back({.name = "Read Product ID", .iface = 0, .nad = 0x7F, .data = {0x22, 0xF1, 0x90}});
-    lc.requests.push_back({.name = "Unresolved", .iface = UINT16_MAX, .nad = 1, .data = {0x3E}});
+    LinControl lin_control;
+    lin_control.requests.push_back({.name = "Read Product ID", .iface = 0, .nad = 0x7F, .data = {0x22, 0xF1, 0x90}});
+    lin_control.requests.push_back({.name = "Unresolved", .iface = UINT16_MAX, .nad = 1, .data = {0x3E}});
 
     pugi::xml_document doc;
     pugi::xml_node root = doc.append_child("lincontrolwindow");
-    LinControlSaveXml(lc, ifaces, root);
+    LinControlSaveXml(lin_control, ifaces, root);
     CHECK(std::string(root.child("DiagRequest").attribute("data").as_string()) == "22 F1 90");
     CHECK(std::string(root.child("DiagRequest").attribute("interface").as_string()) == "lin0");
 
@@ -163,22 +163,22 @@ TEST_CASE("the T31 windows render: LIN Control + diag modal, GPIO Control, Condi
     {
         App app;
         const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
-        LinControl& lc = app.lin_controls[tab.uid];
-        lc.open = true;
-        lc.requests.push_back({.name = "Read Product ID", .nad = 0x7F, .data = {0x22, 0xF1, 0x90}});
-        DiagDialogOpen(lc.dialog, &lc.requests[0]);
+        LinControl& lin_control = app.lin_controls[tab.uid];
+        lin_control.open = true;
+        lin_control.requests.push_back({.name = "Read Product ID", .nad = 0x7F, .data = {0x22, 0xF1, 0x90}});
+        DiagDialogOpen(lin_control.dialog, &lin_control.requests[0]);
         ConditionalLoggingOpen(app.conditional_logging);
         for (int i = 0; i < 3; ++i)
         {
             ImGui::NewFrame();
-            DrawLinControl(app, tab, lc);
+            DrawLinControl(app, tab, lin_control);
             ConditionalLoggingFrame(app, app.conditional_logging);
             DrawConditionalLogging(app, app.conditional_logging);
             ImGui::EndFrame();
         }
         CHECK(ImGui::FindWindowByName(WorkspaceWindowName(tab, "LIN Control").c_str()) != nullptr);
         CHECK(ImGui::FindWindowByName("Conditional Logging Configuration") != nullptr);
-        CHECK(lc.dialog.open);
+        CHECK(lin_control.dialog.open);
     }
     ImGui::DestroyContext();
 }

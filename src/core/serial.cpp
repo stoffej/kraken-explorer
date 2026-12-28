@@ -118,21 +118,21 @@ void SerialClose(SerialPort &port) noexcept
 
 bool SerialWrite(SerialPort &port, const void *data, size_t size)
 {
-    const auto *p = static_cast<const char *>(data);
+    const auto *cursor = static_cast<const char *>(data);
     while (size > 0)
     {
-        const ssize_t n = ::write(port.fd, p, size);
-        if (n < 0 && errno == EINTR)
+        const ssize_t written = ::write(port.fd, cursor, size);
+        if (written < 0 && errno == EINTR)
         {
             continue;
         }
-        if (n <= 0)
+        if (written <= 0)
         {
             port.error = ErrnoText();
             return false;
         }
-        p += n;
-        size -= static_cast<size_t>(n);
+        cursor += written;
+        size -= static_cast<size_t>(written);
     }
     return true;
 }
@@ -178,28 +178,28 @@ long SerialRead(SerialPort &port, void *data, size_t size, std::chrono::millisec
 long SerialRead(SerialPort &port, void *data, size_t size, std::chrono::milliseconds timeout)
 {
     pollfd pfd{.fd = static_cast<int>(port.fd), .events = POLLIN, .revents = 0};
-    const int r = ::poll(&pfd, 1, static_cast<int>(timeout.count()));
-    if (r == 0 || (r < 0 && errno == EINTR))
+    const int ready = ::poll(&pfd, 1, static_cast<int>(timeout.count()));
+    if (ready == 0 || (ready < 0 && errno == EINTR))
     {
         return 0;
     }
-    if (r < 0 || (pfd.revents & (POLLERR | POLLNVAL)))
+    if (ready < 0 || (pfd.revents & (POLLERR | POLLNVAL)))
     {
-        port.error = r < 0 ? ErrnoText() : "port error";
+        port.error = ready < 0 ? ErrnoText() : "port error";
         return -1;
     }
-    const ssize_t n = ::read(pfd.fd, data, size);
-    if (n < 0)
+    const ssize_t bytes_read = ::read(pfd.fd, data, size);
+    if (bytes_read < 0)
     {
         port.error = ErrnoText();
         return -1;
     }
-    if (n == 0 && (pfd.revents & POLLHUP))
+    if (bytes_read == 0 && (pfd.revents & POLLHUP))
     {
         port.error = "device disconnected";
         return -1;
     }
-    return static_cast<long>(n);
+    return static_cast<long>(bytes_read);
 }
 #endif
 
@@ -274,10 +274,10 @@ std::vector<SerialPortInfo> SerialListPorts()
 #else
 static std::string ReadLine(const std::filesystem::path &p)
 {
-    std::ifstream f(p);
-    std::string s;
-    std::getline(f, s);
-    return s;
+    std::ifstream file(p);
+    std::string line;
+    std::getline(file, line);
+    return line;
 }
 
 std::vector<SerialPortInfo> SerialListPorts()
@@ -285,9 +285,9 @@ std::vector<SerialPortInfo> SerialListPorts()
     namespace fs = std::filesystem;
     std::vector<SerialPortInfo> ports;
     std::error_code ec;
-    for (const auto &e : fs::directory_iterator("/sys/class/tty", ec))
+    for (const auto &entry : fs::directory_iterator("/sys/class/tty", ec))
     {
-        const fs::path dev = e.path() / "device";
+        const fs::path dev = entry.path() / "device";
         if (!fs::exists(dev, ec))
         {
             continue; // virtual terminals
@@ -295,12 +295,12 @@ std::vector<SerialPortInfo> SerialListPorts()
         // The 32 legacy ttyS placeholders: 8250 ports with no UART behind them (type 0 = PORT_UNKNOWN).
         // Checked via the device path, since newer kernels bind them to the serial-base "port" driver.
         const fs::path real = fs::canonical(dev, ec);
-        if (real.string().find("serial8250") != std::string::npos && ReadLine(e.path() / "type") == "0")
+        if (real.string().find("serial8250") != std::string::npos && ReadLine(entry.path() / "type") == "0")
         {
             continue;
         }
         SerialPortInfo info;
-        info.name = "/dev/" + e.path().filename().string();
+        info.name = "/dev/" + entry.path().filename().string();
         // USB interface dir -> its parent USB device dir holds idVendor/idProduct/serial.
         for (fs::path p = real; !ec && p.has_relative_path(); p = p.parent_path())
         {

@@ -28,9 +28,9 @@ void AppWorkspaceRun(App& app, Command cmd, const std::string& recent_path)
         TraceClear(app.trace);
         app.workspace.tabs.clear(); // DrawWorkspace adds a fresh default tab
         app.tx_generators.clear();  // else orphaned generators keep their rows (and threads)
-        for (auto& [uid, r] : app.replays)
+        for (auto& [uid, replay] : app.replays)
         {
-            ReplayStop(r); // else the player keeps filling the new trace, with no window to stop it
+            ReplayStop(replay); // else the player keeps filling the new trace, with no window to stop it
         }
         app.replays.clear();
         app.trace_windows.clear();
@@ -83,13 +83,13 @@ void AppWorkspaceCommands(App& app)
     if (ImGui::BeginPopupModal(kUnsavedPopup, &unsaved_open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextUnformatted("The workspace has unsaved changes. Save them first?");
-        const float bw = ImGui::GetFontSize() * 6.0f;
+        const float button_width = ImGui::GetFontSize() * 6.0f;
         int choice = 0; // 1 Save, 2 Discard, 3 Cancel
-        choice = ImGui::Button("Save", ImVec2(bw, 0.0f)) ? 1 : choice;
+        choice = ImGui::Button("Save", ImVec2(button_width, 0.0f)) ? 1 : choice;
         ImGui::SameLine();
-        choice = ImGui::Button("Discard", ImVec2(bw, 0.0f)) ? 2 : choice;
+        choice = ImGui::Button("Discard", ImVec2(button_width, 0.0f)) ? 2 : choice;
         ImGui::SameLine();
-        choice = ImGui::Button("Cancel", ImVec2(bw, 0.0f)) || ImGui::Shortcut(ImGuiKey_Escape) ? 3 : choice;
+        choice = ImGui::Button("Cancel", ImVec2(button_width, 0.0f)) || ImGui::Shortcut(ImGuiKey_Escape) ? 3 : choice;
         if (choice != 0)
         {
             ImGui::CloseCurrentPopup();
@@ -140,14 +140,14 @@ void AppTraceSave(App& app, const std::string& path)
     // the trace window, for a spreadsheet or pandas. The bus formats below carry frames only.
     if (Iequals(std::filesystem::path(path).extension().string(), ".csv"))
     {
-        const int64_t n = TraceWriteCsv(app, path);
-        if (n < 0)
+        const int64_t frame_count = TraceWriteCsv(app, path);
+        if (frame_count < 0)
         {
             LogError(std::format("Cannot write {}", path));
         }
         else
         {
-            LogInfo(std::format("Saved {} frames with decoded signals to {}", n, path));
+            LogInfo(std::format("Saved {} frames with decoded signals to {}", frame_count, path));
         }
         return;
     }
@@ -267,9 +267,9 @@ void AppFrame(App& app)
             }
             else
             {
-                Replay& r = app.replays[tab->uid];
-                r.open = true;
-                ReplayLoad(app, r, path);
+                Replay& replay = app.replays[tab->uid];
+                replay.open = true;
+                ReplayLoad(app, replay, path);
             }
         }
         if (MenuTake(app.menu, Command::kNewLinControl))
@@ -304,16 +304,16 @@ void AppFrame(App& app)
         DrawUdsWindow(app, app.uds, *tab);
         if (MenuTake(app.menu, Command::kNewDbcEditor))
         {
-            DbcEditorState& ed = app.dbc_editors[tab->uid];
-            ed.open = true;
+            DbcEditorState& editor = app.dbc_editors[tab->uid];
+            editor.open = true;
             // An empty editor starts on the setup's active DBC (the first; "From setup" picks another).
-            if (ed.path.empty() && ed.db.messages.empty() && !ed.dirty)
+            if (editor.path.empty() && editor.db.messages.empty() && !editor.dirty)
             {
                 for (const SetupNetwork& net : app.setup.networks)
                 {
                     if (!net.can_dbs.empty())
                     {
-                        DbcEditorLoad(ed, *net.can_dbs.front(), net.can_dbs.front()->path);
+                        DbcEditorLoad(editor, *net.can_dbs.front(), net.can_dbs.front()->path);
                         break;
                     }
                 }
@@ -413,9 +413,9 @@ void AppMeasurementStart(App& app)
     int enabled = 0;
     for (const auto& net : app.setup.networks)
     {
-        for (const auto& si : net.interfaces)
+        for (const auto& setup_interface : net.interfaces)
         {
-            enabled += si.enabled;
+            enabled += setup_interface.enabled;
         }
     }
     if (enabled == 0)
@@ -431,11 +431,11 @@ void AppMeasurementStart(App& app)
     std::string down;
     for (const auto& net : app.setup.networks)
     {
-        for (const auto& si : net.interfaces)
+        for (const auto& setup_interface : net.interfaces)
         {
-            if (si.enabled && (si.iface < 0 || !app.ifaces[static_cast<size_t>(si.iface)].open))
+            if (setup_interface.enabled && (setup_interface.iface < 0 || !app.ifaces[static_cast<size_t>(setup_interface.iface)].open))
             {
-                down += std::format("{}{}/{}", down.empty() ? "" : ", ", si.driver, si.name);
+                down += std::format("{}{}/{}", down.empty() ? "" : ", ", setup_interface.driver, setup_interface.name);
             }
         }
     }

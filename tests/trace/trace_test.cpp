@@ -7,48 +7,48 @@
 
 #include "core/trace.h"
 
-static std::vector<BusMessage> Numbered(uint64_t first, std::size_t n)
+static std::vector<BusMessage> Numbered(uint64_t first, std::size_t count)
 {
-    std::vector<BusMessage> v(n);
-    for (std::size_t i = 0; i < n; ++i)
+    std::vector<BusMessage> messages(count);
+    for (std::size_t i = 0; i < count; ++i)
     {
-        v[i].ts_ns = static_cast<int64_t>(first + i);
+        messages[i].ts_ns = static_cast<int64_t>(first + i);
     }
-    return v;
+    return messages;
 }
 
 TEST_CASE("append across chunk boundaries keeps global indices")
 {
-    Trace t{.max_size = 1000000};
-    const auto a = Numbered(0, kTraceChunkSize - 3);
-    const auto b = Numbered(a.size(), kTraceChunkSize + 10);
-    TraceAppend(t, a);
-    TraceAppend(t, b);
-    CHECK(t.chunks.size() == 3);
-    CHECK(TraceSize(t) == a.size() + b.size());
-    for (uint64_t i : {uint64_t{0}, uint64_t{kTraceChunkSize - 1}, uint64_t{kTraceChunkSize}, t.end - 1})
+    Trace trace{.max_size = 1000000};
+    const auto first_batch = Numbered(0, kTraceChunkSize - 3);
+    const auto second_batch = Numbered(first_batch.size(), kTraceChunkSize + 10);
+    TraceAppend(trace, first_batch);
+    TraceAppend(trace, second_batch);
+    CHECK(trace.chunks.size() == 3);
+    CHECK(TraceSize(trace) == first_batch.size() + second_batch.size());
+    for (uint64_t i : {uint64_t{0}, uint64_t{kTraceChunkSize - 1}, uint64_t{kTraceChunkSize}, trace.end - 1})
     {
         CAPTURE(i);
-        CHECK(TraceAt(t, i).ts_ns == static_cast<int64_t>(i));
+        CHECK(TraceAt(trace, i).ts_ns == static_cast<int64_t>(i));
     }
 }
 
 TEST_CASE("max_size drops whole chunks, indices stay stable")
 {
-    Trace t{.max_size = 100};
-    TraceAppend(t, Numbered(0, 2 * kTraceChunkSize + 5));
+    Trace trace{.max_size = 100};
+    TraceAppend(trace, Numbered(0, 2 * kTraceChunkSize + 5));
     // Two full chunks dropped, the last partial one (5 < 100) is kept too: 65541 left.
-    CHECK(t.chunks.size() == 2);
-    CHECK(t.begin == kTraceChunkSize);
-    CHECK(TraceSize(t) >= t.max_size);
-    CHECK(TraceAt(t, t.begin).ts_ns == static_cast<int64_t>(kTraceChunkSize));
-    CHECK(TraceAt(t, t.end - 1).ts_ns == static_cast<int64_t>(t.end - 1));
-    CHECK(t.prune_warned);
+    CHECK(trace.chunks.size() == 2);
+    CHECK(trace.begin == kTraceChunkSize);
+    CHECK(TraceSize(trace) >= trace.max_size);
+    CHECK(TraceAt(trace, trace.begin).ts_ns == static_cast<int64_t>(kTraceChunkSize));
+    CHECK(TraceAt(trace, trace.end - 1).ts_ns == static_cast<int64_t>(trace.end - 1));
+    CHECK(trace.prune_warned);
 
-    TraceClear(t);
-    CHECK(TraceSize(t) == 0);
-    TraceAppend(t, Numbered(t.end, 1));
-    CHECK(TraceAt(t, t.begin).ts_ns == static_cast<int64_t>(t.begin));
+    TraceClear(trace);
+    CHECK(TraceSize(trace) == 0);
+    TraceAppend(trace, Numbered(trace.end, 1));
+    CHECK(TraceAt(trace, trace.begin).ts_ns == static_cast<int64_t>(trace.begin));
 }
 
 TEST_CASE("rx_deliver runs consumers, wakes and drains into the trace")
@@ -85,19 +85,19 @@ TEST_CASE("rx_deliver runs consumers, wakes and drains into the trace")
 TEST_CASE("two interfaces with overlapping times drain into a time-ordered trace")
 {
     Inbox a;
-    Inbox b;
-    const auto frame = [](uint16_t iface, int64_t ts) { return BusMessage{.iface = iface, .ts_ns = ts}; };
+    Inbox inbox;
+    const auto frame = [](uint16_t iface, int64_t timestamp_ns) { return BusMessage{.iface = iface, .ts_ns = timestamp_ns}; };
     a.msgs = {frame(0, 10), frame(0, 30), frame(0, 30), frame(0, 50)};
-    b.msgs = {frame(1, 20), frame(1, 30), frame(1, 40)};
+    inbox.msgs = {frame(1, 20), frame(1, 30), frame(1, 40)};
     Trace trace;
     std::vector<BusMessage> batch;
     InboxTake(a, batch);
-    InboxTake(b, batch);
+    InboxTake(inbox, batch);
     TraceAppendSorted(trace, batch);
 
     CHECK(batch.empty());
     CHECK(a.msgs.empty());
-    CHECK(b.msgs.empty());
+    CHECK(inbox.msgs.empty());
     const std::vector<std::pair<int64_t, uint16_t>> expected = {
         {10, 0}, {20, 1}, {30, 0}, {30, 0}, {30, 1}, {40, 1}, {50, 0}}; // stable on ties
     REQUIRE(TraceSize(trace) == expected.size());
@@ -113,7 +113,7 @@ TEST_CASE("two interfaces with overlapping times drain into a time-ordered trace
 // keeps arrival order, the copy that files and scripts get is in time order.
 TEST_CASE("trace_copy is time-ordered across main-loop batches")
 {
-    const auto frame = [](uint16_t iface, int64_t ts) { return BusMessage{.iface = iface, .ts_ns = ts}; };
+    const auto frame = [](uint16_t iface, int64_t timestamp_ns) { return BusMessage{.iface = iface, .ts_ns = timestamp_ns}; };
     Trace trace;
     std::vector<BusMessage> batch = {frame(0, 10), frame(0, 30)};
     TraceAppendSorted(trace, batch);

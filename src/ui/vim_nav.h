@@ -49,7 +49,7 @@ struct VimYankItem
 // [0, count); -1 = nothing selected (j/k then start at row 0). Returns true when selected
 // changed. After a move the caller scrolls to the row: with an ImGuiListClipper call
 // clipper.IncludeItemByIndex(selected) after Begin() and ImGui::SetScrollHereY() on that row.
-bool HandleVimNav(VimNav& v, int& selected, int count, int page_rows, bool& focus_search, int& h_delta);
+bool HandleVimNav(VimNav& nav, int& selected, int count, int page_rows, bool& focus_search, int& h_delta);
 
 // True once when 'y' was typed in the focused window (no text field active); the key is consumed.
 [[nodiscard]] bool VimYank();
@@ -58,12 +58,12 @@ bool HandleVimNav(VimNav& v, int& selected, int count, int page_rows, bool& focu
 // listing items, y copies the first (the whole row), the shown letter copies that item, Esc or
 // a click outside closes. Set v.yank_menu = 1 with the items ready, then call every frame from
 // the same window; the popup stays until v.yank_menu is 0 again.
-void VimYankMenu(VimNav& v, std::span<const VimYankItem> items);
+void VimYankMenu(VimNav& nav, std::span<const VimYankItem> items);
 
 // A right-click on the item drawn just before (a table row's Selectable): arms VimYankMenu at the
 // mouse and returns true, so the caller fills the items for that row. The menu itself is drawn by
 // the window's VimYankMenu call as after 'y'.
-bool VimYankRightClick(VimNav& v);
+bool VimYankRightClick(VimNav& nav);
 
 // Copy menu for a table without a VimNav of its own (the editors, dialogs and settings tables):
 // call VimYankTableRow({{"Column", text}, ...}) once per row, after the row's spanning
@@ -98,4 +98,4 @@ enum class VimDir
 
 // Ctrl+w motions between the visible windows of workspace tab tab_uid (names "...@<uid>",
 // see WorkspaceWindowName). The focused window shows the theme's selected tab / title colour.
-void VimWindowNav(VimNav& v, unsigned tab_uid);
+void VimWindowNav(VimNav& nav, unsigned tab_uid);

@@ -10,41 +10,41 @@
 namespace
 {
 
-bool AttrBool(const pugi::xml_node& el, const char* name, bool def)
+bool AttrBool(const pugi::xml_node& element, const char* name, bool def)
 {
-    return el.attribute(name).as_int(def ? 1 : 0) != 0;
+    return element.attribute(name).as_int(def ? 1 : 0) != 0;
 }
 
-void SetBool(pugi::xml_node& el, const char* name, bool v)
+void SetBool(pugi::xml_node& element, const char* name, bool value)
 {
-    el.append_attribute(name) = v ? 1 : 0;
+    element.append_attribute(name) = value ? 1 : 0;
 }
 
-int HexValue(char c)
+int HexValue(char digit)
 {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (digit >= '0' && digit <= '9') return digit - '0';
+    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
+    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
     return -1;
 }
 
 // Like QByteArray::fromHex: non-hex characters are skipped.
-std::vector<uint8_t> FromHex(std::string_view s)
+std::vector<uint8_t> FromHex(std::string_view text)
 {
     std::vector<uint8_t> out;
-    int hi = -1;
-    for (const char c : s)
+    int high_nibble = -1;
+    for (const char digit : text)
     {
-        const int v = HexValue(c);
-        if (v < 0) continue;
-        if (hi < 0)
+        const int nibble = HexValue(digit);
+        if (nibble < 0) continue;
+        if (high_nibble < 0)
         {
-            hi = v;
+            high_nibble = nibble;
         }
         else
         {
-            out.push_back(static_cast<uint8_t>(hi << 4 | v));
-            hi = -1;
+            out.push_back(static_cast<uint8_t>(high_nibble << 4 | nibble));
+            high_nibble = -1;
         }
     }
     return out;
@@ -60,15 +60,15 @@ void NetworkLoadXml(SetupNetwork& net, const pugi::xml_node& el)
         SetupInterfaceLoadXml(intf, i);
     }
 
-    for (const pugi::xml_node d : el.child("databases").children("database"))
+    for (const pugi::xml_node element : el.child("databases").children("database"))
     {
-        const std::string filename = d.attribute("filename").as_string();
+        const std::string filename = element.attribute("filename").as_string();
         if (filename.empty())
         {
             LogError("Unable to load database: empty filename");
             continue;
         }
-        if (std::string_view(d.attribute("db-type").as_string("dbc")) == "ldf")
+        if (std::string_view(element.attribute("db-type").as_string("dbc")) == "ldf")
         {
             auto db = std::make_shared<LinDb>();
             if (LinDbLoad(*db, filename)) net.lin_dbs.push_back(std::move(db));
@@ -90,23 +90,23 @@ void NetworkSaveXml(const SetupNetwork& net, pugi::xml_node& el)
     pugi::xml_node interfaces = el.append_child("interfaces");
     for (const SetupInterface& intf : net.interfaces)
     {
-        pugi::xml_node i = interfaces.append_child("interface");
-        SetupInterfaceSaveXml(intf, i);
+        pugi::xml_node element = interfaces.append_child("interface");
+        SetupInterfaceSaveXml(intf, element);
     }
 
     pugi::xml_node databases = el.append_child("databases");
     for (const auto& db : net.can_dbs)
     {
-        pugi::xml_node d = databases.append_child("database");
-        d.append_attribute("db-type") = "dbc";
-        d.append_attribute("type") = "dbc";
-        d.append_attribute("filename") = db->path.c_str();
+        pugi::xml_node element = databases.append_child("database");
+        element.append_attribute("db-type") = "dbc";
+        element.append_attribute("type") = "dbc";
+        element.append_attribute("filename") = db->path.c_str();
     }
     for (const auto& db : net.lin_dbs)
     {
-        pugi::xml_node d = databases.append_child("database");
-        d.append_attribute("db-type") = "ldf";
-        d.append_attribute("filename") = db->path.c_str();
+        pugi::xml_node element = databases.append_child("database");
+        element.append_attribute("db-type") = "ldf";
+        element.append_attribute("filename") = db->path.c_str();
     }
 }
 
@@ -153,10 +153,10 @@ void SetupInterfaceLoadXml(SetupInterface& intf, const pugi::xml_node& el)
     intf.lin_jitter_us = static_cast<uint16_t>(el.attribute("lin-jitter-us").as_uint(0));
 
     intf.lin_frame_defaults.clear();
-    for (const pugi::xml_node f : el.child("lin-frame-defaults").children("frame"))
+    for (const pugi::xml_node element : el.child("lin-frame-defaults").children("frame"))
     {
-        const auto id = static_cast<uint8_t>(f.attribute("id").as_uint(0));
-        intf.lin_frame_defaults[id] = FromHex(f.attribute("data").as_string());
+        const auto id = static_cast<uint8_t>(element.attribute("id").as_uint(0));
+        intf.lin_frame_defaults[id] = FromHex(element.attribute("data").as_string());
     }
 }
 
@@ -204,11 +204,11 @@ void SetupInterfaceSaveXml(const SetupInterface& intf, pugi::xml_node& el)
         pugi::xml_node fds = el.append_child("lin-frame-defaults");
         for (const auto& [id, data] : intf.lin_frame_defaults)
         {
-            pugi::xml_node f = fds.append_child("frame");
-            f.append_attribute("id") = static_cast<unsigned>(id);
+            pugi::xml_node element = fds.append_child("frame");
+            element.append_attribute("id") = static_cast<unsigned>(id);
             std::string hex;
             AppendHexBytes(hex, data);
-            f.append_attribute("data") = hex.c_str();
+            element.append_attribute("data") = hex.c_str();
         }
     }
 }
@@ -216,9 +216,9 @@ void SetupInterfaceSaveXml(const SetupInterface& intf, pugi::xml_node& el)
 void SetupLoadXml(Setup& setup, const pugi::xml_node& el)
 {
     setup.networks.clear();
-    for (const pugi::xml_node n : el.children("network"))
+    for (const pugi::xml_node element : el.children("network"))
     {
-        NetworkLoadXml(setup.networks.emplace_back(), n);
+        NetworkLoadXml(setup.networks.emplace_back(), element);
     }
     SetupRebuildCache(setup);
 }
@@ -227,8 +227,8 @@ void SetupSaveXml(const Setup& setup, pugi::xml_node& root)
 {
     for (const SetupNetwork& net : setup.networks)
     {
-        pugi::xml_node n = root.append_child("network");
-        NetworkSaveXml(net, n);
+        pugi::xml_node element = root.append_child("network");
+        NetworkSaveXml(net, element);
     }
 }
 
@@ -266,7 +266,7 @@ bool SetupAddCanDb(SetupNetwork& net, const std::string& path)
         return false;
     }
     fresh.path = path;
-    const auto dup = std::ranges::find_if(net.can_dbs, [&](const auto& d) { return d->path == path; });
+    const auto dup = std::ranges::find_if(net.can_dbs, [&](const auto& can_db) { return can_db->path == path; });
     if (dup != net.can_dbs.end())
     {
         CanDbUpdateFrom(**dup, fresh);
@@ -323,31 +323,31 @@ template<typename Map, typename Key>
 auto FindInNetworks(const Setup& setup, Map SetupNetwork::*map, uint16_t iface, Key key)
     -> typename Map::mapped_type
 {
-    const int n = SetupNetworkOf(setup, iface);
-    for (std::size_t i = n < 0 ? 0 : static_cast<std::size_t>(n); i < setup.networks.size(); ++i)
+    const int network_index = SetupNetworkOf(setup, iface);
+    for (std::size_t i = network_index < 0 ? 0 : static_cast<std::size_t>(network_index); i < setup.networks.size(); ++i)
     {
         const Map& m = setup.networks[i].*map;
         if (const auto it = m.find(key); it != m.end()) return it->second;
-        if (n >= 0) break;
+        if (network_index >= 0) break;
     }
     return nullptr;
 }
 
 } // namespace
 
-const CanDbMessage* SetupFindCanMessage(const Setup& setup, const BusMessage& m)
+const CanDbMessage* SetupFindCanMessage(const Setup& setup, const BusMessage& message)
 {
     // Error frames carry no CAN id (drivers set it to 0): never match a DBC entry.
-    if (m.type != BusType::kCan || m.errors != 0) return nullptr;
+    if (message.type != BusType::kCan || message.errors != 0) return nullptr;
     // DBC raw ids keep bit 31 for extended frames.
-    const uint32_t key = CanId(m) | (HasFlag(m, bus_flag::kExtended) ? 0x80000000u : 0u);
-    return FindInNetworks(setup, &SetupNetwork::can_messages, m.iface, key);
+    const uint32_t key = CanId(message) | (HasFlag(message, bus_flag::kExtended) ? 0x80000000u : 0u);
+    return FindInNetworks(setup, &SetupNetwork::can_messages, message.iface, key);
 }
 
-const LinFrame* SetupFindLinFrame(const Setup& setup, const BusMessage& m)
+const LinFrame* SetupFindLinFrame(const Setup& setup, const BusMessage& message)
 {
-    if (m.type != BusType::kLin) return nullptr;
-    return FindInNetworks(setup, &SetupNetwork::lin_frames, m.iface, static_cast<uint8_t>(m.id & 0x3F));
+    if (message.type != BusType::kLin) return nullptr;
+    return FindInNetworks(setup, &SetupNetwork::lin_frames, message.iface, static_cast<uint8_t>(message.id & 0x3F));
 }
 
 SetupNetwork* SetupFindNetwork(Setup& setup, std::string_view name)

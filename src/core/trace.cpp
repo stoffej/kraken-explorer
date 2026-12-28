@@ -5,66 +5,66 @@
 
 #include "core/log.h"
 
-void TraceAppend(Trace& t, std::span<const BusMessage> msgs)
+void TraceAppend(Trace& trace, std::span<const BusMessage> msgs)
 {
-    if (!t.file.empty() && !msgs.empty())
+    if (!trace.file.empty() && !msgs.empty())
     {
-        TraceClear(t); // live frames end the file view
+        TraceClear(trace); // live frames end the file view
     }
     while (!msgs.empty())
     {
-        const std::size_t used = (t.end - t.begin) % kTraceChunkSize;
-        if (used == 0 && TraceSize(t) == t.chunks.size() * kTraceChunkSize)
+        const std::size_t used = (trace.end - trace.begin) % kTraceChunkSize;
+        if (used == 0 && TraceSize(trace) == trace.chunks.size() * kTraceChunkSize)
         {
-            t.chunks.push_back(std::make_unique_for_overwrite<BusMessage[]>(kTraceChunkSize));
+            trace.chunks.push_back(std::make_unique_for_overwrite<BusMessage[]>(kTraceChunkSize));
         }
-        const std::size_t n = std::min(msgs.size(), kTraceChunkSize - used);
-        std::copy_n(msgs.begin(), n, t.chunks.back().get() + used);
-        t.end += n;
-        msgs = msgs.subspan(n);
+        const std::size_t count = std::min(msgs.size(), kTraceChunkSize - used);
+        std::copy_n(msgs.begin(), count, trace.chunks.back().get() + used);
+        trace.end += count;
+        msgs = msgs.subspan(count);
     }
 
     // Drop the oldest whole chunk while at least max_size messages would remain: O(1) per chunk.
     bool pruned = false;
-    while (t.chunks.size() > 1 && TraceSize(t) - kTraceChunkSize >= t.max_size)
+    while (trace.chunks.size() > 1 && TraceSize(trace) - kTraceChunkSize >= trace.max_size)
     {
-        t.chunks.pop_front();
-        t.begin += kTraceChunkSize;
+        trace.chunks.pop_front();
+        trace.begin += kTraceChunkSize;
         pruned = true;
     }
-    if (pruned && !t.prune_warned)
+    if (pruned && !trace.prune_warned)
     {
-        t.prune_warned = true; // once per trace, keeps the log readable
-        LogWarning(std::format("Trace reached its limit of {} messages, oldest messages are discarded", t.max_size));
+        trace.prune_warned = true; // once per trace, keeps the log readable
+        LogWarning(std::format("Trace reached its limit of {} messages, oldest messages are discarded", trace.max_size));
     }
 }
 
-void TraceClear(Trace& t)
+void TraceClear(Trace& trace)
 {
-    t.chunks.clear();
-    t.file = {};
-    t.file_overflow = {};
-    t.begin = t.end; // indices keep counting, so stale indices never alias new messages
-    t.prune_warned = false;
-    ++t.clears;
+    trace.chunks.clear();
+    trace.file = {};
+    trace.file_overflow = {};
+    trace.begin = trace.end; // indices keep counting, so stale indices never alias new messages
+    trace.prune_warned = false;
+    ++trace.clears;
 }
 
-void TraceOpenFile(Trace& t, std::span<const FrameCacheRec> file, std::span<const FrameCachePayload> overflow)
+void TraceOpenFile(Trace& trace, std::span<const FrameCacheRec> file, std::span<const FrameCachePayload> overflow)
 {
-    TraceClear(t);
-    t.file = file;
-    t.file_overflow = overflow;
-    t.end = t.begin + file.size();
+    TraceClear(trace);
+    trace.file = file;
+    trace.file_overflow = overflow;
+    trace.end = trace.begin + file.size();
 }
 
 void RxDeliver(Inbox& inbox, std::span<const RxConsumer> consumers, std::span<const BusMessage> msgs,
                 void (*wake)())
 {
-    for (const auto& m : msgs)
+    for (const auto& message : msgs)
     {
-        for (const auto& c : consumers)
+        for (const auto& rx_consumer : consumers)
         {
-            c.fn(c.user, m);
+            rx_consumer.fn(rx_consumer.user, message);
         }
     }
     {
@@ -84,7 +84,7 @@ void InboxTake(Inbox& inbox, std::vector<BusMessage>& batch)
     inbox.msgs.clear();
 }
 
-void TraceAppendSorted(Trace& t, std::vector<BusMessage>& batch)
+void TraceAppendSorted(Trace& trace, std::vector<BusMessage>& batch)
 {
     // The batch is one already-sorted run per interface: merging the runs is O(n) where a full
     // stable sort of ~10k frames per frame cost the main thread ~20 % under a flood.
@@ -101,6 +101,6 @@ void TraceAppendSorted(Trace& t, std::vector<BusMessage>& batch)
     {
         std::ranges::stable_sort(batch, {}, proj); // stable: each interface keeps its order
     }
-    TraceAppend(t, batch);
+    TraceAppend(trace, batch);
     batch.clear();
 }

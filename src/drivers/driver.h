@@ -63,7 +63,7 @@ enum class IfaceState : uint8_t
     kUnknown,
 };
 
-[[nodiscard]] const char* IfaceStateName(IfaceState s) noexcept;
+[[nodiscard]] const char* IfaceStateName(IfaceState iface) noexcept;
 
 // Wall-clock time as BusMessage::ts_ns: nanoseconds since the Unix epoch.
 [[nodiscard]] inline int64_t NowNs() noexcept
@@ -160,7 +160,7 @@ struct Iface
 template <class T>
 void IfaceSetImpl(Iface& iface, std::unique_ptr<T> impl)
 {
-    iface.impl = {impl.release(), [](void* p) { delete static_cast<T*>(p); }};
+    iface.impl = {impl.release(), [](void* pointer) { delete static_cast<T*>(pointer); }};
 }
 
 template <class T>
@@ -170,7 +170,7 @@ template <class T>
 }
 
 // Approximate bits on the wire incl. stuffing, as BusInterface::addFrameBits.
-[[nodiscard]] uint32_t BusFrameBits(const BusMessage& m) noexcept;
+[[nodiscard]] uint32_t BusFrameBits(const BusMessage& message) noexcept;
 
 // Runs enumerate() of every driver; adds channels not seen before and refreshes the info
 // of known ones. Existing indices stay valid. Only while no measurement runs.
@@ -215,10 +215,10 @@ enum class LinkOp
     kDelete,
 };
 
-// `ip` arguments for op on the interface `name`, e.g. {"link", "set", "can0", "up"}.
+// `ip` arguments for link_op on the interface `name`, e.g. {"link", "set", "can0", "up"}.
 // Up with timing (physical CAN; the kernel refuses up without bit timing) adds
 // `type can bitrate ... sample-point ...` [dbitrate ... fd on] restart-ms ...; vcan passes nullptr.
-[[nodiscard]] std::vector<std::string> IpLinkArgs(LinkOp op, const std::string& name,
+[[nodiscard]] std::vector<std::string> IpLinkArgs(LinkOp link_op, const std::string& name,
                                                     const IfaceConfig* timing = nullptr);
 
 // Full argv: [pkexec] <absolute ip> args... (pkexec unless root).
@@ -250,7 +250,7 @@ struct BaudProbe
 };
 
 // A probe hits with >= 2 valid frames and no error frame (idle bus or wrong rate otherwise).
-[[nodiscard]] bool AutobaudHit(const BaudProbe& p) noexcept;
+[[nodiscard]] bool AutobaudHit(const BaudProbe& baud_probe) noexcept;
 
 // Probes the classic bitrates from 1M down, each listen-only for a short window. Hit: the
 // link is left up at that rate, active (not listen-only), with the rest of timing; none: left

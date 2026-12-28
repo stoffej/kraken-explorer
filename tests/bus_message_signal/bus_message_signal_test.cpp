@@ -184,22 +184,22 @@ constexpr SignalCase kCases[] = {
     return out;
 }
 
-[[nodiscard]] BusMessage MakeMessage(const SignalCase& c, const std::vector<uint8_t>& data)
+[[nodiscard]] BusMessage MakeMessage(const SignalCase& signal_case, const std::vector<uint8_t>& data)
 {
-    BusMessage m;
-    SetLength(m, c.dlc);
-    std::copy(data.begin(), data.end(), m.data.begin());
-    return m;
+    BusMessage message;
+    SetLength(message, signal_case.dlc);
+    std::copy(data.begin(), data.end(), message.data.begin());
+    return message;
 }
 
-[[nodiscard]] std::string PayloadHex(const BusMessage& m)
+[[nodiscard]] std::string PayloadHex(const BusMessage& message)
 {
     static constexpr char kDigits[] = "0123456789ABCDEF";
     std::string out;
-    for (int i = 0; i < m.len; ++i)
+    for (int i = 0; i < message.len; ++i)
     {
-        out += kDigits[m.data[i] >> 4];
-        out += kDigits[m.data[i] & 0x0F];
+        out += kDigits[message.data[i] >> 4];
+        out += kDigits[message.data[i] & 0x0F];
     }
     return out;
 }
@@ -209,12 +209,12 @@ constexpr SignalCase kCases[] = {
 // Decoding a known frame must produce the value cantools decodes.
 TEST_CASE("extract matches cantools")
 {
-    for (const auto& c : kCases)
+    for (const auto& signal_case : kCases)
     {
-        CAPTURE(c.name);
-        const BusMessage m = MakeMessage(c, FromHex(c.payload_hex));
-        CHECK(ExtractRawSignal(m, ToInternalStartBit(c.dbc_start_bit, c.big_endian), c.length, c.big_endian)
-              == c.expected_raw);
+        CAPTURE(signal_case.name);
+        const BusMessage message = MakeMessage(signal_case, FromHex(signal_case.payload_hex));
+        CHECK(ExtractRawSignal(message, ToInternalStartBit(signal_case.dbc_start_bit, signal_case.big_endian), signal_case.length, signal_case.big_endian)
+              == signal_case.expected_raw);
     }
 }
 
@@ -222,12 +222,12 @@ TEST_CASE("extract matches cantools")
 // encodes -- this is what pins down bit order independently of extraction.
 TEST_CASE("inject matches cantools")
 {
-    for (const auto& c : kCases)
+    for (const auto& signal_case : kCases)
     {
-        CAPTURE(c.name);
-        BusMessage m = MakeMessage(c, {});
-        InjectRawSignal(m, ToInternalStartBit(c.dbc_start_bit, c.big_endian), c.length, c.big_endian, c.expected_raw);
-        CHECK(PayloadHex(m) == c.injected_hex);
+        CAPTURE(signal_case.name);
+        BusMessage message = MakeMessage(signal_case, {});
+        InjectRawSignal(message, ToInternalStartBit(signal_case.dbc_start_bit, signal_case.big_endian), signal_case.length, signal_case.big_endian, signal_case.expected_raw);
+        CHECK(PayloadHex(message) == signal_case.injected_hex);
     }
 }
 
@@ -235,13 +235,13 @@ TEST_CASE("inject matches cantools")
 // still catches asymmetry between the two directions.
 TEST_CASE("inject then extract round trips")
 {
-    for (const auto& c : kCases)
+    for (const auto& signal_case : kCases)
     {
-        CAPTURE(c.name);
-        const uint16_t start = ToInternalStartBit(c.dbc_start_bit, c.big_endian);
-        BusMessage m = MakeMessage(c, FromHex(c.payload_hex));
-        InjectRawSignal(m, start, c.length, c.big_endian, c.expected_raw);
-        CHECK(ExtractRawSignal(m, start, c.length, c.big_endian) == c.expected_raw);
+        CAPTURE(signal_case.name);
+        const uint16_t start = ToInternalStartBit(signal_case.dbc_start_bit, signal_case.big_endian);
+        BusMessage message = MakeMessage(signal_case, FromHex(signal_case.payload_hex));
+        InjectRawSignal(message, start, signal_case.length, signal_case.big_endian, signal_case.expected_raw);
+        CHECK(ExtractRawSignal(message, start, signal_case.length, signal_case.big_endian) == signal_case.expected_raw);
     }
 }
 
@@ -249,33 +249,33 @@ TEST_CASE("inject then extract round trips")
 // bits outside it, whatever the neighbouring payload looks like.
 TEST_CASE("inject leaves other bits untouched")
 {
-    for (const auto& c : kCases)
+    for (const auto& signal_case : kCases)
     {
-        CAPTURE(c.name);
-        const uint16_t start = ToInternalStartBit(c.dbc_start_bit, c.big_endian);
+        CAPTURE(signal_case.name);
+        const uint16_t start = ToInternalStartBit(signal_case.dbc_start_bit, signal_case.big_endian);
 
         // Locate the signal's bits: a bit belongs to the signal iff it ends up
         // identical whether the frame started as all zeros or all ones.
-        BusMessage all_zero = MakeMessage(c, {});
-        BusMessage all_ones = MakeMessage(c, std::vector<uint8_t>(c.dlc, 0xFF));
-        InjectRawSignal(all_zero, start, c.length, c.big_endian, c.expected_raw);
-        InjectRawSignal(all_ones, start, c.length, c.big_endian, c.expected_raw);
+        BusMessage all_zero = MakeMessage(signal_case, {});
+        BusMessage all_ones = MakeMessage(signal_case, std::vector<uint8_t>(signal_case.dlc, 0xFF));
+        InjectRawSignal(all_zero, start, signal_case.length, signal_case.big_endian, signal_case.expected_raw);
+        InjectRawSignal(all_ones, start, signal_case.length, signal_case.big_endian, signal_case.expected_raw);
 
         // Write over the original payload and over its bitwise complement.
-        const std::vector<uint8_t> payload = FromHex(c.payload_hex);
+        const std::vector<uint8_t> payload = FromHex(signal_case.payload_hex);
         std::vector<uint8_t> inverted = payload;
-        for (auto& b : inverted) { b = static_cast<uint8_t>(~b); }
+        for (auto& byte : inverted) { byte = static_cast<uint8_t>(~byte); }
 
         for (const auto& background : { payload, inverted })
         {
-            BusMessage m = MakeMessage(c, background);
-            InjectRawSignal(m, start, c.length, c.big_endian, c.expected_raw);
+            BusMessage message = MakeMessage(signal_case, background);
+            InjectRawSignal(message, start, signal_case.length, signal_case.big_endian, signal_case.expected_raw);
 
-            for (int i = 0; i < c.dlc; ++i)
+            for (int i = 0; i < signal_case.dlc; ++i)
             {
                 CAPTURE(i);
                 const auto outside = static_cast<uint8_t>(all_zero.data[i] ^ all_ones.data[i]);
-                CHECK((m.data[i] & outside) == (background[i] & outside));
+                CHECK((message.data[i] & outside) == (background[i] & outside));
             }
         }
     }
@@ -284,24 +284,24 @@ TEST_CASE("inject leaves other bits untouched")
 // A malformed DBC must not push the bit loops out of range.
 TEST_CASE("invalid length and start bit are rejected")
 {
-    BusMessage m;
-    SetLength(m, 8);
-    m.data.fill(0xA5);
+    BusMessage message;
+    SetLength(message, 8);
+    message.data.fill(0xA5);
 
     for (const uint16_t length : { uint16_t(0), uint16_t(65), uint16_t(1000) })
     {
         CAPTURE(length);
-        CHECK(ExtractRawSignal(m, 0, length, true) == 0);
-        CHECK(ExtractRawSignal(m, 0, length, false) == 0);
+        CHECK(ExtractRawSignal(message, 0, length, true) == 0);
+        CHECK(ExtractRawSignal(message, 0, length, false) == 0);
 
-        BusMessage copy = m;
+        BusMessage copy = message;
         InjectRawSignal(copy, 0, length, true, ~0ULL);
         InjectRawSignal(copy, 0, length, false, ~0ULL);
-        CHECK(copy.data == m.data);
+        CHECK(copy.data == message.data);
     }
 
-    CHECK(ExtractRawSignal(m, 512, 8, true) == 0);
-    CHECK(ExtractRawSignal(m, 512, 8, false) == 0);
+    CHECK(ExtractRawSignal(message, 512, 8, true) == 0);
+    CHECK(ExtractRawSignal(message, 512, 8, false) == 0);
 }
 
 // InjectRawSignal must not write outside the frame's declared length.
@@ -310,17 +310,17 @@ TEST_CASE("inject clips at len")
     for (const bool big_endian : { true, false })
     {
         CAPTURE(big_endian);
-        BusMessage m;
-        SetLength(m, 2);
-        m.data[2] = 0x11;   // beyond len
+        BusMessage message;
+        SetLength(message, 2);
+        message.data[2] = 0x11;   // beyond len
 
         // A 32-bit signal from byte 0 spans bytes 0..3 in either byte order.
-        InjectRawSignal(m, ToInternalStartBit(big_endian ? 7 : 0, big_endian), 32, big_endian, 0xFFFFFFFFULL);
+        InjectRawSignal(message, ToInternalStartBit(big_endian ? 7 : 0, big_endian), 32, big_endian, 0xFFFFFFFFULL);
 
-        CHECK(m.data[0] == 0xFF);
-        CHECK(m.data[1] == 0xFF);
-        CHECK(m.data[2] == 0x11);   // untouched
-        CHECK(m.data[3] == 0x00);
+        CHECK(message.data[0] == 0xFF);
+        CHECK(message.data[1] == 0xFF);
+        CHECK(message.data[2] == 0x11);   // untouched
+        CHECK(message.data[3] == 0x00);
     }
 }
 
@@ -374,25 +374,25 @@ TEST_CASE("every start bit and a spread of lengths, both byte orders: inject and
         {
             for (uint16_t start = 0; start + length <= 512; ++start)
             {
-                BusMessage m;
-                SetLength(m, 64);
-                for (auto& b : m.data)
+                BusMessage message;
+                SetLength(message, 64);
+                for (auto& byte : message.data)
                 {
-                    b = static_cast<uint8_t>(next());
+                    byte = static_cast<uint8_t>(next());
                 }
                 const uint64_t mask = length == 64 ? ~0ULL : (1ULL << length) - 1;
                 const uint64_t value = next() & mask;
-                std::array<uint8_t, 64> expected = m.data;
+                std::array<uint8_t, 64> expected = message.data;
                 OracleInject(expected, start, length, big_endian, value);
-                InjectRawSignal(m, start, length, big_endian, value);
-                if (m.data != expected || ExtractRawSignal(m, start, length, big_endian) != value
-                    || OracleExtract(m.data, start, length, big_endian) != value)
+                InjectRawSignal(message, start, length, big_endian, value);
+                if (message.data != expected || ExtractRawSignal(message, start, length, big_endian) != value
+                    || OracleExtract(message.data, start, length, big_endian) != value)
                 {
                     CAPTURE(big_endian);
                     CAPTURE(length);
                     CAPTURE(start);
-                    CHECK(m.data == expected);
-                    CHECK(ExtractRawSignal(m, start, length, big_endian) == value);
+                    CHECK(message.data == expected);
+                    CHECK(ExtractRawSignal(message, start, length, big_endian) == value);
                 }
                 ++checked;
             }

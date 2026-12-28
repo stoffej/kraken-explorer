@@ -7,32 +7,32 @@
 #include "drivers/driver.h"
 #include "drivers/kvaser_canlib.h"
 
-extern const DriverOps kVaserDriver;
+extern const DriverOps kKvaserDriver;
 
 // Without linuxcan's libcanlib the driver must be a quiet no-op: no channels, a failed open, no
 // crash. With it (a developer box with the SDK), every function the driver needs must resolve.
 TEST_CASE("Kvaser driver with or without libcanlib")
 {
-    const Canlib* cl = canlib_load();
-    CHECK(canlib_load() == cl); // loaded once
+    const Canlib* canlib = canlib_load();
+    CHECK(canlib_load() == canlib); // loaded once
     std::vector<IfaceInfo> infos;
-    kVaserDriver.enumerate(infos);
-    if (cl == nullptr)
+    kKvaserDriver.enumerate(infos);
+    if (canlib == nullptr)
     {
         CHECK(infos.empty());
         Iface iface;
-        iface.ops = &kVaserDriver;
+        iface.ops = &kKvaserDriver;
         iface.info.name = "Kvaser Leaf (ch0)";
-        CHECK_FALSE(kVaserDriver.open(iface, IfaceConfig{}));
+        CHECK_FALSE(kKvaserDriver.open(iface, IfaceConfig{}));
         return;
     }
-    CHECK(cl->canOpenChannel != nullptr);
-    CHECK(cl->canSetBusParamsFd != nullptr);
-    CHECK(cl->canReadWait != nullptr);
-    for (const IfaceInfo& i : infos)
+    CHECK(canlib->canOpenChannel != nullptr);
+    CHECK(canlib->canSetBusParamsFd != nullptr);
+    CHECK(canlib->canReadWait != nullptr);
+    for (const IfaceInfo& info : infos)
     {
-        CHECK(i.name.ends_with(")"));
-        CHECK_FALSE(i.bitrates.empty());
+        CHECK(info.name.ends_with(")"));
+        CHECK_FALSE(info.bitrates.empty());
     }
 }
 

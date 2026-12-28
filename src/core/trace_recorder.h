@@ -93,23 +93,23 @@ struct Recorder
 [[nodiscard]] std::string RecorderFileName(const RecordingConfig& config, std::chrono::local_seconds start, int index);
 
 // Arming while `measurement_running` starts recording immediately; disarming stops it.
-void RecorderSetArmed(Recorder& r, bool armed, bool measurement_running);
+void RecorderSetArmed(Recorder& recorder, bool armed, bool measurement_running);
 
 // Called before the listeners start / after they have finished, so no frame at
 // either end of a measurement is missed.
-void RecorderMeasurementStarting(Recorder& r);
-void RecorderMeasurementStopped(Recorder& r);
+void RecorderMeasurementStarting(Recorder& recorder);
+void RecorderMeasurementStopped(Recorder& recorder);
 // The measurement that RecorderMeasurementStarting began never started (no interface opened):
 // the recording file, empty, is removed and the arming kept, as if Start had not been pressed.
-void RecorderMeasurementAborted(Recorder& r);
+void RecorderMeasurementAborted(Recorder& recorder);
 
 // Thread-safe.
-void RecorderEnqueue(Recorder& r, const BusMessage& m);
-inline void RecorderRxConsumer(void* user, const BusMessage& m)
+void RecorderEnqueue(Recorder& recorder, const BusMessage& message);
+inline void RecorderRxConsumer(void* user, const BusMessage& message)
 {
-    RecorderEnqueue(*static_cast<Recorder*>(user), m);
+    RecorderEnqueue(*static_cast<Recorder*>(user), message);
 }
 
 // Writes the queued frames in time order, all but the newest kReorderWindow (written by the
 // next drain or at the end of the recording). Main thread, every Recorder::kDrainInterval.
-void RecorderDrain(Recorder& r);
+void RecorderDrain(Recorder& recorder);

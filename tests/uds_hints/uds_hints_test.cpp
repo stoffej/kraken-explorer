@@ -70,20 +70,20 @@ TEST_CASE("DID, routine, security")
 
 TEST_CASE("raw")
 {
-    const auto h = [](std::initializer_list<uint8_t> b) { return UdsHintRaw(std::vector<uint8_t>(b)); };
-    CHECK(h({0x22, 0xF1, 0x90}).empty());
-    CHECK(h({0x22, 0xF1, 0x90, 0xF1, 0x8C}).empty());
-    CHECK(!h({0x22, 0xF1}).empty());
-    CHECK(!h({0x22, 0xF1, 0x90, 0xF1}).empty());
-    CHECK(h({0x10, 0x03}).empty());
-    CHECK(!h({0x10}).empty());
-    CHECK(!h({0x10, 0x03, 0x00}).empty());
-    CHECK(h({0x62, 0xF1, 0x90}).find("request 22") != std::string::npos);
-    CHECK(!h({0x7F, 0x22, 0x31}).empty());
-    CHECK(h({0x27, 0x01}).empty());
-    CHECK(!h({0x27, 0x02}).empty());
-    CHECK(h({0x27, 0x02, 0xAB}).empty());
-    CHECK(h({0x31, 0x01, 0x02, 0x03}).empty());
-    CHECK(!h({0x31, 0x01, 0x02}).empty());
-    CHECK(h({0xAA, 0xBB}).empty()); // unknown service: no rule
+    const auto hint = [](std::initializer_list<uint8_t> bytes) { return UdsHintRaw(std::vector<uint8_t>(bytes)); };
+    CHECK(hint({0x22, 0xF1, 0x90}).empty());
+    CHECK(hint({0x22, 0xF1, 0x90, 0xF1, 0x8C}).empty());
+    CHECK(!hint({0x22, 0xF1}).empty());
+    CHECK(!hint({0x22, 0xF1, 0x90, 0xF1}).empty());
+    CHECK(hint({0x10, 0x03}).empty());
+    CHECK(!hint({0x10}).empty());
+    CHECK(!hint({0x10, 0x03, 0x00}).empty());
+    CHECK(hint({0x62, 0xF1, 0x90}).find("request 22") != std::string::npos);
+    CHECK(!hint({0x7F, 0x22, 0x31}).empty());
+    CHECK(hint({0x27, 0x01}).empty());
+    CHECK(!hint({0x27, 0x02}).empty());
+    CHECK(hint({0x27, 0x02, 0xAB}).empty());
+    CHECK(hint({0x31, 0x01, 0x02, 0x03}).empty());
+    CHECK(!hint({0x31, 0x01, 0x02}).empty());
+    CHECK(hint({0xAA, 0xBB}).empty()); // unknown service: no rule
 }

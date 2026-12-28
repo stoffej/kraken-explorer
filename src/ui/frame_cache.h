@@ -94,9 +94,9 @@ struct FrameCache
     std::vector<std::string> channels;
 };
 
-[[nodiscard]] inline BusMessage FrameCacheFrame(const FrameCache& c, uint64_t i) noexcept
+[[nodiscard]] inline BusMessage FrameCacheFrame(const FrameCache& cache, uint64_t i) noexcept
 {
-    return FrameCacheDecode(c.recs[i], c.overflow);
+    return FrameCacheDecode(cache.recs[i], cache.overflow);
 }
 
 // $XDG_CACHE_HOME/kraken-explorer/<hash of the path>.kfc (~/.cache without XDG).
@@ -125,10 +125,10 @@ void FrameCacheWaitSaved();
 inline constexpr uint64_t kFrameCacheMaxBytes = uint64_t{32} << 30; // ponytail: fixed cap, a setting could expose it
 void FrameCachePrune(const std::filesystem::path& dir, uint64_t max_bytes, const std::filesystem::path& keep);
 
-void FrameCacheClose(FrameCache& c);
+void FrameCacheClose(FrameCache& cache);
 
 
 // The frame indices (time order) of every cache row whose frames decode to `msg` in `setup`:
 // one row's list copied, several rows' lists merged. Empty when none.
-[[nodiscard]] std::vector<uint32_t> FrameCacheMessageFrames(const FrameCache& c, const Setup& setup, const CanDbMessage* msg);
+[[nodiscard]] std::vector<uint32_t> FrameCacheMessageFrames(const FrameCache& cache, const Setup& setup, const CanDbMessage* msg);
 

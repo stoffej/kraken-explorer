@@ -20,9 +20,9 @@ namespace
 [[nodiscard]] uint8_t ReferenceCrc8h2f(std::string_view data)
 {
     uint8_t crc = 0xFF;
-    for (const char c : data)
+    for (const char byte : data)
     {
-        crc ^= static_cast<uint8_t>(c);
+        crc ^= static_cast<uint8_t>(byte);
         for (int bit = 0; bit < 8; ++bit)
         {
             crc = (crc & 0x80u) ? static_cast<uint8_t>((crc << 1) ^ 0x2Fu) : static_cast<uint8_t>(crc << 1);
@@ -33,7 +33,7 @@ namespace
 
 [[nodiscard]] BusMessage MessageFromHex(std::string_view hex)
 {
-    const auto nibble = [](char c) { return static_cast<uint8_t>(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10); };
+    const auto nibble = [](char digit) { return static_cast<uint8_t>(digit <= '9' ? digit - '0' : (digit | 0x20) - 'a' + 10); };
     BusMessage msg;
     for (size_t i = 0; i + 1 < hex.size(); i += 2)
     {
@@ -52,9 +52,9 @@ TEST_CASE("spec check value")
 {
     constexpr std::string_view kInput = "123456789";
     uint8_t crc = 0xFF;
-    for (const char c : kInput)
+    for (const char byte : kInput)
     {
-        crc = Crc8h2fByte(crc, static_cast<uint8_t>(c));
+        crc = Crc8h2fByte(crc, static_cast<uint8_t>(byte));
     }
     CHECK(static_cast<uint8_t>(crc ^ 0xFFu) == 0xDF);
     CHECK(ReferenceCrc8h2f(kInput) == 0xDF);
@@ -97,10 +97,10 @@ TEST_CASE("profile 2 crc")
         {.name = "high data id", .payload_hex = "000ADEADBEEF0011", .data_id = 0xBEEF, .expected = 0x8A},
         {.name = "minimum dlc 2", .payload_hex = "0005", .data_id = 0x0042, .expected = 0x33},
     };
-    for (const auto& r : kRows)
+    for (const auto& row : kRows)
     {
-        CAPTURE(r.name);
-        CHECK(E2eP2ComputeCrc(MessageFromHex(r.payload_hex), r.data_id) == r.expected);
+        CAPTURE(row.name);
+        CHECK(E2eP2ComputeCrc(MessageFromHex(row.payload_hex), row.data_id) == row.expected);
     }
 }
 

@@ -36,9 +36,9 @@ std::string Frame(bool focus_field = false)
     return text;
 }
 
-void Type(ImWchar c)
+void Type(ImWchar character)
 {
-    ImGui::GetIO().AddInputCharacter(c);
+    ImGui::GetIO().AddInputCharacter(character);
 }
 
 } // namespace

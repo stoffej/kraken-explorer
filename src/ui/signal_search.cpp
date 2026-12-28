@@ -60,9 +60,9 @@ void RebuildEntries(SignalSearch& search, const Setup& setup, const SignalSeen* 
     }
 }
 
-const std::string& UnitOf(const SignalEntry& e)
+const std::string& UnitOf(const SignalEntry& entry)
 {
-    return e.can_sig != nullptr ? e.can_sig->unit : e.lin_sig->unit;
+    return entry.can_sig != nullptr ? entry.can_sig->unit : entry.lin_sig->unit;
 }
 
 } // namespace
@@ -80,18 +80,18 @@ int RecencyBonus(const std::string& label)
     return it == g_recent.end() ? 0 : static_cast<int>(g_recent.size() - static_cast<std::size_t>(it - g_recent.begin()));
 }
 
-const SignalEntry* Picked(const SignalEntry* e)
+const SignalEntry* Picked(const SignalEntry* entry)
 {
-    if (e != nullptr)
+    if (entry != nullptr)
     {
-        std::erase(g_recent, e->label);
-        g_recent.push_back(e->label);
+        std::erase(g_recent, entry->label);
+        g_recent.push_back(entry->label);
         if (g_recent.size() > 16)
         {
             g_recent.erase(g_recent.begin());
         }
     }
-    return e;
+    return entry;
 }
 
 } // namespace
@@ -140,8 +140,8 @@ void SignalSeenUpdate(SignalSeen& seen, const Trace& trace, const FrameCache* ca
         // only the first one's kind is seen; scan the row's frames if such logs turn up.
         for (const FrameCacheRow& row : cache->rows)
         {
-            const FrameCacheRec& r = cache->recs[cache->row_frames[row.first]];
-            note(r.type, r.id, r.flags, r.errors);
+            const FrameCacheRec& frame_cache_rec = cache->recs[cache->row_frames[row.first]];
+            note(frame_cache_rec.type, frame_cache_rec.id, frame_cache_rec.flags, frame_cache_rec.errors);
         }
     }
     else if (!trace.file.empty())
@@ -149,16 +149,16 @@ void SignalSeenUpdate(SignalSeen& seen, const Trace& trace, const FrameCache* ca
         // File view: the 32-byte records in place, no payload decode.
         for (uint64_t i = seen.scanned; i < trace.end; ++i)
         {
-            const FrameCacheRec& r = trace.file[i - trace.begin];
-            note(r.type, r.id, r.flags, r.errors);
+            const FrameCacheRec& frame_cache_rec = trace.file[i - trace.begin];
+            note(frame_cache_rec.type, frame_cache_rec.id, frame_cache_rec.flags, frame_cache_rec.errors);
         }
     }
     else
     {
         for (uint64_t i = seen.scanned; i < trace.end; ++i)
         {
-            const BusMessage m = TraceAt(trace, i);
-            note(m.type, m.id, m.flags, m.errors);
+            const BusMessage message = TraceAt(trace, i);
+            note(message.type, message.id, message.flags, message.errors);
         }
     }
     seen.scanned = trace.end;
@@ -241,72 +241,72 @@ const SignalEntry* SignalSearchInput(SignalSearch& search, const Setup& setup, c
     return nullptr;
 }
 
-const SignalEntry* SignalSearchList(SignalSearch& s)
+const SignalEntry* SignalSearchList(SignalSearch& search)
 {
     const float row_h = ImGui::GetTextLineHeightWithSpacing();
-    const int n = static_cast<int>(s.hits.size());
+    const int hit_count = static_cast<int>(search.hits.size());
     int h_delta = 0;
-    if (HandleVimNav(s.vim, s.selected, n, static_cast<int>(ImGui::GetWindowHeight() / row_h), s.focus_input, h_delta))
+    if (HandleVimNav(search.vim, search.selected, hit_count, static_cast<int>(ImGui::GetWindowHeight() / row_h), search.focus_input, h_delta))
     {
-        s.scroll_to_selected = true;
+        search.scroll_to_selected = true;
     }
-    if (s.selected < 0 || s.selected >= n)
+    if (search.selected < 0 || search.selected >= hit_count)
     {
-        s.scroll_to_selected = false;
+        search.scroll_to_selected = false;
     }
-    if (s.hits.empty())
+    if (search.hits.empty())
     {
         ImGui::TextDisabled("No matching signal");
         return nullptr;
     }
     const SignalEntry* chosen = nullptr;
     // Same focus rule as the j/k above (vim_nav): Enter takes the row they moved to.
-    if (s.selected >= 0 && s.selected < n && !ImGui::GetIO().WantTextInput
+    if (search.selected >= 0 && search.selected < hit_count && !ImGui::GetIO().WantTextInput
         && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy)
         && ImGui::IsKeyPressed(ImGuiKey_Enter, false))
     {
-        chosen = &s.entries[static_cast<std::size_t>(s.hits[static_cast<std::size_t>(s.selected)].entry)];
+        chosen = &search.entries[static_cast<std::size_t>(search.hits[static_cast<std::size_t>(search.selected)].entry)];
     }
     const ImU32 text_col = ImGui::GetColorU32(ImGuiCol_Text);
     const ImU32 match_col = ImGui::GetColorU32(ImGuiCol_CheckMark); // theme accent
     const ImU32 unit_col = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
     ImGuiListClipper clipper;
-    clipper.Begin(n, row_h);
-    if (s.scroll_to_selected)
+    clipper.Begin(hit_count, row_h);
+    if (search.scroll_to_selected)
     {
-        clipper.IncludeItemByIndex(s.selected); // submitted even off-screen, so it can be scrolled to
+        clipper.IncludeItemByIndex(search.selected); // submitted even off-screen, so it can be scrolled to
     }
     while (clipper.Step())
     {
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
         {
-            const SignalEntry& e = s.entries[static_cast<std::size_t>(s.hits[static_cast<std::size_t>(row)].entry)];
+            const SignalEntry& e = search.entries[static_cast<std::size_t>(search.hits[static_cast<std::size_t>(row)].entry)];
             ImGui::PushID(row);
-            if (ImGui::Selectable("##hit", row == s.selected, ImGuiSelectableFlags_AllowDoubleClick))
+            if (ImGui::Selectable("##hit", row == search.selected, ImGuiSelectableFlags_AllowDoubleClick))
             {
-                s.selected = row;
+                search.selected = row;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                 {
                     chosen = &e;
                 }
             }
             ImGui::PopID();
-            if (row == s.selected && std::exchange(s.scroll_to_selected, false))
+            if (row == search.selected && std::exchange(search.scroll_to_selected, false))
             {
                 ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY); // as little as it takes
             }
             // The label in runs: matched characters in the accent colour, the rest as text.
-            static_cast<void>(FuzzyScore(s.query, e.label, &s.positions));
+            static_cast<void>(FuzzyScore(search.query, e.label, &search.positions));
             ImVec2 pos = ImGui::GetItemRectMin();
             const auto put = [&](ImU32 col, const char* begin, const char* end)
             {
-                dl->AddText(pos, col, begin, end);
+                draw_list->AddText(pos, col, begin, end);
                 pos.x += ImGui::CalcTextSize(begin, end).x;
             };
             const char* text = e.label.data();
             std::size_t next = 0;
-            const auto matched = [&](std::size_t i) { return next < s.positions.size() && static_cast<std::size_t>(s.positions[next]) == i; };
+            const auto matched = [&](std::size_t i) { return next < search.positions.size() && static_cast<std::size_t>(search.positions[next]) == i; };
             for (std::size_t i = 0; i < e.label.size();)
             {
                 const bool match = matched(i);

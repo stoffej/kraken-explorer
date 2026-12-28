@@ -28,41 +28,41 @@ struct List
 constexpr int kRows = 100;
 constexpr int kPage = 20;
 
-void Frame(List& l)
+void Frame(List& list)
 {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({400, 400});
     ImGui::Begin("List");
-    HandleVimNav(l.vim, l.selected, kRows, kPage, l.focus_search, l.h);
-    if (l.with_input)
+    HandleVimNav(list.vim, list.selected, kRows, kPage, list.focus_search, list.h);
+    if (list.with_input)
     {
-        if (l.focus_input)
+        if (list.focus_input)
         {
             ImGui::SetKeyboardFocusHere();
-            l.focus_input = false;
+            list.focus_input = false;
         }
-        ImGui::InputText("##filter", l.text.data(), l.text.size());
+        ImGui::InputText("##filter", list.text.data(), list.text.size());
     }
     ImGui::End();
     ImGui::EndFrame();
 }
 
-void Type(List& l, ImWchar c)
+void Type(List& list, ImWchar character)
 {
-    ImGui::GetIO().AddInputCharacter(c);
-    Frame(l);
+    ImGui::GetIO().AddInputCharacter(character);
+    Frame(list);
 }
 
-void Ctrl(List& l, ImGuiKey key)
+void Ctrl(List& list, ImGuiKey key)
 {
     ImGuiIO& io = ImGui::GetIO();
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddKeyEvent(key, true);
-    Frame(l);
+    Frame(list);
     io.AddKeyEvent(key, false);
     io.AddKeyEvent(ImGuiMod_Ctrl, false);
-    Frame(l);
+    Frame(list);
 }
 
 } // namespace
@@ -70,117 +70,117 @@ void Ctrl(List& l, ImGuiKey key)
 TEST_CASE("list motions: j k gg G Ctrl+d/u/f/b, clamped to the rows")
 {
     const UiTest ui;
-    List l;
-    Frame(l); // the new window takes focus
-    Type(l, 'j');
-    CHECK(l.selected == 1);
-    Type(l, 'j');
-    Type(l, 'k');
-    CHECK(l.selected == 1);
-    Type(l, 'k');
-    Type(l, 'k');
-    CHECK(l.selected == 0); // clamped
-    Type(l, 'G');
-    CHECK(l.selected == kRows - 1);
-    Type(l, 'j');
-    CHECK(l.selected == kRows - 1);
-    Type(l, 'g');
-    CHECK(l.selected == kRows - 1); // one g waits
-    Type(l, 'g');
-    CHECK(l.selected == 0);
-    Ctrl(l, ImGuiKey_D);
-    CHECK(l.selected == kPage / 2);
-    Ctrl(l, ImGuiKey_F);
-    CHECK(l.selected == kPage / 2 + kPage);
-    Ctrl(l, ImGuiKey_B);
-    Ctrl(l, ImGuiKey_U);
-    CHECK(l.selected == 0);
-    Type(l, 'G');
-    Ctrl(l, ImGuiKey_F);
-    CHECK(l.selected == kRows - 1);
+    List list;
+    Frame(list); // the new window takes focus
+    Type(list, 'j');
+    CHECK(list.selected == 1);
+    Type(list, 'j');
+    Type(list, 'k');
+    CHECK(list.selected == 1);
+    Type(list, 'k');
+    Type(list, 'k');
+    CHECK(list.selected == 0); // clamped
+    Type(list, 'G');
+    CHECK(list.selected == kRows - 1);
+    Type(list, 'j');
+    CHECK(list.selected == kRows - 1);
+    Type(list, 'g');
+    CHECK(list.selected == kRows - 1); // one g waits
+    Type(list, 'g');
+    CHECK(list.selected == 0);
+    Ctrl(list, ImGuiKey_D);
+    CHECK(list.selected == kPage / 2);
+    Ctrl(list, ImGuiKey_F);
+    CHECK(list.selected == kPage / 2 + kPage);
+    Ctrl(list, ImGuiKey_B);
+    Ctrl(list, ImGuiKey_U);
+    CHECK(list.selected == 0);
+    Type(list, 'G');
+    Ctrl(list, ImGuiKey_F);
+    CHECK(list.selected == kRows - 1);
 }
 
 TEST_CASE("gg needs both g within 0.5 s; j between them cancels")
 {
     const UiTest ui;
-    List l;
-    l.selected = 50;
-    Frame(l);
-    Type(l, 'g');
+    List list;
+    list.selected = 50;
+    Frame(list);
+    Type(list, 'g');
     for (int i = 0; i < 40; ++i) // 0.67 s
     {
-        Frame(l);
+        Frame(list);
     }
-    Type(l, 'g');
-    CHECK(l.selected == 50);
-    Type(l, 'j');
-    Type(l, 'g');
-    CHECK(l.selected == 51);
-    Type(l, 'g');
-    CHECK(l.selected == 0);
+    Type(list, 'g');
+    CHECK(list.selected == 50);
+    Type(list, 'j');
+    Type(list, 'g');
+    CHECK(list.selected == 51);
+    Type(list, 'g');
+    CHECK(list.selected == 0);
 }
 
 TEST_CASE("h / l and / are reported to the caller")
 {
     const UiTest ui;
-    List l;
-    Frame(l);
-    Type(l, 'h');
-    CHECK(l.h == -1);
-    Type(l, 'l');
-    Type(l, 'l');
-    CHECK(l.h == 1);
-    CHECK_FALSE(l.focus_search);
-    Type(l, '/');
-    CHECK(l.focus_search);
-    CHECK(l.selected == 0);
+    List list;
+    Frame(list);
+    Type(list, 'h');
+    CHECK(list.h == -1);
+    Type(list, 'l');
+    Type(list, 'l');
+    CHECK(list.h == 1);
+    CHECK_FALSE(list.focus_search);
+    Type(list, '/');
+    CHECK(list.focus_search);
+    CHECK(list.selected == 0);
 }
 
 TEST_CASE("nothing happens while a text field has the keyboard")
 {
     const UiTest ui;
-    List l;
-    l.with_input = true;
-    l.focus_input = true;
+    List list;
+    list.with_input = true;
+    list.focus_input = true;
     for (int i = 0; i < 3; ++i)
     {
-        Frame(l);
+        Frame(list);
     }
     REQUIRE(ImGui::GetIO().WantTextInput);
-    Type(l, 'j');
-    Type(l, 'G');
-    Ctrl(l, ImGuiKey_D);
-    CHECK(l.selected == 0);
-    CHECK(std::string_view(l.text.data()) == "jG"); // the field got the letters instead
+    Type(list, 'j');
+    Type(list, 'G');
+    Ctrl(list, ImGuiKey_D);
+    CHECK(list.selected == 0);
+    CHECK(std::string_view(list.text.data()) == "jG"); // the field got the letters instead
 }
 
 TEST_CASE("copy menu: y copies the whole row, the column's letter copies that column")
 {
     const UiTest ui;
-    VimNav v;
+    VimNav nav;
     const std::vector<VimYankItem> items = {{"Row", "1\t2\t3"}, {"Rx Frames", "1"}, {"Rx Errors", "2"}, {"Rx Overrun", "3"}};
     const auto draw = [&]
     {
         ImGui::NewFrame();
         ImGui::Begin("List");
-        VimYankMenu(v, items);
+        VimYankMenu(nav, items);
         ImGui::End();
         ImGui::EndFrame();
     };
     draw();
-    v.yank_menu = 1;
+    nav.yank_menu = 1;
     draw();
-    CHECK(v.yank_menu == 2);
+    CHECK(nav.yank_menu == 2);
     ImGui::GetIO().AddInputCharacter('x'); // Rx Frames took r, so Rx Errors got x
     draw();
-    CHECK(v.yank_menu == 0);
+    CHECK(nav.yank_menu == 0);
     CHECK(std::string_view(ImGui::GetClipboardText()) == "2");
-    v.yank_menu = 1;
+    nav.yank_menu = 1;
     draw();
     ImGui::GetIO().AddInputCharacter('o');
     draw();
     CHECK(std::string_view(ImGui::GetClipboardText()) == "3");
-    v.yank_menu = 1;
+    nav.yank_menu = 1;
     draw();
     ImGui::GetIO().AddInputCharacter('y');
     draw();
@@ -190,38 +190,38 @@ TEST_CASE("copy menu: y copies the whole row, the column's letter copies that co
 TEST_CASE("copy menu opened by a right-click appears at the mouse, and forgets the spot when it closes")
 {
     const UiTest ui;
-    VimNav v;
+    VimNav nav;
     const std::vector<VimYankItem> items = {{"Row", "1\t2"}, {"Time", "1"}, {"Data", "2"}};
     const auto draw = [&]
     {
         ImGui::NewFrame();
         ImGui::Begin("List");
-        VimYankMenu(v, items);
+        VimYankMenu(nav, items);
         ImGui::End();
         ImGui::EndFrame();
     };
     draw();
-    v.yank_x = 321.0f;
-    v.yank_y = 123.0f;
-    v.yank_menu = 1;
+    nav.yank_x = 321.0f;
+    nav.yank_y = 123.0f;
+    nav.yank_menu = 1;
     draw();
     draw();
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(g.OpenPopupStack.Size == 1);
-    REQUIRE(g.OpenPopupStack[0].Window != nullptr);
-    CHECK(g.OpenPopupStack[0].Window->Pos.x == doctest::Approx(321.0f));
-    CHECK(g.OpenPopupStack[0].Window->Pos.y == doctest::Approx(123.0f));
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE(context.OpenPopupStack.Size == 1);
+    REQUIRE(context.OpenPopupStack[0].Window != nullptr);
+    CHECK(context.OpenPopupStack[0].Window->Pos.x == doctest::Approx(321.0f));
+    CHECK(context.OpenPopupStack[0].Window->Pos.y == doctest::Approx(123.0f));
     ImGui::GetIO().AddInputCharacter('d');
     draw();
     CHECK(std::string_view(ImGui::GetClipboardText()) == "2");
-    CHECK(v.yank_menu == 0);
-    CHECK(v.yank_x < 0.0f); // the next 'y' menu sits at the window's bottom again
+    CHECK(nav.yank_menu == 0);
+    CHECK(nav.yank_x < 0.0f); // the next 'y' menu sits at the window's bottom again
 }
 
 TEST_CASE("a right-click on a row arms the copy menu at the mouse; a left-click or a miss does not")
 {
     const UiTest ui;
-    VimNav v;
+    VimNav nav;
     ImGuiIO& io = ImGui::GetIO();
     bool armed = false;
     const auto draw = [&]
@@ -231,40 +231,40 @@ TEST_CASE("a right-click on a row arms the copy menu at the mouse; a left-click 
         ImGui::SetNextWindowSize({300, 200});
         ImGui::Begin("List");
         ImGui::Selectable("row", false);
-        armed = VimYankRightClick(v);
+        armed = VimYankRightClick(nav);
         ImGui::End();
         ImGui::EndFrame();
     };
     draw();
-    const ImGuiWindow* w = ImGui::FindWindowByName("List");
-    REQUIRE(w != nullptr);
-    const ImVec2 at(w->Pos.x + 40.0f, w->Pos.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y + 4.0f);
-    io.AddMousePosEvent(at.x, at.y);
+    const ImGuiWindow* window = ImGui::FindWindowByName("List");
+    REQUIRE(window != nullptr);
+    const ImVec2 click_pos(window->Pos.x + 40.0f, window->Pos.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y + 4.0f);
+    io.AddMousePosEvent(click_pos.x, click_pos.y);
     draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
     draw();
     CHECK_FALSE(armed);
-    CHECK(v.yank_menu == 0);
+    CHECK(nav.yank_menu == 0);
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
     draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
     draw();
     CHECK(armed);
-    CHECK(v.yank_menu == 1);
-    CHECK(v.yank_x == doctest::Approx(at.x));
-    CHECK(v.yank_y == doctest::Approx(at.y));
+    CHECK(nav.yank_menu == 1);
+    CHECK(nav.yank_x == doctest::Approx(click_pos.x));
+    CHECK(nav.yank_y == doctest::Approx(click_pos.y));
     // Off the row: nothing.
-    v = VimNav{};
-    io.AddMousePosEvent(at.x, at.y + 120.0f);
+    nav = VimNav{};
+    io.AddMousePosEvent(click_pos.x, click_pos.y + 120.0f);
     draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
     draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
     draw();
     CHECK_FALSE(armed);
-    CHECK(v.yank_menu == 0);
+    CHECK(nav.yank_menu == 0);
 }
 
 TEST_CASE("shared table copy menu: a right-click on a plain row, or after its Selectable, copies its columns")
@@ -305,15 +305,15 @@ TEST_CASE("shared table copy menu: a right-click on a plain row, or after its Se
         ImGui::EndFrame();
     };
     draw();
-    const ImGuiWindow* w = ImGui::FindWindowByName("Table");
-    REQUIRE(w != nullptr);
+    const ImGuiWindow* window = ImGui::FindWindowByName("Table");
+    REQUIRE(window != nullptr);
     // Sweep down the window right-clicking: every menu that opens gets `keys[n]`, and what lands on
     // the clipboard is collected. Three rows (other, a1, a2) stack from the top.
     const char keys[] = {'y', 'y', 'b'};
     std::vector<std::string> got;
-    for (float y = w->Pos.y + 2.0f; y < w->Pos.y + w->Size.y && got.size() < 3; y += 3.0f)
+    for (float y = window->Pos.y + 2.0f; y < window->Pos.y + window->Size.y && got.size() < 3; y += 3.0f)
     {
-        io.AddMousePosEvent(w->Pos.x + 30.0f, y);
+        io.AddMousePosEvent(window->Pos.x + 30.0f, y);
         draw();
         io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
         draw();
@@ -386,14 +386,14 @@ TEST_CASE("Ctrl+w l focuses the window to the right of the same tab")
         window("A###A@7", 0);            // last: focused on appearing
         ImGui::EndFrame();
     };
-    VimNav v;
+    VimNav nav;
     ImGuiIO& io = ImGui::GetIO();
-    io.UserData = &v;
+    io.UserData = &nav;
     draw();
     draw();
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(g.NavWindow != nullptr);
-    REQUIRE(std::string_view(g.NavWindow->Name) == "A###A@7");
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE(context.NavWindow != nullptr);
+    REQUIRE(std::string_view(context.NavWindow->Name) == "A###A@7");
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddKeyEvent(ImGuiKey_W, true);
     draw();
@@ -403,7 +403,7 @@ TEST_CASE("Ctrl+w l focuses the window to the right of the same tab")
     io.AddInputCharacter('l');
     draw();
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "B###B@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "B###B@7");
     io.AddKeyEvent(ImGuiMod_Ctrl, true); // Ctrl+w Ctrl+l: nothing further right in this tab
     io.AddKeyEvent(ImGuiKey_W, true);
     draw();
@@ -413,7 +413,7 @@ TEST_CASE("Ctrl+w l focuses the window to the right of the same tab")
     io.AddKeyEvent(ImGuiKey_L, false);
     io.AddKeyEvent(ImGuiMod_Ctrl, false);
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "B###B@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "B###B@7");
 }
 
 TEST_CASE("Shift+h / Shift+l focus the window left / right without Ctrl+w")
@@ -432,27 +432,27 @@ TEST_CASE("Shift+h / Shift+l focus the window left / right without Ctrl+w")
         window("A###A@7", 0); // last: focused on appearing
         ImGui::EndFrame();
     };
-    VimNav v;
+    VimNav nav;
     ImGuiIO& io = ImGui::GetIO();
-    io.UserData = &v;
+    io.UserData = &nav;
     draw();
     draw();
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(std::string_view(g.NavWindow->Name) == "A###A@7");
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE(std::string_view(context.NavWindow->Name) == "A###A@7");
     io.AddKeyEvent(ImGuiMod_Shift, true);
     io.AddInputCharacter('L');
     draw();
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "B###B@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "B###B@7");
     io.AddInputCharacter('H');
     draw();
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "A###A@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "A###A@7");
     io.AddKeyEvent(ImGuiMod_Shift, false);
     io.AddInputCharacter('L'); // no Shift held (e.g. Caps Lock): not a window move
     draw();
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "A###A@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "A###A@7");
 }
 
 TEST_CASE("Ctrl+w l moves between docked windows (the default layout docks everything)")
@@ -485,17 +485,17 @@ TEST_CASE("Ctrl+w l moves between docked windows (the default layout docks every
         ImGui::End();
         ImGui::EndFrame();
     };
-    VimNav v;
+    VimNav nav;
     ImGuiIO& io = ImGui::GetIO();
-    io.UserData = &v;
+    io.UserData = &nav;
     draw();
     draw();
     draw();
     ImGui::SetWindowFocus("A###A@7");
     draw();
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(g.NavWindow != nullptr);
-    REQUIRE(std::string_view(g.NavWindow->Name) == "A###A@7");
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE(context.NavWindow != nullptr);
+    REQUIRE(std::string_view(context.NavWindow->Name) == "A###A@7");
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddKeyEvent(ImGuiKey_W, true);
     draw();
@@ -505,7 +505,7 @@ TEST_CASE("Ctrl+w l moves between docked windows (the default layout docks every
     io.AddInputCharacter('l');
     draw();
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "B###B@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "B###B@7");
 }
 
 TEST_CASE("Ctrl+w h reaches a docked window whose node hides its tab bar (the Trace pane)")
@@ -539,16 +539,16 @@ TEST_CASE("Ctrl+w h reaches a docked window whose node hides its tab bar (the Tr
         ImGui::End();
         ImGui::EndFrame();
     };
-    VimNav v;
+    VimNav nav;
     ImGuiIO& io = ImGui::GetIO();
-    io.UserData = &v;
+    io.UserData = &nav;
     draw();
     draw();
     draw();
     ImGui::SetWindowFocus("Graph###Graph@7");
     draw();
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(std::string_view(g.NavWindow->Name) == "Graph###Graph@7");
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE(std::string_view(context.NavWindow->Name) == "Graph###Graph@7");
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddKeyEvent(ImGuiKey_W, true);
     draw();
@@ -558,5 +558,5 @@ TEST_CASE("Ctrl+w h reaches a docked window whose node hides its tab bar (the Tr
     io.AddInputCharacter('h');
     draw();
     draw();
-    CHECK(std::string_view(g.NavWindow->Name) == "Trace###Trace@7");
+    CHECK(std::string_view(context.NavWindow->Name) == "Trace###Trace@7");
 }

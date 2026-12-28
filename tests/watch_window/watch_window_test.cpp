@@ -65,22 +65,22 @@ void AddDb(Setup& setup)
     SetupRebuildCache(setup);
 }
 
-void Add(WatchWindow& w, const Setup& setup, std::string_view label)
+void Add(WatchWindow& watch_window, const Setup& setup, std::string_view label)
 {
-    SignalSearchUpdate(w.picker, setup, "");
-    const auto e = std::ranges::find(w.picker.entries, label, &SignalEntry::label);
-    REQUIRE(e != w.picker.entries.end());
-    WatchAdd(w, setup, *e);
+    SignalSearchUpdate(watch_window.picker, setup, "");
+    const auto entry = std::ranges::find(watch_window.picker.entries, label, &SignalEntry::label);
+    REQUIRE(entry != watch_window.picker.entries.end());
+    WatchAdd(watch_window, setup, *entry);
 }
 
 void EngineFrame(Trace& trace, uint8_t speed_lo, uint8_t speed_hi, uint8_t gear)
 {
-    BusMessage m{.id = 0x123};
-    SetLength(m, 8);
-    m.data[2] = speed_lo;
-    m.data[3] = speed_hi;
-    m.data[4] = gear;
-    TraceAppend(trace, std::array{m});
+    BusMessage message{.id = 0x123};
+    SetLength(message, 8);
+    message.data[2] = speed_lo;
+    message.data[3] = speed_hi;
+    message.data[4] = gear;
+    TraceAppend(trace, std::array{message});
 }
 
 } // namespace
@@ -89,36 +89,36 @@ TEST_CASE("values, min / max, count and the changed mark follow the trace")
 {
     Setup setup;
     AddDb(setup);
-    WatchWindow w;
-    Add(w, setup, "Engine.Speed");
-    Add(w, setup, "Engine.Gear");
-    Add(w, setup, "Engine.Speed"); // already listed
-    REQUIRE(w.items.size() == 2);
+    WatchWindow watch_window;
+    Add(watch_window, setup, "Engine.Speed");
+    Add(watch_window, setup, "Engine.Gear");
+    Add(watch_window, setup, "Engine.Speed"); // already listed
+    REQUIRE(watch_window.items.size() == 2);
     Trace trace;
-    WatchIngest(w, setup, trace);
-    CHECK_FALSE(w.items[0].has_value);
+    WatchIngest(watch_window, setup, trace);
+    CHECK_FALSE(watch_window.items[0].has_value);
 
     EngineFrame(trace, 0xB0, 0x36, 1); // 0x36B0 = 14000 -> 3500 rpm
-    WatchIngest(w, setup, trace);
-    CHECK(w.items[0].value == doctest::Approx(3500.0));
-    CHECK_FALSE(w.items[0].changed); // the first value has nothing before it
-    CHECK(w.items[1].raw == 1);
+    WatchIngest(watch_window, setup, trace);
+    CHECK(watch_window.items[0].value == doctest::Approx(3500.0));
+    CHECK_FALSE(watch_window.items[0].changed); // the first value has nothing before it
+    CHECK(watch_window.items[1].raw == 1);
 
     EngineFrame(trace, 0xA0, 0x0F, 1); // 0x0FA0 = 4000 -> 1000 rpm, the gear stays
-    WatchIngest(w, setup, trace);
-    CHECK(w.items[0].value == doctest::Approx(1000.0));
-    CHECK(w.items[0].changed);
-    CHECK(w.items[0].min == doctest::Approx(1000.0));
-    CHECK(w.items[0].max == doctest::Approx(3500.0));
-    CHECK(w.items[0].count == 2);
-    CHECK_FALSE(w.items[1].changed);
-    WatchIngest(w, setup, trace); // nothing new
-    CHECK(w.items[0].count == 2);
+    WatchIngest(watch_window, setup, trace);
+    CHECK(watch_window.items[0].value == doctest::Approx(1000.0));
+    CHECK(watch_window.items[0].changed);
+    CHECK(watch_window.items[0].min == doctest::Approx(1000.0));
+    CHECK(watch_window.items[0].max == doctest::Approx(3500.0));
+    CHECK(watch_window.items[0].count == 2);
+    CHECK_FALSE(watch_window.items[1].changed);
+    WatchIngest(watch_window, setup, trace); // nothing new
+    CHECK(watch_window.items[0].count == 2);
 
     TraceClear(trace);
-    WatchIngest(w, setup, trace);
-    CHECK_FALSE(w.items[0].has_value);
-    CHECK(w.items[0].count == 0);
+    WatchIngest(watch_window, setup, trace);
+    CHECK_FALSE(watch_window.items[0].has_value);
+    CHECK(watch_window.items[0].count == 0);
 }
 
 TEST_CASE("workspace XML round trip keeps the signals, a signal gone from the databases stays listed")
@@ -129,18 +129,18 @@ TEST_CASE("workspace XML round trip keeps the signals, a signal gone from the da
     Add(w, setup, "Engine.Gear");
     w.items.push_back({.network = "Net", .raw_id = 291, .signal = "Gone"});
     pugi::xml_document doc;
-    pugi::xml_node el = doc.append_child("watchwindow");
-    WatchSaveXml(w, el);
-    WatchWindow q;
-    WatchLoadXml(q, el);
-    REQUIRE(q.items.size() == 2);
-    CHECK(q.items[0].network == "Net");
-    CHECK(q.items[0].raw_id == 291);
-    CHECK(q.items[0].signal == "Gear");
+    pugi::xml_node element = doc.append_child("watchwindow");
+    WatchSaveXml(w, element);
+    WatchWindow watch_window;
+    WatchLoadXml(watch_window, element);
+    REQUIRE(watch_window.items.size() == 2);
+    CHECK(watch_window.items[0].network == "Net");
+    CHECK(watch_window.items[0].raw_id == 291);
+    CHECK(watch_window.items[0].signal == "Gear");
     Trace trace;
-    WatchIngest(q, setup, trace);
-    CHECK(q.items[0].sig != nullptr);
-    CHECK(q.items[1].sig == nullptr);
+    WatchIngest(watch_window, setup, trace);
+    CHECK(watch_window.items[0].sig != nullptr);
+    CHECK(watch_window.items[1].sig == nullptr);
 }
 
 TEST_CASE("right-click on a watch row: Copy Value puts the shown value on the clipboard")
@@ -156,20 +156,20 @@ TEST_CASE("right-click on a watch row: Copy Value puts the shown value on the cl
         App app;
         AddDb(app.setup);
         const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
-        WatchWindow& w = app.watch_windows[tab.uid];
-        w.open = true;
-        Add(w, app.setup, "Engine.Speed");
+        WatchWindow& watch_window = app.watch_windows[tab.uid];
+        watch_window.open = true;
+        Add(watch_window, app.setup, "Engine.Speed");
         EngineFrame(app.trace, 0xB0, 0x36, 1);
         const auto frame = [&]
         {
             ImGui::NewFrame();
-            WatchIngest(w, app.setup, app.trace);
-            DrawWatchWindow(app, tab, w);
+            WatchIngest(watch_window, app.setup, app.trace);
+            DrawWatchWindow(app, tab, watch_window);
             ImGui::EndFrame();
         };
         frame();
         frame();
-        REQUIRE(w.items[0].has_value);
+        REQUIRE(watch_window.items[0].has_value);
         // The row's Selectable is the signal's name under PushID(0) in the "##watch" table of the window.
         ImGuiWindow* win = nullptr;
         for (ImGuiWindow* candidate : ImGui::GetCurrentContext()->Windows)
@@ -196,16 +196,16 @@ TEST_CASE("right-click on a watch row: Copy Value puts the shown value on the cl
         io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
         frame();
         frame();
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        REQUIRE(g.OpenPopupStack.Size == 1);
-        REQUIRE(g.OpenPopupStack[0].Window != nullptr);
+        ImGuiContext& context = *ImGui::GetCurrentContext();
+        REQUIRE(context.OpenPopupStack.Size == 1);
+        REQUIRE(context.OpenPopupStack[0].Window != nullptr);
         ImGui::SetClipboardText("");
-        ImGui::ActivateItemByID(ImHashStr("Copy Value", 0, g.OpenPopupStack[0].Window->ID));
+        ImGui::ActivateItemByID(ImHashStr("Copy Value", 0, context.OpenPopupStack[0].Window->ID));
         frame();
         frame();
         const std::string copied = ImGui::GetClipboardText();
         CHECK_FALSE(copied.empty());
-        CHECK(copied == CanSignalFormat(*w.items[0].sig, w.items[0].value)); // 0x36B0 * 0.25 rpm
+        CHECK(copied == CanSignalFormat(*watch_window.items[0].sig, watch_window.items[0].value)); // 0x36B0 * 0.25 rpm
     }
     ImGui::DestroyContext();
 }
@@ -223,22 +223,22 @@ TEST_CASE("the window draws headless: values, a value-table name and an unresolv
         App app;
         AddDb(app.setup);
         const WorkspaceTab& tab = WorkspaceAddTab(app.workspace);
-        WatchWindow& w = app.watch_windows[tab.uid];
-        w.open = true;
-        Add(w, app.setup, "Engine.Speed");
-        Add(w, app.setup, "Engine.Gear");
-        w.items.push_back({.network = "Net", .raw_id = 291, .signal = "Gone"});
+        WatchWindow& watch_window = app.watch_windows[tab.uid];
+        watch_window.open = true;
+        Add(watch_window, app.setup, "Engine.Speed");
+        Add(watch_window, app.setup, "Engine.Gear");
+        watch_window.items.push_back({.network = "Net", .raw_id = 291, .signal = "Gone"});
         EngineFrame(app.trace, 0xB0, 0x36, 1);
         EngineFrame(app.trace, 0xA0, 0x0F, 0);
         for (int i = 0; i < 3; ++i)
         {
             ImGui::NewFrame();
-            WatchIngest(w, app.setup, app.trace);
-            DrawWatchWindow(app, tab, w);
+            WatchIngest(watch_window, app.setup, app.trace);
+            DrawWatchWindow(app, tab, watch_window);
             ImGui::EndFrame();
         }
-        CHECK(w.items[1].changed);
-        CHECK(w.items[2].sig == nullptr);
+        CHECK(watch_window.items[1].changed);
+        CHECK(watch_window.items[2].sig == nullptr);
     }
     ImGui::DestroyContext();
 }

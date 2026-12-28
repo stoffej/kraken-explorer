@@ -48,10 +48,10 @@ TEST_CASE("format from path")
         { "/tmp/run.trc",     TraceFileFormat::kTrc },
         { "run.asc",          TraceFileFormat::kVectorAsc },   // bare name
     };
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.path);
-        CHECK(TraceFormatFromPath(r.path) == r.expected);
+        CAPTURE(row.path);
+        CHECK(TraceFormatFromPath(row.path) == row.expected);
     }
 }
 
@@ -117,10 +117,10 @@ TEST_CASE("format from name")
         { "  asc  ",   TraceFileFormat::kVectorAsc },
         { "\tpcap\n",  TraceFileFormat::kPcap },
     };
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.name);
-        CHECK(TraceFormatFromName(r.name) == r.expected);
+        CAPTURE(row.name);
+        CHECK(TraceFormatFromName(row.name) == row.expected);
     }
 }
 

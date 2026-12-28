@@ -103,18 +103,18 @@ std::vector<UsbMatch> MatchingDevices(libusb_device** list, ssize_t cnt, const U
     std::vector<UsbMatch> matches;
     for (ssize_t i = 0; i < cnt; i++)
     {
-        UsbMatch m{.dev = list[i]};
-        if (FindInterface(m.dev, id, m.itf, m.ep_in, m.ep_out))
+        UsbMatch usb_match{.dev = list[i]};
+        if (FindInterface(usb_match.dev, id, usb_match.itf, usb_match.ep_in, usb_match.ep_out))
         {
-            matches.push_back(m);
+            matches.push_back(usb_match);
         }
     }
     return matches;
 }
 
-UsbStatus ToStatus(int rc)
+UsbStatus ToStatus(int result)
 {
-    switch (rc)
+    switch (result)
     {
     case LIBUSB_SUCCESS:
         return UsbStatus::kOk;
@@ -125,9 +125,9 @@ UsbStatus ToStatus(int rc)
     }
 }
 
-std::string ErrorText(int rc)
+std::string ErrorText(int result)
 {
-    return libusb_strerror(static_cast<libusb_error>(rc));
+    return libusb_strerror(static_cast<libusb_error>(result));
 }
 
 } // namespace
@@ -176,14 +176,14 @@ bool UsbVendorOpen(UsbVendor& usb, const UsbVendorId& id, int index)
     libusb_device* found = nullptr;
     if (index >= 0 && static_cast<std::size_t>(index) < matches.size())
     {
-        const UsbMatch& m = matches[static_cast<std::size_t>(index)];
-        found = m.dev;
-        usb.itf = m.itf;
-        usb.ep_in = m.ep_in;
-        usb.ep_out = m.ep_out;
+        const UsbMatch& usb_match = matches[static_cast<std::size_t>(index)];
+        found = usb_match.dev;
+        usb.itf = usb_match.itf;
+        usb.ep_in = usb_match.ep_in;
+        usb.ep_out = usb_match.ep_out;
     }
 
-    int rc = found ? libusb_open(found, &usb.handle) : LIBUSB_ERROR_NOT_FOUND;
+    int result = found ? libusb_open(found, &usb.handle) : LIBUSB_ERROR_NOT_FOUND;
     libusb_free_device_list(list, 1);
     if (!found)
     {
@@ -192,17 +192,17 @@ bool UsbVendorOpen(UsbVendor& usb, const UsbVendorId& id, int index)
         UsbVendorClose(usb);
         return false;
     }
-    if (rc != 0)
+    if (result != 0)
     {
         usb.handle = nullptr;
-        if (rc == LIBUSB_ERROR_ACCESS)
+        if (result == LIBUSB_ERROR_ACCESS)
         {
             UsbVendorFail(usb, UsbStatus::kError, "open",
                             "permission denied. Add a udev rule (see README) or run as root.");
         }
         else
         {
-            UsbVendorFail(usb, ToStatus(rc), "libusb_open", ErrorText(rc));
+            UsbVendorFail(usb, ToStatus(result), "libusb_open", ErrorText(result));
         }
         UsbVendorClose(usb);
         return false;
@@ -210,20 +210,20 @@ bool UsbVendorOpen(UsbVendor& usb, const UsbVendorId& id, int index)
 
     if (libusb_kernel_driver_active(usb.handle, usb.itf) == 1)
     {
-        rc = libusb_detach_kernel_driver(usb.handle, usb.itf);
-        if (rc != 0)
+        result = libusb_detach_kernel_driver(usb.handle, usb.itf);
+        if (result != 0)
         {
-            UsbVendorFail(usb, ToStatus(rc), "libusb_detach_kernel_driver", ErrorText(rc));
+            UsbVendorFail(usb, ToStatus(result), "libusb_detach_kernel_driver", ErrorText(result));
             UsbVendorClose(usb);
             return false;
         }
         usb.kernel_driver_detached = true;
     }
 
-    rc = libusb_claim_interface(usb.handle, usb.itf);
-    if (rc != 0)
+    result = libusb_claim_interface(usb.handle, usb.itf);
+    if (result != 0)
     {
-        UsbVendorFail(usb, ToStatus(rc), "libusb_claim_interface", ErrorText(rc));
+        UsbVendorFail(usb, ToStatus(result), "libusb_claim_interface", ErrorText(result));
         UsbVendorClose(usb);
         return false;
     }
@@ -260,14 +260,14 @@ UsbStatus UsbVendorBulkRead(UsbVendor& usb, void* data, int len, int& transferre
     {
         return UsbVendorFail(usb, UsbStatus::kError, "bulk IN", "device not open");
     }
-    const int rc = libusb_bulk_transfer(usb.handle, usb.ep_in, static_cast<unsigned char*>(data), len,
+    const int result = libusb_bulk_transfer(usb.handle, usb.ep_in, static_cast<unsigned char*>(data), len,
                                         &transferred, timeout_ms);
     // Timeouts are routine for the polling reader: not an error to report.
-    if (rc == LIBUSB_ERROR_TIMEOUT)
+    if (result == LIBUSB_ERROR_TIMEOUT)
     {
         return UsbStatus::kTimeout;
     }
-    return rc == 0 ? UsbStatus::kOk : UsbVendorFail(usb, ToStatus(rc), "bulk IN", ErrorText(rc));
+    return result == 0 ? UsbStatus::kOk : UsbVendorFail(usb, ToStatus(result), "bulk IN", ErrorText(result));
 }
 
 UsbStatus UsbVendorBulkWrite(UsbVendor& usb, const void* data, int len, unsigned timeout_ms)
@@ -279,10 +279,10 @@ UsbStatus UsbVendorBulkWrite(UsbVendor& usb, const void* data, int len, unsigned
     int transferred = 0;
     // libusb takes a non-const buffer but does not modify it for OUT transfers.
     auto* buf = static_cast<unsigned char*>(const_cast<void*>(data));
-    const int rc = libusb_bulk_transfer(usb.handle, usb.ep_out, buf, len, &transferred, timeout_ms);
-    if (rc != 0)
+    const int result = libusb_bulk_transfer(usb.handle, usb.ep_out, buf, len, &transferred, timeout_ms);
+    if (result != 0)
     {
-        return UsbVendorFail(usb, ToStatus(rc), "bulk OUT", ErrorText(rc));
+        return UsbVendorFail(usb, ToStatus(result), "bulk OUT", ErrorText(result));
     }
     if (transferred != len)
     {
@@ -298,9 +298,9 @@ UsbStatus UsbVendorControlIn(UsbVendor& usb, uint8_t request, uint16_t value, vo
     {
         return UsbVendorFail(usb, UsbStatus::kError, "control IN", "device not open");
     }
-    const int rc = libusb_control_transfer(usb.handle, kRequestVendorItfIn, request, value, usb.itf,
+    const int result = libusb_control_transfer(usb.handle, kRequestVendorItfIn, request, value, usb.itf,
                                            static_cast<unsigned char*>(data), len, timeout_ms);
-    return rc < 0 ? UsbVendorFail(usb, ToStatus(rc), "control IN", ErrorText(rc)) : UsbStatus::kOk;
+    return result < 0 ? UsbVendorFail(usb, ToStatus(result), "control IN", ErrorText(result)) : UsbStatus::kOk;
 }
 
 UsbStatus UsbVendorControlOut(UsbVendor& usb, uint8_t request, uint16_t value, const void* data, uint16_t len,
@@ -311,7 +311,7 @@ UsbStatus UsbVendorControlOut(UsbVendor& usb, uint8_t request, uint16_t value, c
         return UsbVendorFail(usb, UsbStatus::kError, "control OUT", "device not open");
     }
     auto* buf = static_cast<unsigned char*>(const_cast<void*>(data));
-    const int rc = libusb_control_transfer(usb.handle, kRequestVendorItfOut, request, value, usb.itf, buf, len,
+    const int result = libusb_control_transfer(usb.handle, kRequestVendorItfOut, request, value, usb.itf, buf, len,
                                            timeout_ms);
-    return rc < 0 ? UsbVendorFail(usb, ToStatus(rc), "control OUT", ErrorText(rc)) : UsbStatus::kOk;
+    return result < 0 ? UsbVendorFail(usb, ToStatus(result), "control OUT", ErrorText(result)) : UsbStatus::kOk;
 }

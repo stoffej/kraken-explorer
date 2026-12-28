@@ -78,9 +78,9 @@ struct ErrorFrame
 };
 
 // Error classes and payload for an error frame's bus_error bits.
-[[nodiscard]] constexpr ErrorFrame MakeErrorFrame(const BusMessage& m) noexcept
+[[nodiscard]] constexpr ErrorFrame MakeErrorFrame(const BusMessage& message) noexcept
 {
-    const uint16_t e = m.errors;
+    const uint16_t e = message.errors;
     ErrorFrame error;
 
     if (e & bus_error::kBit)
@@ -153,15 +153,15 @@ struct ErrorFrame
 }
 
 // canid_t: identifier plus EFF / RTR flags, or ERR flag plus error classes.
-[[nodiscard]] constexpr uint32_t FrameId(const BusMessage& m) noexcept
+[[nodiscard]] constexpr uint32_t FrameId(const BusMessage& message) noexcept
 {
-    if (IsErrorFrame(m))
+    if (IsErrorFrame(message))
     {
-        return kErrFlag | MakeErrorFrame(m).classes;
+        return kErrFlag | MakeErrorFrame(message).classes;
     }
-    uint32_t id = CanId(m);
-    if (HasFlag(m, bus_flag::kExtended)) { id |= kEffFlag; }
-    if (HasFlag(m, bus_flag::kRtr))      { id |= kRtrFlag; }
+    uint32_t id = CanId(message);
+    if (HasFlag(message, bus_flag::kExtended)) { id |= kEffFlag; }
+    if (HasFlag(message, bus_flag::kRtr))      { id |= kRtrFlag; }
     return id;
 }
 
@@ -169,31 +169,31 @@ struct ErrorFrame
 // byte order into m: id with the EFF / RTR flags, FD / BRS, length clamped to the frame, data.
 // An error frame gets errors = generic and no id. Returns the raw can_id so a caller can
 // refine the error classes from it.
-inline uint32_t DecodeFrame(const uint8_t* bytes, std::size_t nbytes, BusMessage& m) noexcept
+inline uint32_t DecodeFrame(const uint8_t* bytes, std::size_t nbytes, BusMessage& message) noexcept
 {
     uint32_t id = 0;
     std::memcpy(&id, bytes, sizeof(id));
     const bool fd = nbytes == kCanfdMtu;
     if (id & kErrFlag)
     {
-        m.errors = bus_error::kGeneric;
+        message.errors = bus_error::kGeneric;
     }
     else
     {
-        m.id = id & kEffMask;
-        if (id & kEffFlag) { m.flags |= bus_flag::kExtended; }
-        if (id & kRtrFlag) { m.flags |= bus_flag::kRtr; }
+        message.id = id & kEffMask;
+        if (id & kEffFlag) { message.flags |= bus_flag::kExtended; }
+        if (id & kRtrFlag) { message.flags |= bus_flag::kRtr; }
     }
     if (fd)
     {
-        m.flags |= bus_flag::kFd;
-        if (bytes[5] & kCanfdBrs) { m.flags |= bus_flag::kBrs; }
+        message.flags |= bus_flag::kFd;
+        if (bytes[5] & kCanfdBrs) { message.flags |= bus_flag::kBrs; }
     }
     const uint8_t len = std::min<uint8_t>(bytes[4], fd ? 64 : 8);
-    SetLength(m, len);
-    if (!HasFlag(m, bus_flag::kRtr)) // RTR: len is the requested DLC, the payload bytes are undefined
+    SetLength(message, len);
+    if (!HasFlag(message, bus_flag::kRtr)) // RTR: len is the requested DLC, the payload bytes are undefined
     {
-        std::copy_n(bytes + 8, len, m.data.begin());
+        std::copy_n(bytes + 8, len, message.data.begin());
     }
     return id;
 }

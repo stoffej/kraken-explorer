@@ -36,16 +36,16 @@ namespace slcan
 inline constexpr int kStdIdLen = 3;
 inline constexpr int kExtIdLen = 8;
 
-[[nodiscard]] constexpr char HexNibble(uint8_t v) noexcept
+[[nodiscard]] constexpr char HexNibble(uint8_t value) noexcept
 {
-    return v < 10 ? static_cast<char>('0' + v) : static_cast<char>('A' + v - 10);
+    return value < 10 ? static_cast<char>('0' + value) : static_cast<char>('A' + value - 10);
 }
 
-[[nodiscard]] constexpr int FromHexNibble(char c) noexcept
+[[nodiscard]] constexpr int FromHexNibble(char character) noexcept
 {
-    if (c >= '0' && c <= '9') { return c - '0'; }
-    if (c >= 'A' && c <= 'F') { return c - 'A' + 10; }
-    if (c >= 'a' && c <= 'f') { return c - 'a' + 10; }
+    if (character >= '0' && character <= '9') { return character - '0'; }
+    if (character >= 'A' && character <= 'F') { return character - 'A' + 10; }
+    if (character >= 'a' && character <= 'f') { return character - 'a' + 10; }
     return -1;
 }
 
@@ -114,10 +114,10 @@ inline constexpr int kExtIdLen = 8;
 
     for (int i = 0; i < payload_bytes; ++i)
     {
-        const int hi = FromHexNibble(line[min_len + 2 * i]);
-        const int lo = FromHexNibble(line[min_len + 2 * i + 1]);
-        if (hi < 0 || lo < 0) { return false; }
-        msg.data[i] = static_cast<uint8_t>((hi << 4) | lo);
+        const int high = FromHexNibble(line[min_len + 2 * i]);
+        const int low = FromHexNibble(line[min_len + 2 * i + 1]);
+        if (high < 0 || low < 0) { return false; }
+        msg.data[i] = static_cast<uint8_t>((high << 4) | low);
     }
 
     return true;

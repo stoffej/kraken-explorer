@@ -34,8 +34,8 @@ std::filesystem::path Scratch()
 
 std::string Slurp(const std::filesystem::path& p)
 {
-    std::ifstream in(p, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
+    std::ifstream file(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
 }
 
 // 30 000 frames: classic, extended, CAN FD with 64 bytes, two channels. Enough for several 128 KB
@@ -45,7 +45,7 @@ std::string CandumpLog()
     std::string log;
     for (int i = 0; i < 30000; ++i)
     {
-        const char* ch = i % 3 == 0 ? "can1" : "can0";
+        const char* channel = i % 3 == 0 ? "can1" : "can0";
         if (i % 7 == 0)
         {
             std::string data;
@@ -53,15 +53,15 @@ std::string CandumpLog()
             {
                 data += std::format("{:02X}", (i + k) & 0xFF);
             }
-            log += std::format("({}.{:06}) {} {:03X}##1{}\n", 1700000000 + i / 1000, i % 1000 * 1000, ch, 0x200 + i % 5, data);
+            log += std::format("({}.{:06}) {} {:03X}##1{}\n", 1700000000 + i / 1000, i % 1000 * 1000, channel, 0x200 + i % 5, data);
         }
         else if (i % 5 == 0)
         {
-            log += std::format("({}.{:06}) {} {:08X}#{:02X}11\n", 1700000000 + i / 1000, i % 1000 * 1000, ch, 0x18FF0000 + i % 9, i & 0xFF);
+            log += std::format("({}.{:06}) {} {:08X}#{:02X}11\n", 1700000000 + i / 1000, i % 1000 * 1000, channel, 0x18FF0000 + i % 9, i & 0xFF);
         }
         else
         {
-            log += std::format("({}.{:06}) {} {:03X}#{:02X}{:02X}334455667788\n", 1700000000 + i / 1000, i % 1000 * 1000, ch, 0x100 + i % 11,
+            log += std::format("({}.{:06}) {} {:03X}#{:02X}{:02X}334455667788\n", 1700000000 + i / 1000, i % 1000 * 1000, channel, 0x100 + i % 11,
                                i & 0xFF, (i >> 8) & 0xFF);
         }
     }
@@ -77,30 +77,30 @@ TEST_CASE("a log converts to every format and reads back the same")
     std::ofstream(src, std::ios::binary) << CandumpLog();
     const ReplayFile want = ReplayParse(Slurp(src), TraceFileFormat::kCanDump);
     REQUIRE(want.frames.size() == 30000);
-    ConvertState s;
+    ConvertState convert;
     for (std::size_t f = 0; f < kTraceFileFormats.size(); ++f)
     {
         const TraceFileFormat format = kTraceFileFormats[f];
         const auto dst = dir / std::format("out.{}", TraceFormatExtension(format));
         INFO(dst.string());
-        const std::string status = ConvertLog(src.string(), dst.string(), static_cast<int>(f), s);
+        const std::string status = ConvertLog(src.string(), dst.string(), static_cast<int>(f), convert);
         CHECK(status.starts_with("Wrote 30 000 frames"));
-        CHECK(s.written.load() == 30000);
+        CHECK(convert.written.load() == 30000);
         const ReplayFile got = ReplayParse(Slurp(dst), format);
         REQUIRE(got.frames.size() == want.frames.size());
         for (std::size_t i = 0; i < want.frames.size(); i += 1)
         {
             const BusMessage& a = want.frames[i];
-            BusMessage b = got.frames[i];
+            BusMessage message = got.frames[i];
             if (format == TraceFileFormat::kVectorMdf)
             {
-                b.flags |= a.flags & bus_flag::kBrs; // ponytail: our MF4 record has no BRS bit; ASAM CAN_DataFrame export if it matters
+                message.flags |= a.flags & bus_flag::kBrs; // ponytail: our MF4 record has no BRS bit; ASAM CAN_DataFrame export if it matters
             }
-            if (a.id != b.id || a.len != b.len || std::abs(a.ts_ns - b.ts_ns) > 1000 || a.flags != b.flags
-                || !std::equal(a.data.begin(), a.data.begin() + a.len, b.data.begin()))
+            if (a.id != message.id || a.len != message.len || std::abs(a.ts_ns - message.ts_ns) > 1000 || a.flags != message.flags
+                || !std::equal(a.data.begin(), a.data.begin() + a.len, message.data.begin()))
             {
-                FAIL_CHECK(std::format("{} frame {}: id {:X}/{:X} len {}/{} ts {}/{} flags {:X}/{:X}", TraceFormatExtension(format), i, a.id, b.id, a.len, b.len, a.ts_ns, b.ts_ns,
-                                       a.flags, b.flags));
+                FAIL_CHECK(std::format("{} frame {}: id {:X}/{:X} len {}/{} ts {}/{} flags {:X}/{:X}", TraceFormatExtension(format), i, a.id, message.id, a.len, message.len, a.ts_ns, message.ts_ns,
+                                       a.flags, message.flags));
                 break;
             }
         }
@@ -116,12 +116,12 @@ TEST_CASE("a cancelled conversion leaves no output; the output may not be the in
     const auto dir = Scratch();
     const auto src = dir / "in.log";
     std::ofstream(src, std::ios::binary) << CandumpLog();
-    ConvertState s;
+    ConvertState convert;
     std::stop_source stop;
     stop.request_stop();
-    CHECK(ConvertLog(src.string(), (dir / "out.asc").string(), 1, s, stop.get_token()) == "Cancelled");
+    CHECK(ConvertLog(src.string(), (dir / "out.asc").string(), 1, convert, stop.get_token()) == "Cancelled");
     CHECK_FALSE(std::filesystem::exists(dir / "out.asc"));
-    CHECK(ConvertLog(src.string(), src.string(), 0, s).starts_with("Error"));
+    CHECK(ConvertLog(src.string(), src.string(), 0, convert).starts_with("Error"));
     FrameCacheWaitSaved();
     std::filesystem::remove_all(dir);
 }
@@ -148,7 +148,7 @@ TEST_CASE("convert bench")
     {
         return;
     }
-    ConvertState s;
+    ConvertState convert;
     const char* only = std::getenv("KRAKEN_BENCH_FORMATS"); // e.g. "mf4 blf"
     for (std::size_t f = 0; f < kTraceFileFormats.size(); ++f)
     {
@@ -157,11 +157,11 @@ TEST_CASE("convert bench")
             continue;
         }
         const auto dst = std::filesystem::path(out) / std::format("bench.{}", TraceFormatExtension(kTraceFileFormats[f]));
-        const auto t0 = std::chrono::steady_clock::now();
-        const std::string status = ConvertLog(file, dst.string(), static_cast<int>(f), s);
-        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        const double mb = static_cast<double>(std::filesystem::file_size(dst)) / (1 << 20);
-        std::printf("%-8s %6.2f s  %5.0f MB out  %5.0f MB/s out  %s\n", TraceFormatExtension(kTraceFileFormats[f]).data(), secs, mb, mb / secs,
+        const auto start = std::chrono::steady_clock::now();
+        const std::string status = ConvertLog(file, dst.string(), static_cast<int>(f), convert);
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const double size_mb = static_cast<double>(std::filesystem::file_size(dst)) / (1 << 20);
+        std::printf("%-8s %6.2f s  %5.0f MB out  %5.0f MB/s out  %s\n", TraceFormatExtension(kTraceFileFormats[f]).data(), secs, size_mb, size_mb / secs,
                     status.c_str());
         std::filesystem::remove(dst);
     }
@@ -182,13 +182,13 @@ TEST_CASE("window: the output format combo opens and picks a format")
     };
     frame();
     frame();
-    const ImGuiWindow* w = ImGui::FindWindowByName("Convert");
-    REQUIRE(w != nullptr);
+    const ImGuiWindow* window = ImGui::FindWindowByName("Convert");
+    REQUIRE(window != nullptr);
     // Click down the window's middle until a popup opens: the combo is the only popup there.
     bool opened = false;
-    for (float y = w->Pos.y + 30.0f; y < w->Pos.y + w->Size.y && !opened; y += 6.0f)
+    for (float y = window->Pos.y + 30.0f; y < window->Pos.y + window->Size.y && !opened; y += 6.0f)
     {
-        io.AddMousePosEvent(w->Pos.x + w->Size.x * 0.4f, y);
+        io.AddMousePosEvent(window->Pos.x + window->Size.x * 0.4f, y);
         frame();
         io.AddMouseButtonEvent(0, true);
         frame();
@@ -198,7 +198,7 @@ TEST_CASE("window: the output format combo opens and picks a format")
         opened = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
         if (opened)
         {
-            MESSAGE(std::format("popup at y={}", y - w->Pos.y));
+            MESSAGE(std::format("popup at y={}", y - window->Pos.y));
         }
     }
     CHECK(opened);

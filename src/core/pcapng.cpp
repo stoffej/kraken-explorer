@@ -73,19 +73,19 @@ void AppendEndOfOptions(std::vector<uint8_t>& out)
 
 }
 
-void AppendSocketcanFrame(std::vector<uint8_t>& out, const BusMessage& m)
+void AppendSocketcanFrame(std::vector<uint8_t>& out, const BusMessage& message)
 {
     // struct can_frame   { canid_t can_id; __u8 len; __u8 __pad; __u8 __res0; __u8 len8_dlc; __u8 data[8]; };
     // struct canfd_frame { canid_t can_id; __u8 len; __u8 flags; __u8 __res0; __u8 __res1; __u8 data[64]; };
     // can_id is in network byte order for LINKTYPE_CAN_SOCKETCAN. len8_dlc is
     // only meaningful for classic DLC codes above 8, which BusMessage cannot hold.
-    const bool error = IsErrorFrame(m);
-    const bool fd = HasFlag(m, bus_flag::kFd) && !error;
+    const bool error = IsErrorFrame(message);
+    const bool fd = HasFlag(message, bus_flag::kFd) && !error;
     const size_t begin = out.size();
     out.resize(begin + (fd ? kCanfdMtu : kCanMtu), 0);
     uint8_t* frame = out.data() + begin;
 
-    const uint32_t id = socket_can::FrameId(m);
+    const uint32_t id = socket_can::FrameId(message);
     frame[0] = static_cast<uint8_t>(id >> 24);
     frame[1] = static_cast<uint8_t>(id >> 16);
     frame[2] = static_cast<uint8_t>(id >> 8);
@@ -94,19 +94,19 @@ void AppendSocketcanFrame(std::vector<uint8_t>& out, const BusMessage& m)
     if (error)
     {
         // Error frames are classic frames carrying the 8-byte error payload.
-        const socket_can::ErrorFrame e = socket_can::MakeErrorFrame(m);
+        const socket_can::ErrorFrame error_frame = socket_can::MakeErrorFrame(message);
         frame[4] = static_cast<uint8_t>(socket_can::kErrDlc);
-        std::copy(e.data.begin(), e.data.end(), frame + 8);
+        std::copy(error_frame.data.begin(), error_frame.data.end(), frame + 8);
         return;
     }
 
-    const uint8_t len = std::min<uint8_t>(m.len, fd ? 64 : 8);
+    const uint8_t len = std::min<uint8_t>(message.len, fd ? 64 : 8);
     frame[4] = len;
-    if (fd && HasFlag(m, bus_flag::kBrs))
+    if (fd && HasFlag(message, bus_flag::kBrs))
     {
         frame[5] = kCanfdBrs;
     }
-    std::copy_n(m.data.begin(), len, frame + 8);
+    std::copy_n(message.data.begin(), len, frame + 8);
 }
 
 void PcapngAppendSectionHeader(std::vector<uint8_t>& out)
@@ -143,11 +143,11 @@ void PcapngAppendInterface(std::vector<uint8_t>& out, std::string_view name)
     AppendLe(out, total_len);
 }
 
-void PcapngAppendPacket(std::vector<uint8_t>& out, const BusMessage& m, uint32_t iface_index)
+void PcapngAppendPacket(std::vector<uint8_t>& out, const BusMessage& message, uint32_t iface_index)
 {
     // Timestamp in the interface's ts_resol, default microseconds.
-    const auto ts_us = static_cast<uint64_t>(m.ts_ns / 1000);
-    const uint32_t captured_len = (HasFlag(m, bus_flag::kFd) && !IsErrorFrame(m)) ? kCanfdMtu : kCanMtu;
+    const auto ts_us = static_cast<uint64_t>(message.ts_ns / 1000);
+    const uint32_t captured_len = (HasFlag(message, bus_flag::kFd) && !IsErrorFrame(message)) ? kCanfdMtu : kCanMtu;
     // type(4) + total_length(4) + interface_id(4) + ts_high(4) + ts_low(4)
     // + captured_len(4) + original_len(4) + packet data (padded) + total_length(4)
     const uint32_t total_len = 4 + 4 + 4 + 4 + 4 + 4 + 4 + Padded4(captured_len) + 4;
@@ -159,7 +159,7 @@ void PcapngAppendPacket(std::vector<uint8_t>& out, const BusMessage& m, uint32_t
     AppendLe(out, static_cast<uint32_t>(ts_us));
     AppendLe(out, captured_len);
     AppendLe(out, captured_len);  // original length
-    AppendSocketcanFrame(out, m);
+    AppendSocketcanFrame(out, message);
     Pad4(out, captured_len);
     AppendLe(out, total_len);
 }

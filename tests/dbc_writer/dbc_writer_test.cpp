@@ -63,46 +63,46 @@ SIG_VALTYPE_ 2566844926 Pressure : 1;
     return out.str();
 }
 
-void CheckEqual(const CanDbSignal& a, const CanDbSignal& b)
+void CheckEqual(const CanDbSignal& a, const CanDbSignal& signal)
 {
     CAPTURE(a.name);
-    CHECK(a.name == b.name);
-    CHECK(a.start_bit == b.start_bit);
-    CHECK(a.length == b.length);
-    CHECK(a.is_unsigned == b.is_unsigned);
-    CHECK(a.big_endian == b.big_endian);
-    CHECK(a.value_type == b.value_type);
-    CHECK(a.factor == b.factor);
-    CHECK(a.offset == b.offset);
-    CHECK(a.min == b.min);
-    CHECK(a.max == b.max);
-    CHECK(a.unit == b.unit);
-    CHECK(a.is_muxer == b.is_muxer);
-    CHECK(a.is_muxed == b.is_muxed);
-    CHECK(a.mux_value == b.mux_value);
-    CHECK(a.comment == b.comment);
-    CHECK(a.value_table == b.value_table);
+    CHECK(a.name == signal.name);
+    CHECK(a.start_bit == signal.start_bit);
+    CHECK(a.length == signal.length);
+    CHECK(a.is_unsigned == signal.is_unsigned);
+    CHECK(a.big_endian == signal.big_endian);
+    CHECK(a.value_type == signal.value_type);
+    CHECK(a.factor == signal.factor);
+    CHECK(a.offset == signal.offset);
+    CHECK(a.min == signal.min);
+    CHECK(a.max == signal.max);
+    CHECK(a.unit == signal.unit);
+    CHECK(a.is_muxer == signal.is_muxer);
+    CHECK(a.is_muxed == signal.is_muxed);
+    CHECK(a.mux_value == signal.mux_value);
+    CHECK(a.comment == signal.comment);
+    CHECK(a.value_table == signal.value_table);
 }
 
-void CheckEqual(const CanDb& a, const CanDb& b)
+void CheckEqual(const CanDb& a, const CanDb& db)
 {
-    REQUIRE(a.messages.size() == b.messages.size());
-    for (auto ia = a.messages.begin(), ib = b.messages.begin(); ia != a.messages.end(); ++ia, ++ib)
+    REQUIRE(a.messages.size() == db.messages.size());
+    for (auto ia = a.messages.begin(), ib = db.messages.begin(); ia != a.messages.end(); ++ia, ++ib)
     {
         CAPTURE(ia->first);
         CHECK(ia->first == ib->first);
         const CanDbMessage& ma = ia->second;
-        const CanDbMessage& mb = ib->second;
-        CHECK(ma.name == mb.name);
-        CHECK(ma.raw_id == mb.raw_id);
-        CHECK(ma.dlc == mb.dlc);
-        CHECK(ma.sender == mb.sender);
-        CHECK(ma.comment == mb.comment);
-        CHECK(ma.muxer == mb.muxer);
-        REQUIRE(ma.signals.size() == mb.signals.size());
+        const CanDbMessage& message = ib->second;
+        CHECK(ma.name == message.name);
+        CHECK(ma.raw_id == message.raw_id);
+        CHECK(ma.dlc == message.dlc);
+        CHECK(ma.sender == message.sender);
+        CHECK(ma.comment == message.comment);
+        CHECK(ma.muxer == message.muxer);
+        REQUIRE(ma.signals.size() == message.signals.size());
         for (size_t i = 0; i < ma.signals.size(); ++i)
         {
-            CheckEqual(ma.signals[i], mb.signals[i]);
+            CheckEqual(ma.signals[i], message.signals[i]);
         }
     }
 }

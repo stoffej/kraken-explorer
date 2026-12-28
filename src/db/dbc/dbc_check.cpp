@@ -52,9 +52,9 @@ using PayloadBits = std::bitset<kBusMaxDataBytes * 8>;
 }
 
 // Two multiplexed signals with different mux values are never on the bus together.
-[[nodiscard]] bool MayShareBits(const CanDbSignal& a, const CanDbSignal& b) noexcept
+[[nodiscard]] bool MayShareBits(const CanDbSignal& a, const CanDbSignal& signal) noexcept
 {
-    return a.is_muxed && b.is_muxed && a.mux_value != b.mux_value;
+    return a.is_muxed && signal.is_muxed && a.mux_value != signal.mux_value;
 }
 
 [[nodiscard]] std::string BitRange(const CanDbSignal& sig)

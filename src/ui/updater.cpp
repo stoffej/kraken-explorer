@@ -43,69 +43,69 @@ constexpr auto kRetryInterval = std::chrono::hours(1); // after a failed check (
 
 std::string Utf8(const std::filesystem::path& p)
 {
-    const std::u8string s = p.u8string();
-    return {s.begin(), s.end()};
+    const std::u8string text = p.u8string();
+    return {text.begin(), text.end()};
 }
 
 // The string value of "key" at or after from; empty when missing.
-std::string JsonStr(std::string_view json, std::string_view key, std::size_t from = 0, std::size_t* at = nullptr)
+std::string JsonStr(std::string_view json, std::string_view key, std::size_t from = 0, std::size_t* value_end = nullptr)
 {
     const std::string needle = std::format("\"{}\"", key);
     std::size_t k = json.find(needle, from);
     while (k != std::string_view::npos)
     {
-        std::size_t v = json.find_first_not_of(" \t\r\n", k + needle.size());
-        if (v != std::string_view::npos && json[v] == ':')
+        std::size_t value_pos = json.find_first_not_of(" \t\r\n", k + needle.size());
+        if (value_pos != std::string_view::npos && json[value_pos] == ':')
         {
-            v = json.find_first_not_of(" \t\r\n", v + 1);
-            if (v != std::string_view::npos && json[v] == '"')
+            value_pos = json.find_first_not_of(" \t\r\n", value_pos + 1);
+            if (value_pos != std::string_view::npos && json[value_pos] == '"')
             {
-                const std::size_t end = json.find('"', v + 1); // URLs and tags carry no escapes
-                if (at != nullptr)
+                const std::size_t end = json.find('"', value_pos + 1); // URLs and tags carry no escapes
+                if (value_end != nullptr)
                 {
-                    *at = end;
+                    *value_end = end;
                 }
-                return std::string(json.substr(v + 1, end - v - 1));
+                return std::string(json.substr(value_pos + 1, end - value_pos - 1));
             }
         }
         k = json.find(needle, k + 1);
     }
-    if (at != nullptr)
+    if (value_end != nullptr)
     {
-        *at = std::string_view::npos;
+        *value_end = std::string_view::npos;
     }
     return {};
 }
 
-std::vector<int> VersionParts(std::string_view v)
+std::vector<int> VersionParts(std::string_view text)
 {
-    if (!v.empty() && (v.front() == 'v' || v.front() == 'V'))
+    if (!text.empty() && (text.front() == 'v' || text.front() == 'V'))
     {
-        v.remove_prefix(1);
+        text.remove_prefix(1);
     }
     std::vector<int> parts;
-    while (!v.empty())
+    while (!text.empty())
     {
-        int n = 0;
-        const auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), n);
+        int number = 0;
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
         if (ec != std::errc{})
         {
             break;
         }
-        parts.push_back(n);
-        v.remove_prefix(static_cast<std::size_t>(end - v.data()));
-        if (v.empty() || v.front() != '.')
+        parts.push_back(number);
+        text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+        if (text.empty() || text.front() != '.')
         {
             break;
         }
-        v.remove_prefix(1);
+        text.remove_prefix(1);
     }
     return parts;
 }
 
 using Wake = void (*)();
 
-void Check(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem::path, Wake wake)
+void Check(std::shared_ptr<UpdateShared> shared, InstallKind kind, std::filesystem::path, Wake wake)
 {
     std::error_code ec;
     const std::filesystem::path dir = PlatformCacheDir() / "kraken-explorer";
@@ -116,25 +116,25 @@ void Check(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem::p
     const std::vector<std::string> args = {"curl", "-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
                                            "-H", "User-Agent: kraken-explorer/" VERSION_STRING, "-o", Utf8(out),
                                            url != nullptr && *url != '\0' ? url : kApiUrl};
-    const int rc = PlatformRun(args);
+    const int exit_code = PlatformRun(args);
     std::ostringstream json;
     json << std::ifstream(out, std::ios::binary).rdbuf();
-    const UpdateRelease r = UpdaterParseRelease(json.str());
+    const UpdateRelease update_release = UpdaterParseRelease(json.str());
 
-    const std::scoped_lock lock(s->mutex);
-    if (rc != 0 || r.version.empty())
+    const std::scoped_lock lock(shared->mutex);
+    if (exit_code != 0 || update_release.version.empty())
     {
-        s->status = UpdateStatus::kFailed;
-        s->message = rc < 0 ? "The update check needs curl, which was not found."
-                           : std::format("The update check failed (curl exit code {}).", rc);
+        shared->status = UpdateStatus::kFailed;
+        shared->message = exit_code < 0 ? "The update check needs curl, which was not found."
+                           : std::format("The update check failed (curl exit code {}).", exit_code);
     }
     else
     {
-        s->release = r;
-        const UpdateAsset* a = UpdaterPickAsset(r, kind);
-        s->asset = a != nullptr ? *a : UpdateAsset{};
-        s->status = UpdaterNewer(r.version, VERSION_STRING) ? UpdateStatus::kAvailable : UpdateStatus::kUpToDate;
-        s->message.clear();
+        shared->release = update_release;
+        const UpdateAsset* update_asset = UpdaterPickAsset(update_release, kind);
+        shared->asset = update_asset != nullptr ? *update_asset : UpdateAsset{};
+        shared->status = UpdaterNewer(update_release.version, VERSION_STRING) ? UpdateStatus::kAvailable : UpdateStatus::kUpToDate;
+        shared->message.clear();
     }
     if (wake != nullptr)
     {
@@ -177,14 +177,14 @@ void UpdateMcpScript(const std::string& tag)
     }
 }
 
-void Download(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem::path self, Wake wake)
+void Download(std::shared_ptr<UpdateShared> shared, InstallKind kind, std::filesystem::path self, Wake wake)
 {
     UpdateAsset asset;
     UpdateRelease release;
     {
-        const std::scoped_lock lock(s->mutex);
-        asset = s->asset;
-        release = s->release;
+        const std::scoped_lock lock(shared->mutex);
+        asset = shared->asset;
+        release = shared->release;
     }
     std::error_code ec;
     std::filesystem::path target;
@@ -205,17 +205,17 @@ void Download(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem
     std::filesystem::remove(target, ec);
     std::filesystem::remove(part, ec);
     {
-        const std::scoped_lock lock(s->mutex);
-        s->download = part; // the progress reads its size
-        s->installed.clear();
+        const std::scoped_lock lock(shared->mutex);
+        shared->download = part; // the progress reads its size
+        shared->installed.clear();
     }
     const std::vector<std::string> args = {"curl", "-fsSL", "--max-time", "1800", "-H", "User-Agent: kraken-explorer/" VERSION_STRING,
                                            "-o", Utf8(part), asset.url};
-    const int rc = PlatformRun(args);
+    const int exit_code = PlatformRun(args);
     const uint64_t got = std::filesystem::file_size(part, ec);
     // ponytail: size check only, the transfer is HTTPS from GitHub; verify the asset's sha256
     // digest (the API lists it) once a hash function is at hand.
-    bool ok = rc == 0 && !ec && (asset.size == 0 || got == asset.size);
+    bool ok = exit_code == 0 && !ec && (asset.size == 0 || got == asset.size);
     if (ok)
     {
         std::filesystem::rename(part, target, ec);
@@ -225,9 +225,9 @@ void Download(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem
     std::string error;
     if (!ok)
     {
-        error = rc < 0 ? "curl was not found." : rc != 0 ? std::format("The download failed (curl exit code {}).", rc)
+        error = exit_code < 0 ? "curl was not found." : exit_code != 0 ? std::format("The download failed (curl exit code {}).", exit_code)
                                                          : "The download is incomplete.";
-        if (rc == 23)
+        if (exit_code == 23)
         {
             error = std::format("Cannot write {} (curl exit code 23).", Utf8(part.parent_path()));
         }
@@ -242,9 +242,9 @@ void Download(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem
         // A file named after its version gets the new version's name.
         installed = self;
         std::string name = Utf8(self.filename());
-        if (const std::size_t at = name.find(VERSION_STRING); at != std::string::npos)
+        if (const std::size_t version_pos = name.find(VERSION_STRING); version_pos != std::string::npos)
         {
-            name.replace(at, std::string_view(VERSION_STRING).size(), release.version);
+            name.replace(version_pos, std::string_view(VERSION_STRING).size(), release.version);
             installed = self.parent_path() / std::filesystem::path(std::u8string(name.begin(), name.end()));
         }
         std::filesystem::rename(target, installed, ec);
@@ -263,11 +263,11 @@ void Download(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem
         }
     }
     {
-        const std::scoped_lock lock(s->mutex);
-        s->status = error.empty() ? UpdateStatus::kReady : UpdateStatus::kFailed;
-        s->message = error;
-        s->installed = installed;
-        s->download = target; // Windows: the installer to run
+        const std::scoped_lock lock(shared->mutex);
+        shared->status = error.empty() ? UpdateStatus::kReady : UpdateStatus::kFailed;
+        shared->message = error;
+        shared->installed = installed;
+        shared->download = target; // Windows: the installer to run
     }
     if (wake != nullptr)
     {
@@ -275,58 +275,58 @@ void Download(std::shared_ptr<UpdateShared> s, InstallKind kind, std::filesystem
     }
 }
 
-void Start(App& app, Updater& u, void (*job)(std::shared_ptr<UpdateShared>, InstallKind, std::filesystem::path, Wake))
+void Start(App& app, Updater& updater, void (*job)(std::shared_ptr<UpdateShared>, InstallKind, std::filesystem::path, Wake))
 {
-    std::thread(job, u.shared, u.kind, u.self, app.tasks.wake).detach();
+    std::thread(job, updater.shared, updater.kind, updater.self, app.tasks.wake).detach();
 }
 
 } // namespace
 
 UpdateRelease UpdaterParseRelease(std::string_view json)
 {
-    UpdateRelease r;
+    UpdateRelease update_release;
     std::string tag = JsonStr(json, "tag_name");
     if (VersionParts(tag).empty())
     {
-        return r;
+        return update_release;
     }
-    r.tag = tag;
+    update_release.tag = tag;
     if (tag.front() == 'v' || tag.front() == 'V')
     {
         tag.erase(0, 1);
     }
-    r.version = tag;
-    r.page = JsonStr(json, "html_url");
-    std::size_t at = 0;
+    update_release.version = tag;
+    update_release.page = JsonStr(json, "html_url");
+    std::size_t search_from = 0;
     for (;;)
     {
         std::size_t end = 0;
-        const std::string url = JsonStr(json, "browser_download_url", at, &end);
+        const std::string url = JsonStr(json, "browser_download_url", search_from, &end);
         if (end == std::string_view::npos)
         {
             break;
         }
         // An asset object lists size before browser_download_url; one from an earlier object
         // (before this asset's, or its uploader's, opening brace) is not taken.
-        UpdateAsset a{.name = url.substr(url.rfind('/') + 1), .url = url};
-        const std::size_t s = json.rfind("\"size\"", end);
-        const std::size_t v = s != std::string_view::npos ? json.find_first_of("0123456789", s) : std::string_view::npos;
-        if (v != std::string_view::npos && s > at && s > json.rfind('{', end))
+        UpdateAsset update_asset{.name = url.substr(url.rfind('/') + 1), .url = url};
+        const std::size_t size_pos = json.rfind("\"size\"", end);
+        const std::size_t digits_pos = size_pos != std::string_view::npos ? json.find_first_of("0123456789", size_pos) : std::string_view::npos;
+        if (digits_pos != std::string_view::npos && size_pos > search_from && size_pos > json.rfind('{', end))
         {
-            std::from_chars(json.data() + v, json.data() + json.size(), a.size);
+            std::from_chars(json.data() + digits_pos, json.data() + json.size(), update_asset.size);
         }
-        r.assets.push_back(a);
-        at = end;
+        update_release.assets.push_back(update_asset);
+        search_from = end;
     }
-    return r;
+    return update_release;
 }
 
-bool UpdaterNewer(std::string_view a, std::string_view b)
+bool UpdaterNewer(std::string_view lhs, std::string_view rhs)
 {
-    return VersionParts(a) > VersionParts(b);
+    return VersionParts(lhs) > VersionParts(rhs);
 }
 
-const UpdateAsset* UpdaterPickAsset(const UpdateRelease& r, InstallKind kind)
+const UpdateAsset* UpdaterPickAsset(const UpdateRelease& update_release, InstallKind kind)
 {
     const std::string_view suffix = kind == InstallKind::kAppImage ? "-x86_64.AppImage"
                                     : kind == InstallKind::kInstaller ? "-win64-setup.exe" : "";
@@ -334,94 +334,94 @@ const UpdateAsset* UpdaterPickAsset(const UpdateRelease& r, InstallKind kind)
     {
         return nullptr;
     }
-    const auto it = std::ranges::find_if(r.assets, [&](const UpdateAsset& a) { return a.name.ends_with(suffix); });
-    return it != r.assets.end() ? &*it : nullptr;
+    const auto it = std::ranges::find_if(update_release.assets, [&](const UpdateAsset& update_asset) { return update_asset.name.ends_with(suffix); });
+    return it != update_release.assets.end() ? &*it : nullptr;
 }
 
-void UpdaterInit(Updater& u, bool enabled)
+void UpdaterInit(Updater& updater, bool enabled)
 {
     const char* off = std::getenv("KRAKEN_UPDATE_CHECK");
-    u.enabled = enabled && !(off != nullptr && std::string_view(off) == "0");
-    u.next_check = std::chrono::steady_clock::now();
+    updater.enabled = enabled && !(off != nullptr && std::string_view(off) == "0");
+    updater.next_check = std::chrono::steady_clock::now();
 #ifdef _WIN32
     // Inno Setup leaves its uninstaller next to the exe; the zip has none.
     const std::filesystem::path dir = PlatformExePath().parent_path();
     std::error_code ec;
     if (std::filesystem::exists(dir / "unins000.exe", ec))
     {
-        u.kind = InstallKind::kInstaller;
-        u.self = dir;
+        updater.kind = InstallKind::kInstaller;
+        updater.self = dir;
     }
 #else
     if (const char* appimage = std::getenv("APPIMAGE"); appimage != nullptr && *appimage != '\0')
     {
-        u.kind = InstallKind::kAppImage;
-        u.self = appimage;
+        updater.kind = InstallKind::kAppImage;
+        updater.self = appimage;
     }
 #endif
 }
 
-void UpdaterPoll(App& app, Updater& u, bool now)
+void UpdaterPoll(App& app, Updater& updater, bool now)
 {
-    if (!u.enabled && !now)
+    if (!updater.enabled && !now)
     {
         return;
     }
-    const auto t = std::chrono::steady_clock::now();
-    if (!now && t < u.next_check)
+    const auto current_time = std::chrono::steady_clock::now();
+    if (!now && current_time < updater.next_check)
     {
         return;
     }
     {
-        UpdateShared& s = *u.shared;
-        const std::scoped_lock lock(s.mutex);
-        if (s.status == UpdateStatus::kChecking || s.status == UpdateStatus::kDownloading || s.status == UpdateStatus::kReady)
+        UpdateShared& update_shared = *updater.shared;
+        const std::scoped_lock lock(update_shared.mutex);
+        if (update_shared.status == UpdateStatus::kChecking || update_shared.status == UpdateStatus::kDownloading || update_shared.status == UpdateStatus::kReady)
         {
             return;
         }
-        s.status = UpdateStatus::kChecking;
+        update_shared.status = UpdateStatus::kChecking;
     }
-    u.next_check = t + kCheckInterval;
-    Start(app, u, Check);
+    updater.next_check = current_time + kCheckInterval;
+    Start(app, updater, Check);
 }
 
-bool UpdaterDownloading(const Updater& u)
+bool UpdaterDownloading(const Updater& updater)
 {
-    const std::scoped_lock lock(u.shared->mutex);
-    return u.shared->status == UpdateStatus::kDownloading;
+    const std::scoped_lock lock(updater.shared->mutex);
+    return updater.shared->status == UpdateStatus::kDownloading;
 }
 
-std::string UpdaterLabel(const Updater& u, bool& highlight)
+std::string UpdaterLabel(const Updater& updater, bool& highlight)
 {
-    const UpdateShared& s = *u.shared;
-    const std::scoped_lock lock(s.mutex);
+    const UpdateShared& update_shared = *updater.shared;
+    const std::scoped_lock lock(update_shared.mutex);
     highlight = true;
-    switch (s.status)
+    switch (update_shared.status)
     {
     case UpdateStatus::kUpToDate:
         highlight = false;
         return "Up to date";
     case UpdateStatus::kAvailable:
-        return "Update " + s.release.version;
+        return "Update " + update_shared.release.version;
     case UpdateStatus::kDownloading:
     {
         std::error_code ec;
-        const uint64_t got = std::filesystem::file_size(s.download, ec);
-        return s.asset.size > 0 && !ec ? std::format("Updating {}%", got * 100 / s.asset.size) : "Updating";
+        const uint64_t got = std::filesystem::file_size(update_shared.download, ec);
+        return update_shared.asset.size > 0 && !ec ? std::format("Updating {}%", got * 100 / update_shared.asset.size) : "Updating";
     }
     case UpdateStatus::kReady:
         return "Restart to update";
     case UpdateStatus::kFailed:
         // A failed check stays quiet (offline); a failed download still has its update.
-        return UpdaterNewer(s.release.version, VERSION_STRING) ? "Update " + s.release.version : std::string{};
+        return UpdaterNewer(update_shared.release.version, VERSION_STRING) ? "Update " + update_shared.release.version : std::string{};
     default:
         return {};
     }
 }
 
-void DrawUpdater(App& app, Updater& u)
+void DrawUpdater(App& app, Updater& updater)
 {
-    UpdateShared& s = *u.shared;
+    UpdateShared& update_shared = *updater.shared;
     UpdateStatus status;
     UpdateRelease release;
     UpdateAsset asset;
@@ -429,27 +429,27 @@ void DrawUpdater(App& app, Updater& u)
     std::filesystem::path installed;
     std::filesystem::path downloaded;
     {
-        const std::scoped_lock lock(s.mutex);
+        const std::scoped_lock lock(update_shared.mutex);
         // Retry a failed check in an hour rather than a day.
-        if (s.status == UpdateStatus::kFailed && s.release.version.empty()
-            && u.next_check - std::chrono::steady_clock::now() > kRetryInterval)
+        if (update_shared.status == UpdateStatus::kFailed && update_shared.release.version.empty()
+            && updater.next_check - std::chrono::steady_clock::now() > kRetryInterval)
         {
-            u.next_check = std::chrono::steady_clock::now() + kRetryInterval;
+            updater.next_check = std::chrono::steady_clock::now() + kRetryInterval;
         }
-        status = s.status;
-        release = s.release;
-        asset = s.asset;
-        message = s.message;
-        installed = s.installed;
-        downloaded = s.download;
+        status = update_shared.status;
+        release = update_shared.release;
+        asset = update_shared.asset;
+        message = update_shared.message;
+        installed = update_shared.installed;
+        downloaded = update_shared.download;
     }
-    if (!u.popup)
+    if (!updater.popup)
     {
         return;
     }
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (!ImGui::Begin("Kraken Explorer update", &u.popup,
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::Begin("Kraken Explorer update", &updater.popup,
                       ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking))
     {
         ImGui::End();
@@ -476,7 +476,7 @@ void DrawUpdater(App& app, Updater& u)
         break;
     }
     case UpdateStatus::kReady:
-        if (u.kind == InstallKind::kAppImage)
+        if (updater.kind == InstallKind::kAppImage)
         {
             ImGui::Text("Version %s is installed as\n%s", release.version.c_str(), Utf8(installed).c_str());
             if (ImGui::Button("Restart now"))
@@ -499,7 +499,7 @@ void DrawUpdater(App& app, Updater& u)
         ImGui::SameLine();
         if (ImGui::Button("Later"))
         {
-            u.popup = false;
+            updater.popup = false;
         }
         break;
     case UpdateStatus::kAvailable:
@@ -517,13 +517,13 @@ void DrawUpdater(App& app, Updater& u)
                 if (ImGui::Button("Update now"))
                 {
                     {
-                        const std::scoped_lock lock(s.mutex);
-                        s.status = UpdateStatus::kDownloading;
-                        s.message.clear();
+                        const std::scoped_lock lock(update_shared.mutex);
+                        update_shared.status = UpdateStatus::kDownloading;
+                        update_shared.message.clear();
                     }
-                    Start(app, u, Download);
+                    Start(app, updater, Download);
                 }
-                ImGui::SetItemTooltip("%s", u.kind == InstallKind::kAppImage
+                ImGui::SetItemTooltip("%s", updater.kind == InstallKind::kAppImage
                                                 ? "Downloads the new AppImage over this one; restart to use it"
                                                 : "Downloads the installer; it runs when you restart");
                 ImGui::SameLine();
@@ -543,7 +543,7 @@ void DrawUpdater(App& app, Updater& u)
     ImGui::BeginDisabled(status == UpdateStatus::kChecking || status == UpdateStatus::kDownloading || status == UpdateStatus::kReady);
     if (ImGui::Button("Check again"))
     {
-        UpdaterPoll(app, u, true);
+        UpdaterPoll(app, updater, true);
     }
     ImGui::EndDisabled();
     ImGui::End();

@@ -124,9 +124,9 @@ void DrawHelpOverlay(const MainMenu& menu)
         ImGui::TableNextColumn();
         if (BeginGroup("Navigation (vim)"))
         {
-            for (const VimKey& k : kVimKeys)
+            for (const VimKey& vim_key : kVimKeys)
             {
-                Row(k.keys, k.action);
+                Row(vim_key.keys, vim_key.action);
             }
             VimYankEndTable();
         }

@@ -32,34 +32,34 @@ namespace
 // Fills the resolved fields of a schedule entry; an unknown frame keeps the defaults.
 void ResolveEntry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
 {
-    if (const auto f = std::ranges::find(ldf.frames, entry.frame_name, &ldf::Frame::name); f != ldf.frames.end())
+    if (const auto frame = std::ranges::find(ldf.frames, entry.frame_name, &ldf::Frame::name); frame != ldf.frames.end())
     {
-        entry.frame_id = f->id;
-        entry.dlc = f->length;
-        entry.publisher_name = f->publisher;
-        entry.is_master_publisher = (f->publisher == ldf.nodes.master);
+        entry.frame_id = frame->id;
+        entry.dlc = frame->length;
+        entry.publisher_name = frame->publisher;
+        entry.is_master_publisher = (frame->publisher == ldf.nodes.master);
     }
 }
 
 [[nodiscard]] LinScheduleTable ConvertSchedule(const ldf::ScheduleTable& tbl, const ldf::LdfFile& ldf)
 {
     std::unordered_map<std::string, const ldf::SporadicFrame*> sporadic_by_name;
-    for (const auto& sf : ldf.sporadic_frames)
+    for (const auto& sporadic : ldf.sporadic_frames)
     {
-        sporadic_by_name.emplace(sf.name, &sf);
+        sporadic_by_name.emplace(sporadic.name, &sporadic);
     }
 
     LinScheduleTable out{.name = tbl.name};
-    for (const auto& e : tbl.entries)
+    for (const auto& table_entry : tbl.entries)
     {
-        if (e.frame_name.empty())
+        if (table_entry.frame_name.empty())
         {
             continue; // MasterReq / SlaveResp / configuration command
         }
-        const auto delay_ms = static_cast<uint8_t>(std::clamp(e.delay_s * 1000.0, 0.0, 255.0));
+        const auto delay_ms = static_cast<uint8_t>(std::clamp(table_entry.delay_s * 1000.0, 0.0, 255.0));
 
         // A sporadic group expands to one entry per underlying unconditional frame.
-        if (const auto it = sporadic_by_name.find(e.frame_name); it != sporadic_by_name.end())
+        if (const auto it = sporadic_by_name.find(table_entry.frame_name); it != sporadic_by_name.end())
         {
             for (const auto& name : it->second->frames)
             {
@@ -70,7 +70,7 @@ void ResolveEntry(LinScheduleEntry& entry, const ldf::LdfFile& ldf)
             continue;
         }
 
-        LinScheduleEntry entry{.frame_name = e.frame_name, .delay_ms = delay_ms};
+        LinScheduleEntry entry{.frame_name = table_entry.frame_name, .delay_ms = delay_ms};
         ResolveEntry(entry, ldf);
         out.entries.push_back(std::move(entry));
     }
@@ -163,20 +163,20 @@ bool LinDbLoad(LinDb& db, const std::string& path)
                 for (const auto& enc_val : it->second->values)
                 {
                     std::visit(
-                        [&](const auto& v)
+                        [&](const auto& encoding)
                         {
-                            using T = std::decay_t<decltype(v)>;
+                            using T = std::decay_t<decltype(encoding)>;
                             if constexpr (std::is_same_v<T, ldf::PhysicalRange>)
                             {
-                                sig.factor = v.scale;
-                                sig.offset = v.offset;
-                                sig.min = v.min_value;
-                                sig.max = v.max_value;
-                                sig.unit = v.unit;
+                                sig.factor = encoding.scale;
+                                sig.offset = encoding.offset;
+                                sig.min = encoding.min_value;
+                                sig.max = encoding.max_value;
+                                sig.unit = encoding.unit;
                             }
                             else if constexpr (std::is_same_v<T, ldf::LogicalValue>)
                             {
-                                sig.value_table[v.signal_value] = v.text;
+                                sig.value_table[encoding.signal_value] = encoding.text;
                             }
                         },
                         enc_val);

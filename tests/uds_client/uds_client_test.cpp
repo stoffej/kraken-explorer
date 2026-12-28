@@ -17,20 +17,20 @@ namespace
 
 using Bytes = std::vector<uint8_t>;
 
-BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes, bool ext = false, uint16_t iface = 0, int64_t ts = 0)
+BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes, bool ext = false, uint16_t iface = 0, int64_t timestamp_ns = 0)
 {
-    BusMessage m{};
-    m.id = id;
-    m.iface = iface;
-    m.flags = ext ? bus_flag::kExtended : 0;
-    m.ts_ns = ts;
+    BusMessage message{};
+    message.id = id;
+    message.iface = iface;
+    message.flags = ext ? bus_flag::kExtended : 0;
+    message.ts_ns = timestamp_ns;
     std::size_t i = 0;
-    for (const uint8_t b : bytes)
+    for (const uint8_t byte : bytes)
     {
-        m.data[i++] = b;
+        message.data[i++] = byte;
     }
-    SetLength(m, 8);
-    return m;
+    SetLength(message, 8);
+    return message;
 }
 
 // The ECU side: sees every frame the tester sends, answers through UdsClientRx.
@@ -42,12 +42,12 @@ struct Ecu
 
     UdsSend Send()
     {
-        return [this](const BusMessage& m)
+        return [this](const BusMessage& message)
         {
-            sent.push_back(m);
+            sent.push_back(message);
             if (on_frame)
             {
-                on_frame(*this, m);
+                on_frame(*this, message);
             }
             return true;
         };
@@ -69,37 +69,37 @@ TEST_CASE("single frame request and response, padded to 8 bytes")
     Ecu ecu;
     ecu.on_frame = [](Ecu& e, const BusMessage&) { e.Reply(0x7E8, {0x06, 0x50, 0x03, 0x00, 0x32, 0x01, 0xF4}); };
     const Bytes req = {0x10, 0x03};
-    const UdsResult r = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
-    CHECK(r.error.empty());
-    CHECK(r.response == Bytes{0x50, 0x03, 0x00, 0x32, 0x01, 0xF4});
+    const UdsResult result = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
+    CHECK(result.error.empty());
+    CHECK(result.response == Bytes{0x50, 0x03, 0x00, 0x32, 0x01, 0xF4});
     REQUIRE(ecu.sent.size() == 1);
     CHECK(ecu.sent[0].id == 0x7E0);
     CHECK(ecu.sent[0].len == 8);
     CHECK(ecu.sent[0].data[0] == 0x02);
     CHECK(ecu.sent[0].data[3] == 0xCC);
-    CHECK(UdsDescribe(req, r.response) == "session 0x03 active, P2 50 ms P2* 5000 ms");
+    CHECK(UdsDescribe(req, result.response) == "session 0x03 active, P2 50 ms P2* 5000 ms");
 }
 
 TEST_CASE("multi-frame response: the tester sends a flow control, the rest is reassembled")
 {
     Ecu ecu;
-    ecu.on_frame = [](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [](Ecu& e, const BusMessage& message)
     {
-        if (m.data[1] == 0x22)
+        if (message.data[1] == 0x22)
         {
             e.Reply(0x7E8, {0x10, 0x14, 0x62, 0xF1, 0x90, 'W', 'K', 'R'}); // 20 bytes
         }
-        else if ((m.data[0] >> 4) == 3)
+        else if ((message.data[0] >> 4) == 3)
         {
             e.Reply(0x7E8, {0x21, 'A', 'K', 'E', 'N', '0', '1', '2'});
             e.Reply(0x7E8, {0x22, '3', '4', '5', '6', '7', '8', '9'});
         }
     };
     const Bytes req = {0x22, 0xF1, 0x90};
-    const UdsResult r = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
-    REQUIRE(r.error.empty());
-    CHECK(r.response.size() == 20);
-    CHECK(UdsDescribe(req, r.response).ends_with("\"WKRAKEN0123456789\""));
+    const UdsResult result = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
+    REQUIRE(result.error.empty());
+    CHECK(result.response.size() == 20);
+    CHECK(UdsDescribe(req, result.response).ends_with("\"WKRAKEN0123456789\""));
     REQUIRE(ecu.sent.size() == 2);
     CHECK(ecu.sent[1].data[0] == 0x30); // clear to send, no block limit
 }
@@ -108,9 +108,9 @@ TEST_CASE("multi-frame request honours block size and waits for the next flow co
 {
     Ecu ecu;
     int cfs = 0;
-    ecu.on_frame = [&cfs](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [&cfs](Ecu& e, const BusMessage& message)
     {
-        const uint8_t pci = m.data[0] >> 4;
+        const uint8_t pci = message.data[0] >> 4;
         if (pci == 1)
         {
             e.Reply(0x7E8, {0x31}); // WAIT first: the tester keeps waiting
@@ -130,9 +130,9 @@ TEST_CASE("multi-frame request honours block size and waits for the next flow co
     {
         req.push_back(static_cast<uint8_t>('A' + i));
     }
-    const UdsResult r = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
-    CHECK(r.error.empty());
-    CHECK(r.response == Bytes{0x6E, 0xF1, 0x90});
+    const UdsResult result = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
+    CHECK(result.error.empty());
+    CHECK(result.response == Bytes{0x6E, 0xF1, 0x90});
     REQUIRE(ecu.sent.size() == 4); // FF + 3 CF (6 + 7 + 7 + 4 = 24)
     CHECK(ecu.sent[0].data[0] == 0x10);
     CHECK(ecu.sent[0].data[1] == 24);
@@ -161,16 +161,16 @@ TEST_CASE("response pending extends the wait, a negative response is a response"
         e.Reply(0x7E8, {0x05, 0x71, 0x01, 0xFF, 0x00, 0x00});
     };
     const Bytes routine = {0x31, 0x01, 0xFF, 0x00};
-    UdsResult r = UdsRequest(ecu.client, ecu.Send(), kEngine, routine, kQuick);
-    CHECK(r.response == Bytes{0x71, 0x01, 0xFF, 0x00, 0x00});
-    CHECK(UdsDescribe(routine, r.response) == "routine FF00 sub 0x01: 00");
+    UdsResult result = UdsRequest(ecu.client, ecu.Send(), kEngine, routine, kQuick);
+    CHECK(result.response == Bytes{0x71, 0x01, 0xFF, 0x00, 0x00});
+    CHECK(UdsDescribe(routine, result.response) == "routine FF00 sub 0x01: 00");
 
     ecu.on_frame = [](Ecu& e, const BusMessage&) { e.Reply(0x7E8, {0x03, 0x7F, 0x22, 0x31}); };
     const Bytes read = {0x22, 0x12, 0x34};
-    r = UdsRequest(ecu.client, ecu.Send(), kEngine, read, kQuick);
-    CHECK(r.error.empty());
-    CHECK(r.response == Bytes{0x7F, 0x22, 0x31});
-    CHECK(UdsDescribe(read, r.response) == "NRC 0x31 Request Out Of Range");
+    result = UdsRequest(ecu.client, ecu.Send(), kEngine, read, kQuick);
+    CHECK(result.error.empty());
+    CHECK(result.response == Bytes{0x7F, 0x22, 0x31});
+    CHECK(UdsDescribe(read, result.response) == "NRC 0x31 Request Out Of Range");
 }
 
 TEST_CASE("no answer, an answer to another service or on another id: timeout")
@@ -191,9 +191,9 @@ TEST_CASE("suppressPosRspMsgIndicationBit: sent, nothing awaited")
 {
     Ecu ecu;
     const Bytes req = {0x3E, 0x80};
-    const UdsResult r = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
-    CHECK(r.suppressed);
-    CHECK(r.error.empty());
+    const UdsResult result = UdsRequest(ecu.client, ecu.Send(), kEngine, req, kQuick);
+    CHECK(result.suppressed);
+    CHECK(result.error.empty());
     CHECK(ecu.sent.size() == 1);
 }
 
@@ -207,13 +207,13 @@ TEST_CASE("functional request collects every answering ECU once")
         e.Reply(0x7E8, {0x02, 0x7E, 0x00}); // twice: listed once
         e.Reply(0x123, {0x08, 0x01, 0x02});  // other traffic
     };
-    const Bytes tp = {0x3E, 0x00};
-    const UdsTarget fn{.tx_id = 0x7DF};
-    const auto found = UdsFunctional(ecu.client, ecu.Send(), fn, tp, std::chrono::milliseconds(30));
+    const Bytes bytes = {0x3E, 0x00};
+    const UdsTarget target{.tx_id = 0x7DF};
+    const auto found = UdsFunctional(ecu.client, ecu.Send(), target, bytes, std::chrono::milliseconds(30));
     REQUIRE(found.size() == 2);
     CHECK(found[0].rx_id == 0x7E8);
     CHECK(found[1].rx_id == 0x7E9);
-    const UdsEcu e = UdsEcuFromResponder(fn, 0x7E9);
+    const UdsEcu e = UdsEcuFromResponder(target, 0x7E9);
     CHECK(e.tx_id == 0x7E1);
     CHECK(e.guessed);
 
@@ -225,7 +225,7 @@ TEST_CASE("functional request collects every answering ECU once")
         e.Reply(0x7E8, {0x02, 0x7E, 0x00});
     };
     const UdsTarget fn29{.tx_id = 0x18DB33F1, .extended = true};
-    const auto found29 = UdsFunctional(ecu.client, ecu.Send(), fn29, tp, std::chrono::milliseconds(30));
+    const auto found29 = UdsFunctional(ecu.client, ecu.Send(), fn29, bytes, std::chrono::milliseconds(30));
     REQUIRE(found29.size() == 1);
     const UdsEcu body = UdsEcuFromResponder(fn29, found29[0].rx_id);
     CHECK(body.tx_id == 0x18DA10F1);
@@ -236,9 +236,9 @@ TEST_CASE("functional request collects every answering ECU once")
 TEST_CASE("functional scan sends from the tester address and keeps only its answers")
 {
     Ecu ecu;
-    ecu.on_frame = [](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [](Ecu& e, const BusMessage& message)
     {
-        if (m.id == 0x18DB33F5)
+        if (message.id == 0x18DB33F5)
         {
             e.Reply(0x18DAF510, {0x02, 0x7E, 0x00}, true);
             e.Reply(0x18DAF111, {0x02, 0x7E, 0x00}, true); // another tester's answer
@@ -255,8 +255,8 @@ TEST_CASE("a functional request refuses a multi-frame answer, cancel ends a wait
     Ecu ecu;
     ecu.on_frame = [](Ecu& e, const BusMessage&) { e.Reply(0x7E8, {0x10, 0x14, 0x62, 0xF1, 0x90, 'W', 'K', 'R'}); };
     const Bytes req = {0x22, 0xF1, 0x90};
-    const UdsTarget fn{.tx_id = 0x7DF, .rx_id = 0x7E8};
-    CHECK(UdsRequest(ecu.client, ecu.Send(), fn, req, kQuick).error.find("physical") != std::string::npos);
+    const UdsTarget target{.tx_id = 0x7DF, .rx_id = 0x7E8};
+    CHECK(UdsRequest(ecu.client, ecu.Send(), target, req, kQuick).error.find("physical") != std::string::npos);
     CHECK(ecu.sent.size() == 1); // no flow control went out
 
     ecu.on_frame = [](Ecu& e, const BusMessage&) { UdsClientCancel(e.client); };
@@ -312,26 +312,26 @@ TEST_CASE("CAN FD: long single frame and 64-byte consecutive frames")
     {
         if ((m.data[0] >> 4) == 0) // our long single frame (0x00, len, ...)
         {
-            BusMessage r{};
-            r.id = 0x7E8;
-            r.flags = bus_flag::kFd;
-            r.data[0] = 0x00;
-            r.data[1] = 0x03;
-            r.data[2] = 0x6E;
-            r.data[3] = 0xF1;
-            r.data[4] = 0x90;
-            SetLength(r, 12);
-            UdsClientRx(&e.client, r);
+            BusMessage message{};
+            message.id = 0x7E8;
+            message.flags = bus_flag::kFd;
+            message.data[0] = 0x00;
+            message.data[1] = 0x03;
+            message.data[2] = 0x6E;
+            message.data[3] = 0xF1;
+            message.data[4] = 0x90;
+            SetLength(message, 12);
+            UdsClientRx(&e.client, message);
         }
     };
-    UdsTarget fd = kEngine;
-    fd.fd = true;
-    fd.tx_len = 64;
+    UdsTarget target = kEngine;
+    target.fd = true;
+    target.tx_len = 64;
     Bytes req = {0x2E, 0xF1, 0x90};
     for (int i = 0; i < 37; ++i) req.push_back(static_cast<uint8_t>(i));
-    const UdsResult r = UdsRequest(ecu.client, ecu.Send(), fd, req, kQuick);
-    CHECK(r.error.empty());
-    CHECK(r.response == Bytes{0x6E, 0xF1, 0x90});
+    const UdsResult result = UdsRequest(ecu.client, ecu.Send(), target, req, kQuick);
+    CHECK(result.error.empty());
+    CHECK(result.response == Bytes{0x6E, 0xF1, 0x90});
     REQUIRE(ecu.sent.size() == 1);        // 40 bytes fit one 64-byte FD single frame
     CHECK(ecu.sent[0].data[0] == 0x00);   // FD long single frame escape
     CHECK(ecu.sent[0].data[1] == 40);
@@ -341,36 +341,36 @@ TEST_CASE("CAN FD: long single frame and 64-byte consecutive frames")
 TEST_CASE("extended addressing: an address byte leads every frame")
 {
     Ecu ecu;
-    ecu.on_frame = [](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [](Ecu& e, const BusMessage& message)
     {
-        CHECK(m.data[0] == 0xF1);          // our tx address extension
+        CHECK(message.data[0] == 0xF1);          // our tx address extension
         e.Reply(0x7E8, {0x10, 0x03, 0x62, 0xF1, 0x90});
     };
-    UdsTarget t = kEngine;
-    t.tx_ae = 0xF1;
-    t.rx_ae = 0x10;
+    UdsTarget target = kEngine;
+    target.tx_ae = 0xF1;
+    target.rx_ae = 0x10;
     const Bytes req = {0x22, 0xF1, 0x90};
-    const UdsResult r = UdsRequest(ecu.client, ecu.Send(), t, req, kQuick);
-    REQUIRE(r.error.empty());
-    CHECK(r.response == Bytes{0x62, 0xF1, 0x90});
+    const UdsResult result = UdsRequest(ecu.client, ecu.Send(), target, req, kQuick);
+    REQUIRE(result.error.empty());
+    CHECK(result.response == Bytes{0x62, 0xF1, 0x90});
     CHECK(ecu.sent[0].data[0] == 0xF1);
     CHECK(ecu.sent[0].data[1] == 0x03);    // single frame PCI after the address byte
     ecu.on_frame = [](Ecu& e, const BusMessage&) { e.Reply(0x7E8, {0x99, 0x03, 0x62, 0xF1, 0x90}); };
-    CHECK(UdsRequest(ecu.client, ecu.Send(), t, req, kQuick).error.starts_with("no response"));
+    CHECK(UdsRequest(ecu.client, ecu.Send(), target, req, kQuick).error.starts_with("no response"));
 }
 
 TEST_CASE("address extension keeps every byte: 7-byte single frame and a segmented request")
 {
     Ecu ecu;
     std::vector<BusMessage> seen;
-    ecu.on_frame = [&seen](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [&seen](Ecu& e, const BusMessage& message)
     {
-        seen.push_back(m);
-        if ((m.data[1] >> 4) == 1) // our first frame (after the address byte): clear to send
+        seen.push_back(message);
+        if ((message.data[1] >> 4) == 1) // our first frame (after the address byte): clear to send
         {
             e.Reply(0x7E8, {0x10, 0x30, 0x00, 0x00});
         }
-        else if ((m.data[1] >> 4) == 0 || (m.data[1] >> 4) == 2)
+        else if ((message.data[1] >> 4) == 0 || (message.data[1] >> 4) == 2)
         {
             e.Reply(0x7E8, {0x10, 0x02, 0x6E, 0x00});
         }
@@ -397,29 +397,29 @@ TEST_CASE("address extension keeps every byte: 7-byte single frame and a segment
     CHECK(seen[1].data[3] == 0x06); // nothing dropped
     // Functional: 7 bytes with an address byte do not fit a single frame -> refused, nothing sent.
     seen.clear();
-    UdsTarget fn = t;
-    fn.tx_id = 0x7DF;
-    CHECK(UdsFunctional(ecu.client, ecu.Send(), fn, seven, std::chrono::milliseconds(10)).empty());
+    UdsTarget target = t;
+    target.tx_id = 0x7DF;
+    CHECK(UdsFunctional(ecu.client, ecu.Send(), target, seven, std::chrono::milliseconds(10)).empty());
     CHECK(seen.empty());
 }
 
 TEST_CASE("29-bit sweep ignores J1939 traffic and answers to other testers")
 {
     Ecu ecu;
-    ecu.on_frame = [](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [](Ecu& e, const BusMessage& message)
     {
-        if (m.id == 0x18DA10F2)
+        if (message.id == 0x18DA10F2)
         {
             e.Reply(0x18FEF100, {0x02, 0x7E, 0x00}, true); // J1939 PGN FEF1, looks like a UDS answer
             e.Reply(0x18DAF110, {0x02, 0x7E, 0x00}, true); // answer to tester F1, not us
             e.Reply(0x18DAF210, {0x02, 0x7E, 0x00}, true); // the real one
         }
     };
-    UdsSweep sw;
-    sw.transport.extended = true;
-    sw.candidates = {0x10};
-    sw.wait = std::chrono::milliseconds(20);
-    const auto found = RunUdsSweep(ecu.client, ecu.Send(), sw);
+    UdsSweep uds_sweep;
+    uds_sweep.transport.extended = true;
+    uds_sweep.candidates = {0x10};
+    uds_sweep.wait = std::chrono::milliseconds(20);
+    const auto found = RunUdsSweep(ecu.client, ecu.Send(), uds_sweep);
     REQUIRE(found.size() == 1);
     CHECK(found[0].rx_id == 0x18DAF210);
     CHECK(found[0].tx_id == 0x18DA10F2);
@@ -433,12 +433,12 @@ TEST_CASE("sweep: 11-bit range finds nodes, stop ends it, 29-bit is exact")
         if (m.id == 0x700) e.Reply(0x708, {0x02, 0x7E, 0x00}); // exact: rx = tx + 8
         if (m.id == 0x701) e.Reply(0x790, {0x02, 0x7E, 0x00}); // odd id: guessed pairing
     };
-    UdsSweep sw;
-    sw.transport.iface = 0;
-    sw.first = 0x700;
-    sw.last = 0x702;
-    sw.wait = std::chrono::milliseconds(20);
-    const auto found = RunUdsSweep(ecu.client, ecu.Send(), sw);
+    UdsSweep uds_sweep;
+    uds_sweep.transport.iface = 0;
+    uds_sweep.first = 0x700;
+    uds_sweep.last = 0x702;
+    uds_sweep.wait = std::chrono::milliseconds(20);
+    const auto found = RunUdsSweep(ecu.client, ecu.Send(), uds_sweep);
     REQUIRE(found.size() == 2);
     CHECK(found[0].rx_id == 0x708);
     CHECK(found[0].tx_id == 0x700);
@@ -446,10 +446,10 @@ TEST_CASE("sweep: 11-bit range finds nodes, stop ends it, 29-bit is exact")
     CHECK(found[1].rx_id == 0x790);
     CHECK(found[1].guessed);
 
-    ecu.on_frame = [](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [](Ecu& e, const BusMessage& message)
     {
         // Only a proper single frame (PCI 02, then 3E 00) is answered.
-        if (m.id == 0x18DA10F2 && m.data[0] == 0x02 && m.data[1] == 0x3E) e.Reply(0x18DAF210, {0x02, 0x7E, 0x00}, true);
+        if (message.id == 0x18DA10F2 && message.data[0] == 0x02 && message.data[1] == 0x3E) e.Reply(0x18DAF210, {0x02, 0x7E, 0x00}, true);
     };
     UdsSweep sw29;
     sw29.transport.extended = true;
@@ -462,27 +462,27 @@ TEST_CASE("sweep: 11-bit range finds nodes, stop ends it, 29-bit is exact")
     CHECK(!f29[0].guessed);
 
     std::atomic<bool> stop{true};
-    CHECK(RunUdsSweep(ecu.client, ecu.Send(), sw, {}, &stop).empty());
+    CHECK(RunUdsSweep(ecu.client, ecu.Send(), uds_sweep, {}, &stop).empty());
 }
 
 TEST_CASE("service scan: not-supported vs supported, reads only")
 {
     Ecu ecu;
     std::vector<uint8_t> sent;
-    ecu.on_frame = [&sent](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [&sent](Ecu& e, const BusMessage& message)
     {
-        const uint8_t sid = m.data[1];
+        const uint8_t sid = message.data[1];
         sent.push_back(sid);
         if (sid == 0x22) e.Reply(0x7E8, {0x03, 0x62, 0x00, 0x00});
         else if (sid == 0x19) e.Reply(0x7E8, {0x03, 0x7F, 0x19, 0x12});
         else e.Reply(0x7E8, {0x03, 0x7F, sid, 0x11});
     };
     const auto probes = UdsServiceScan(ecu.client, ecu.Send(), kEngine, kQuick);
-    const auto by = [&](uint8_t s) { return *std::ranges::find(probes, s, &UdsServiceProbe::sid); };
-    CHECK(by(0x22).Supported());
-    CHECK(by(0x19).Supported());
-    CHECK(!by(0x23).Supported());
-    CHECK(by(0x23).answered);
+    const auto probe_for = [&](uint8_t service_id) { return *std::ranges::find(probes, service_id, &UdsServiceProbe::sid); };
+    CHECK(probe_for(0x22).Supported());
+    CHECK(probe_for(0x19).Supported());
+    CHECK(!probe_for(0x23).Supported());
+    CHECK(probe_for(0x23).answered);
     // Nothing that writes, resets or runs anything is sent.
     CHECK(sent == std::vector<uint8_t>{0x19, 0x22, 0x23, 0x24, 0x3E});
 }
@@ -490,9 +490,9 @@ TEST_CASE("service scan: not-supported vs supported, reads only")
 TEST_CASE("DID scan collects positive answers, skips out-of-range")
 {
     Ecu ecu;
-    ecu.on_frame = [](Ecu& e, const BusMessage& m)
+    ecu.on_frame = [](Ecu& e, const BusMessage& message)
     {
-        const uint16_t did = static_cast<uint16_t>(m.data[2] << 8 | m.data[3]);
+        const uint16_t did = static_cast<uint16_t>(message.data[2] << 8 | message.data[3]);
         if (did == 0xF190) e.Reply(0x7E8, {0x06, 0x62, 0xF1, 0x90, 'A', 'B', 'C'});
         else e.Reply(0x7E8, {0x03, 0x7F, 0x22, 0x31});
     };
@@ -522,54 +522,54 @@ TEST_CASE("DID and service names in descriptions")
 
 TEST_CASE("learning: 11-bit pairs, functional guesses refined, 29-bit from the answer")
 {
-    UdsLearner l;
+    UdsLearner uds_learner;
     // Request on 0x7E0, answer on 0x7E8 within the window: an exact pair.
-    CHECK(!UdsLearn(l, Frame(0x7E0, {0x02, 0x10, 0x03}, false, 0, 1'000)));
-    CHECK(UdsLearn(l, Frame(0x7E8, {0x06, 0x50, 0x03, 0x00, 0x32, 0x01, 0xF4}, false, 0, 2'000)));
-    REQUIRE(l.ecus.size() == 1);
-    CHECK(l.ecus[0].tx_id == 0x7E0);
-    CHECK(l.ecus[0].rx_id == 0x7E8);
-    CHECK(!l.ecus[0].guessed);
+    CHECK(!UdsLearn(uds_learner, Frame(0x7E0, {0x02, 0x10, 0x03}, false, 0, 1'000)));
+    CHECK(UdsLearn(uds_learner, Frame(0x7E8, {0x06, 0x50, 0x03, 0x00, 0x32, 0x01, 0xF4}, false, 0, 2'000)));
+    REQUIRE(uds_learner.ecus.size() == 1);
+    CHECK(uds_learner.ecus[0].tx_id == 0x7E0);
+    CHECK(uds_learner.ecus[0].rx_id == 0x7E8);
+    CHECK(!uds_learner.ecus[0].guessed);
     // The same answer again teaches nothing new.
-    CHECK(!UdsLearn(l, Frame(0x7E8, {0x02, 0x7E, 0x00}, false, 0, 3'000)));
+    CHECK(!UdsLearn(uds_learner, Frame(0x7E8, {0x02, 0x7E, 0x00}, false, 0, 3'000)));
 
     // Functional request: the answer's request id is guessed, later replaced by the real one.
-    UdsLearn(l, Frame(0x7DF, {0x02, 0x3E, 0x00}, false, 0, 10'000));
-    CHECK(UdsLearn(l, Frame(0x7EA, {0x02, 0x7E, 0x00}, false, 0, 11'000)));
-    CHECK(l.ecus[1].tx_id == 0x7E2);
-    CHECK(l.ecus[1].guessed);
-    UdsLearn(l, Frame(0x7E2, {0x03, 0x22, 0xF1, 0x90}, false, 0, 20'000));
-    CHECK(UdsLearn(l, Frame(0x7EA, {0x10, 0x14, 0x62, 0xF1, 0x90, 1, 2, 3}, false, 0, 21'000)));
-    CHECK(l.ecus[1].tx_id == 0x7E2);
-    CHECK(!l.ecus[1].guessed);
+    UdsLearn(uds_learner, Frame(0x7DF, {0x02, 0x3E, 0x00}, false, 0, 10'000));
+    CHECK(UdsLearn(uds_learner, Frame(0x7EA, {0x02, 0x7E, 0x00}, false, 0, 11'000)));
+    CHECK(uds_learner.ecus[1].tx_id == 0x7E2);
+    CHECK(uds_learner.ecus[1].guessed);
+    UdsLearn(uds_learner, Frame(0x7E2, {0x03, 0x22, 0xF1, 0x90}, false, 0, 20'000));
+    CHECK(UdsLearn(uds_learner, Frame(0x7EA, {0x10, 0x14, 0x62, 0xF1, 0x90, 1, 2, 3}, false, 0, 21'000)));
+    CHECK(uds_learner.ecus[1].tx_id == 0x7E2);
+    CHECK(!uds_learner.ecus[1].guessed);
 
     // Two requests outstanding: the answer on request + 8 belongs to that one, which is consumed.
-    UdsLearn(l, Frame(0x7E0, {0x02, 0x10, 0x03}, false, 0, 25'000));
-    UdsLearn(l, Frame(0x7E3, {0x02, 0x10, 0x03}, false, 0, 25'500));
-    CHECK(!UdsLearn(l, Frame(0x7E8, {0x02, 0x50, 0x03}, false, 0, 26'000))); // known already
-    CHECK(UdsLearn(l, Frame(0x7EB, {0x02, 0x50, 0x03}, false, 0, 26'500)));
-    CHECK(l.ecus.back().tx_id == 0x7E3);
-    CHECK(!UdsLearn(l, Frame(0x7EC, {0x02, 0x50, 0x03}, false, 0, 27'000))); // nothing left to answer
+    UdsLearn(uds_learner, Frame(0x7E0, {0x02, 0x10, 0x03}, false, 0, 25'000));
+    UdsLearn(uds_learner, Frame(0x7E3, {0x02, 0x10, 0x03}, false, 0, 25'500));
+    CHECK(!UdsLearn(uds_learner, Frame(0x7E8, {0x02, 0x50, 0x03}, false, 0, 26'000))); // known already
+    CHECK(UdsLearn(uds_learner, Frame(0x7EB, {0x02, 0x50, 0x03}, false, 0, 26'500)));
+    CHECK(uds_learner.ecus.back().tx_id == 0x7E3);
+    CHECK(!UdsLearn(uds_learner, Frame(0x7EC, {0x02, 0x50, 0x03}, false, 0, 27'000))); // nothing left to answer
 
     // An answer long after its request (or with no request) pairs with nothing.
-    UdsLearn(l, Frame(0x700, {0x02, 0x10, 0x01}, false, 0, 30'000));
-    CHECK(!UdsLearn(l, Frame(0x708, {0x02, 0x50, 0x01}, false, 0, 30'000 + 3'000'000'000LL)));
+    UdsLearn(uds_learner, Frame(0x700, {0x02, 0x10, 0x01}, false, 0, 30'000));
+    CHECK(!UdsLearn(uds_learner, Frame(0x708, {0x02, 0x50, 0x01}, false, 0, 30'000 + 3'000'000'000LL)));
 
     // Another interface is another ECU, even on the same ids.
-    UdsLearn(l, Frame(0x7E0, {0x02, 0x10, 0x03}, false, 1, 40'000));
-    CHECK(UdsLearn(l, Frame(0x7E8, {0x02, 0x50, 0x03}, false, 1, 41'000)));
-    CHECK(l.ecus.size() == 4);
+    UdsLearn(uds_learner, Frame(0x7E0, {0x02, 0x10, 0x03}, false, 1, 40'000));
+    CHECK(UdsLearn(uds_learner, Frame(0x7E8, {0x02, 0x50, 0x03}, false, 1, 41'000)));
+    CHECK(uds_learner.ecus.size() == 4);
 
     // 29-bit normal fixed addressing: the answer names both ends. Requests alone do not count.
-    CHECK(!UdsLearn(l, Frame(0x18DA10F1, {0x02, 0x3E, 0x00}, true)));
-    CHECK(UdsLearn(l, Frame(0x18DAF110, {0x02, 0x7E, 0x00}, true)));
-    CHECK(l.ecus.back().tx_id == 0x18DA10F1);
-    CHECK(l.ecus.back().extended);
+    CHECK(!UdsLearn(uds_learner, Frame(0x18DA10F1, {0x02, 0x3E, 0x00}, true)));
+    CHECK(UdsLearn(uds_learner, Frame(0x18DAF110, {0x02, 0x7E, 0x00}, true)));
+    CHECK(uds_learner.ecus.back().tx_id == 0x18DA10F1);
+    CHECK(uds_learner.ecus.back().extended);
 
     // Not UDS: plain data, J1939, error frames.
-    CHECK(!UdsLearn(l, Frame(0x123, {0x08, 0x01, 0x02, 0x03})));
-    CHECK(!UdsLearn(l, Frame(0x18FEF100, {0x02, 0x7E, 0x00}, true)));
+    CHECK(!UdsLearn(uds_learner, Frame(0x123, {0x08, 0x01, 0x02, 0x03})));
+    CHECK(!UdsLearn(uds_learner, Frame(0x18FEF100, {0x02, 0x7E, 0x00}, true)));
     BusMessage err = Frame(0x7E8, {0x02, 0x7E, 0x00});
     err.errors = bus_error::kBit;
-    CHECK(!UdsLearn(l, err));
+    CHECK(!UdsLearn(uds_learner, err));
 }

@@ -30,32 +30,32 @@ struct Field
 };
 
 // Right-click the item whose id is `id` (found by its rect) and run `item` of the menu that opens.
-void MenuPick(Field& f, const char* window_item, const char* item)
+void MenuPick(Field& field, const char* window_item, const char* item)
 {
     ImGuiIO& io = ImGui::GetIO();
-    const ImGuiWindow* w = ImGui::FindWindowByName("Form");
-    REQUIRE(w != nullptr);
-    const ImGuiID id = ImHashStr(window_item, 0, w->ID);
+    const ImGuiWindow* window = ImGui::FindWindowByName("Form");
+    REQUIRE(window != nullptr);
+    const ImGuiID id = ImHashStr(window_item, 0, window->ID);
     // Sweep down the form until that item is hovered, then right-click it.
     bool hovered = false;
-    for (float y = w->Pos.y + 2.0f; !hovered && y < w->Pos.y + w->Size.y; y += 4.0f)
+    for (float y = window->Pos.y + 2.0f; !hovered && y < window->Pos.y + window->Size.y; y += 4.0f)
     {
-        io.AddMousePosEvent(w->Pos.x + 50.0f, y);
-        f.Draw();
+        io.AddMousePosEvent(window->Pos.x + 50.0f, y);
+        field.Draw();
         hovered = ImGui::GetCurrentContext()->HoveredId == id; // of the frame just drawn, not the one before
     }
     REQUIRE(hovered);
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
-    f.Draw();
+    field.Draw();
     io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
-    f.Draw();
-    f.Draw();
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(g.OpenPopupStack.Size == 1);
-    REQUIRE(g.OpenPopupStack[0].Window != nullptr);
-    ImGui::ActivateItemByID(ImHashStr(item, 0, g.OpenPopupStack[0].Window->ID));
-    f.Draw();
-    f.Draw();
+    field.Draw();
+    field.Draw();
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE(context.OpenPopupStack.Size == 1);
+    REQUIRE(context.OpenPopupStack[0].Window != nullptr);
+    ImGui::ActivateItemByID(ImHashStr(item, 0, context.OpenPopupStack[0].Window->ID));
+    field.Draw();
+    field.Draw();
 }
 
 } // namespace
@@ -63,51 +63,51 @@ void MenuPick(Field& f, const char* window_item, const char* item)
 TEST_CASE("right-click menu: copy / paste / cut the whole text of a field that is not being edited")
 {
     const UiTest ui;
-    Field f;
-    f.Draw();
+    Field field;
+    field.Draw();
     ImGui::SetClipboardText("");
-    MenuPick(f, "##field", "Copy");
+    MenuPick(field, "##field", "Copy");
     CHECK(std::string_view(ImGui::GetClipboardText()) == "hello world");
     CHECK(ImGui::GetCurrentContext()->OpenPopupStack.Size == 0);
 
     ImGui::SetClipboardText("pasted");
-    MenuPick(f, "##field", "Paste");
-    CHECK(f.text == "pasted"); // no selection, not editing: the whole text is replaced
-    f.Draw();
+    MenuPick(field, "##field", "Paste");
+    CHECK(field.text == "pasted"); // no selection, not editing: the whole text is replaced
+    field.Draw();
 
-    MenuPick(f, "##field", "Cut");
-    CHECK(f.text.empty());
+    MenuPick(field, "##field", "Cut");
+    CHECK(field.text.empty());
     CHECK(std::string_view(ImGui::GetClipboardText()) == "pasted");
 }
 
 TEST_CASE("right-click menu: a read-only field copies, Paste and Cut are disabled")
 {
     const UiTest ui;
-    Field f;
-    f.Draw();
+    Field field;
+    field.Draw();
     ImGui::SetClipboardText("");
-    MenuPick(f, "##log", "Copy");
+    MenuPick(field, "##log", "Copy");
     CHECK(std::string_view(ImGui::GetClipboardText()) == "read only");
     ImGui::SetClipboardText("x");
-    MenuPick(f, "##log", "Paste"); // disabled item: nothing happens, the menu stays
-    CHECK(f.ro == "read only");
+    MenuPick(field, "##log", "Paste"); // disabled item: nothing happens, the menu stays
+    CHECK(field.ro == "read only");
 }
 
 TEST_CASE("right-click menu: Select All activates the field with everything selected")
 {
     const UiTest ui;
-    Field f;
-    f.Draw();
-    MenuPick(f, "##field", "Select All");
+    Field field;
+    field.Draw();
+    MenuPick(field, "##field", "Select All");
     for (int i = 0; i < 3; ++i)
     {
-        f.Draw();
+        field.Draw();
     }
-    const ImGuiWindow* w = ImGui::FindWindowByName("Form");
-    const ImGuiID id = ImHashStr("##field", 0, w->ID);
-    ImGuiInputTextState* st = ImGui::GetInputTextState(id);
-    REQUIRE(st != nullptr);
+    const ImGuiWindow* window = ImGui::FindWindowByName("Form");
+    const ImGuiID id = ImHashStr("##field", 0, window->ID);
+    ImGuiInputTextState* state = ImGui::GetInputTextState(id);
+    REQUIRE(state != nullptr);
     CHECK(ImGui::GetCurrentContext()->ActiveId == id);
-    CHECK(st->HasSelection());
-    CHECK(std::abs(st->GetSelectionEnd() - st->GetSelectionStart()) == static_cast<int>(f.text.size()));
+    CHECK(state->HasSelection());
+    CHECK(std::abs(state->GetSelectionEnd() - state->GetSelectionStart()) == static_cast<int>(field.text.size()));
 }

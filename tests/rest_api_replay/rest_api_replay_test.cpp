@@ -49,8 +49,8 @@ std::string Load(App& app, const std::filesystem::path& path)
     int status = 0;
     std::string body = Api(app, "POST", "/replay/load", std::format(R"({{"path":{}}})", JsonString(path.string())), status);
     REQUIRE(status == 200);
-    const auto t0 = std::chrono::steady_clock::now();
-    while (Has(body, "\"loading\":true") && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10))
+    const auto start = std::chrono::steady_clock::now();
+    while (Has(body, "\"loading\":true") && std::chrono::steady_clock::now() - start < std::chrono::seconds(10))
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         body = Api(app, "GET", "/replay", "", status);
@@ -101,15 +101,15 @@ TEST_CASE("replay routes: load, config, channel, step / pause / stop")
     int status = 0;
     body = Api(app, "POST", "/replay/config", R"({"speed":2.5,"loop":true,"from":"0.1","break_at":"0.2"})", status);
     CHECK(status == 200);
-    const Replay& r = app.replays[WorkspaceCurrent(app.workspace)->uid];
-    CHECK(r.speed == doctest::Approx(2.5));
-    CHECK(r.loop);
-    CHECK(r.range_from == "0.1");
-    CHECK(r.break_at == "0.2");
+    const Replay& replay = app.replays[WorkspaceCurrent(app.workspace)->uid];
+    CHECK(replay.speed == doctest::Approx(2.5));
+    CHECK(replay.loop);
+    CHECK(replay.range_from == "0.1");
+    CHECK(replay.break_at == "0.2");
     CHECK(Has(body, "\"play_frames\":3")); // from 0.1 s on
     Api(app, "POST", "/replay/config", R"({"from":"","loop":false})", status);
-    CHECK(r.range_from.empty());
-    CHECK_FALSE(r.loop);
+    CHECK(replay.range_from.empty());
+    CHECK_FALSE(replay.loop);
 
     body = Api(app, "POST", "/replay/channel", R"({"channel":"vcan1","enabled":false})", status);
     CHECK(status == 200);
@@ -137,13 +137,13 @@ TEST_CASE("trace routes: frames, filter, view, goto")
     App app;
     WorkspaceAddTab(app.workspace);
     int status = 0;
-    BusMessage m{.id = 0x123, .ts_ns = 1'000'000'000};
-    SetLength(m, 2);
-    m.data[0] = 0xAB;
-    TraceAppend(app.trace, {&m, 1});
-    m.id = 0x456;
-    m.ts_ns += 500'000'000;
-    TraceAppend(app.trace, {&m, 1});
+    BusMessage message{.id = 0x123, .ts_ns = 1'000'000'000};
+    SetLength(message, 2);
+    message.data[0] = 0xAB;
+    TraceAppend(app.trace, {&message, 1});
+    message.id = 0x456;
+    message.ts_ns += 500'000'000;
+    TraceAppend(app.trace, {&message, 1});
 
     std::string body = Api(app, "GET", "/trace/frames?last=1", "", status);
     CHECK(status == 200);
@@ -159,27 +159,27 @@ TEST_CASE("trace routes: frames, filter, view, goto")
 
     body = Api(app, "POST", "/trace/filter", R"({"text":"45","tx":false,"hidden_ids":"0x123, 7E8"})", status);
     CHECK(status == 200);
-    const TraceWindowState& s = app.trace_windows[WorkspaceCurrent(app.workspace)->uid];
-    CHECK(s.filter.text == "45");
-    CHECK_FALSE(s.filter.show_tx);
-    CHECK(s.filter.hidden_ids == std::set<uint32_t>{0x123, 0x7E8});
+    const TraceWindowState& trace_window = app.trace_windows[WorkspaceCurrent(app.workspace)->uid];
+    CHECK(trace_window.filter.text == "45");
+    CHECK_FALSE(trace_window.filter.show_tx);
+    CHECK(trace_window.filter.hidden_ids == std::set<uint32_t>{0x123, 0x7E8});
     CHECK(Has(body, R"("hidden_ids":["0x123","0x7E8"])"));
     Api(app, "POST", "/trace/filter", R"({"hidden_ids":"xyz"})", status);
     CHECK(status == 400);
     Api(app, "POST", "/trace/filter", R"({"hidden_ifaces":"nope"})", status);
     CHECK(status == 400);
-    CHECK(s.filter.hidden_ids.size() == 2); // a refused request changes nothing
+    CHECK(trace_window.filter.hidden_ids.size() == 2); // a refused request changes nothing
 
     body = Api(app, "POST", "/trace/view", R"({"tab":"uds","view":"log"})", status);
     CHECK(status == 200);
-    CHECK(s.tab == TraceTab::kUds);
-    CHECK(s.modes[static_cast<int>(TraceTab::kUds)] == TraceViewMode::kRolling);
+    CHECK(trace_window.tab == TraceTab::kUds);
+    CHECK(trace_window.modes[static_cast<int>(TraceTab::kUds)] == TraceViewMode::kRolling);
     Api(app, "POST", "/trace/view", R"({"tab":"can"})", status);
     CHECK(status == 400);
 
     Api(app, "POST", "/trace/goto", R"({"index":1})", status);
     CHECK(status == 200);
-    CHECK(s.tab_goto == static_cast<int>(TraceTab::kMonitor));
+    CHECK(trace_window.tab_goto == static_cast<int>(TraceTab::kMonitor));
     Api(app, "POST", "/trace/goto", R"({"index":7})", status);
     CHECK(status == 400);
 
@@ -202,12 +202,12 @@ TEST_CASE("value search routes: raw search over a loaded file, hits")
     std::string body = Api(app, "POST", "/value_search/raw", R"({"id":"123","data":"01 ??"})", status);
     CHECK(status == 200);
     CHECK(Has(body, "\"raw\":true"));
-    const auto t0 = std::chrono::steady_clock::now();
+    const auto start = std::chrono::steady_clock::now();
     do
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         body = Api(app, "GET", "/value_search/hits?count=1", "", status);
-    } while (Has(body, "\"scanning\":true") && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
+    } while (Has(body, "\"scanning\":true") && std::chrono::steady_clock::now() - start < std::chrono::seconds(10));
     CHECK(status == 200);
     CHECK(Has(body, "\"hits\":2"));
     CHECK(Has(body, R"("list":[{"index":0,)"));

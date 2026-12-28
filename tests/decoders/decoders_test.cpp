@@ -24,20 +24,20 @@ struct FrameOpts
     int len = -1; // -1: number of bytes given
 };
 
-[[nodiscard]] BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes, FrameOpts o = {})
+[[nodiscard]] BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes, FrameOpts frame_opts = {})
 {
-    BusMessage m{.id = id, .iface = o.iface};
-    if (o.extended)
+    BusMessage message{.id = id, .iface = frame_opts.iface};
+    if (frame_opts.extended)
     {
-        m.flags |= bus_flag::kExtended;
+        message.flags |= bus_flag::kExtended;
     }
-    if (!o.rx)
+    if (!frame_opts.rx)
     {
-        m.flags |= bus_flag::kTx;
+        message.flags |= bus_flag::kTx;
     }
-    std::copy(bytes.begin(), bytes.end(), m.data.begin());
-    SetLength(m, o.len < 0 ? static_cast<int>(bytes.size()) : o.len);
-    return m;
+    std::copy(bytes.begin(), bytes.end(), message.data.begin());
+    SetLength(message, frame_opts.len < 0 ? static_cast<int>(bytes.size()) : frame_opts.len);
+    return message;
 }
 
 // First frame + one consecutive frame of a 10-byte ReadDataByIdentifier request.
@@ -58,8 +58,8 @@ constexpr uint32_t kResponseId = 0x18DAF9FE;
 
 [[nodiscard]] BusMessage ResponseFrame(int i, bool rx = true, uint16_t iface = 0)
 {
-    const auto* r = kIsotpResponse[i];
-    return Frame(kResponseId, {r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]},
+    const auto* row = kIsotpResponse[i];
+    return Frame(kResponseId, {row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7]},
                  {.extended = true, .rx = rx, .iface = iface});
 }
 
@@ -75,9 +75,9 @@ constexpr uint32_t kResponseId = 0x18DAF9FE;
 // Original DecoderTest case: 0x02 0x10 0x01 -> DiagnosticSessionControl.
 TEST_CASE("uds single frame")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    REQUIRE(UdsDecode(d, Frame(0x7E0, {0x02, 0x10, 0x01}, {.len = 8}), out) == DecodeStatus::kCompleted);
+    REQUIRE(UdsDecode(decoder, Frame(0x7E0, {0x02, 0x10, 0x01}, {.len = 8}), out) == DecodeStatus::kCompleted);
     CHECK(out.name == "DiagnosticSessionControl");
     CHECK(out.protocol == "uds");
     CHECK(out.id == 0x10u);
@@ -89,10 +89,10 @@ TEST_CASE("uds single frame")
 // Original DecoderTest case: first frame then one consecutive frame.
 TEST_CASE("uds multi frame")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    CHECK(UdsDecode(d, kUdsFf(), out) == DecodeStatus::kConsumed);
-    REQUIRE(UdsDecode(d, kUdsCf(), out) == DecodeStatus::kCompleted);
+    CHECK(UdsDecode(decoder, kUdsFf(), out) == DecodeStatus::kConsumed);
+    REQUIRE(UdsDecode(decoder, kUdsCf(), out) == DecodeStatus::kCompleted);
     CHECK(out.name == "ReadDataByIdentifier");
     CHECK(out.payload.size() == 10);
     CHECK(out.id == 0x22u);
@@ -103,9 +103,9 @@ TEST_CASE("uds multi frame")
 // Original DecoderTest case: 0x7F with NRC 0x33.
 TEST_CASE("uds negative response")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    REQUIRE(UdsDecode(d, Frame(0x7E8, {0x03, 0x7F, 0x22, 0x33}, {.len = 8}), out) == DecodeStatus::kCompleted);
+    REQUIRE(UdsDecode(decoder, Frame(0x7E8, {0x03, 0x7F, 0x22, 0x33}, {.len = 8}), out) == DecodeStatus::kCompleted);
     CHECK(out.type == MessageType::kNegativeResponse);
     CHECK(out.name == "NegativeResponse");
     CHECK(out.description == "negative response: Security Access Denied");
@@ -113,38 +113,38 @@ TEST_CASE("uds negative response")
 
 TEST_CASE("uds ignores RTR and error frames")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
 
     auto rtr = Frame(0x7E0, {0x02, 0x10}, {.len = 8});
     rtr.flags |= bus_flag::kRtr;
-    CHECK(UdsDecode(d, rtr, out) == DecodeStatus::kIgnored);
+    CHECK(UdsDecode(decoder, rtr, out) == DecodeStatus::kIgnored);
 
     auto err = Frame(0x7E0, {0x02, 0x10}, {.len = 8});
     err.errors = bus_error::kGeneric;
-    CHECK(UdsDecode(d, err, out) == DecodeStatus::kIgnored);
+    CHECK(UdsDecode(decoder, err, out) == DecodeStatus::kIgnored);
 }
 
 TEST_CASE("uds ignores empty frame")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    CHECK(UdsDecode(d, Frame(0x7E0, {}), out) == DecodeStatus::kIgnored);
+    CHECK(UdsDecode(decoder, Frame(0x7E0, {}), out) == DecodeStatus::kIgnored);
 }
 
 TEST_CASE("uds ignores unknown service")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    CHECK(UdsDecode(d, Frame(0x7E0, {0x02, 0x00, 0x01}, {.len = 8}), out) == DecodeStatus::kIgnored);
+    CHECK(UdsDecode(decoder, Frame(0x7E0, {0x02, 0x00, 0x01}, {.len = 8}), out) == DecodeStatus::kIgnored);
 }
 
 // A consecutive frame with no session in progress must not be mistaken for data.
 TEST_CASE("uds consecutive frame without first frame is ignored")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    CHECK(UdsDecode(d, Frame(0x7E0, {0x21, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}), out)
+    CHECK(UdsDecode(decoder, Frame(0x7E0, {0x21, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}), out)
           == DecodeStatus::kIgnored);
 }
 
@@ -152,34 +152,34 @@ TEST_CASE("uds consecutive frame without first frame is ignored")
 // previous run must not complete afterwards and emit a bogus message.
 TEST_CASE("uds reset drops pending reassembly")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    CHECK(UdsDecode(d, kUdsFf(), out) == DecodeStatus::kConsumed);
-    d = {};
-    CHECK(UdsDecode(d, kUdsCf(), out) == DecodeStatus::kIgnored);
+    CHECK(UdsDecode(decoder, kUdsFf(), out) == DecodeStatus::kConsumed);
+    decoder = {};
+    CHECK(UdsDecode(decoder, kUdsCf(), out) == DecodeStatus::kIgnored);
 }
 
 // Two ECUs transferring at once must not have their payloads mixed.
 TEST_CASE("uds interleaved sessions are kept apart")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
 
-    const auto ff = [](uint32_t id, uint8_t sid, uint8_t fill)
+    const auto first_frame = [](uint32_t id, uint8_t sid, uint8_t fill)
     { return Frame(id, {0x10, 0x0A, sid, fill, fill, fill, fill, fill}); };
-    const auto cf = [](uint32_t id, uint8_t fill)
+    const auto consecutive_frame = [](uint32_t id, uint8_t fill)
     { return Frame(id, {0x21, fill, fill, fill, fill, fill, 0, 0}); };
 
     // Start both transfers, then finish them in the opposite order.
-    CHECK(UdsDecode(d, ff(0x7E0, 0x22, 0x11), out) == DecodeStatus::kConsumed);
-    CHECK(UdsDecode(d, ff(0x7E1, 0x2E, 0x22), out) == DecodeStatus::kConsumed);
+    CHECK(UdsDecode(decoder, first_frame(0x7E0, 0x22, 0x11), out) == DecodeStatus::kConsumed);
+    CHECK(UdsDecode(decoder, first_frame(0x7E1, 0x2E, 0x22), out) == DecodeStatus::kConsumed);
 
-    REQUIRE(UdsDecode(d, cf(0x7E1, 0xBB), out) == DecodeStatus::kCompleted);
+    REQUIRE(UdsDecode(decoder, consecutive_frame(0x7E1, 0xBB), out) == DecodeStatus::kCompleted);
     CHECK(out.id == 0x2Eu);
     REQUIRE(out.payload.size() == 10);
     CHECK(out.payload[1] == 0x22);
 
-    REQUIRE(UdsDecode(d, cf(0x7E0, 0xAA), out) == DecodeStatus::kCompleted);
+    REQUIRE(UdsDecode(decoder, consecutive_frame(0x7E0, 0xAA), out) == DecodeStatus::kCompleted);
     CHECK(out.id == 0x22u);
     REQUIRE(out.payload.size() == 10);
     CHECK(out.payload[1] == 0x11);
@@ -190,9 +190,9 @@ TEST_CASE("uds interleaved sessions are kept apart")
 // Original DecoderTest case: PGN 65263 with source address 1, priority 6.
 TEST_CASE("j1939 single frame")
 {
-    J1939Decoder d;
+    J1939Decoder j1939_decoder;
     ProtocolMessage out;
-    REQUIRE(J1939Decode(d, Frame(0x18FEEF01, {0, 1, 2, 3, 4, 5, 6, 7}, {.extended = true}), out)
+    REQUIRE(J1939Decode(j1939_decoder, Frame(0x18FEEF01, {0, 1, 2, 3, 4, 5, 6, 7}, {.extended = true}), out)
             == DecodeStatus::kCompleted);
     CHECK(out.name == "Engine Fluid Level/Pressure");
     CHECK(out.protocol == "J1939");
@@ -204,16 +204,16 @@ TEST_CASE("j1939 single frame")
 // J1939 is an extended-identifier protocol; 11-bit frames are not its business.
 TEST_CASE("j1939 ignores standard frames")
 {
-    J1939Decoder d;
+    J1939Decoder j1939_decoder;
     ProtocolMessage out;
-    CHECK(J1939Decode(d, Frame(0x123, {0, 1, 2, 3, 4, 5, 6, 7}), out) == DecodeStatus::kIgnored);
+    CHECK(J1939Decode(j1939_decoder, Frame(0x123, {0, 1, 2, 3, 4, 5, 6, 7}), out) == DecodeStatus::kIgnored);
 }
 
 TEST_CASE("j1939 extracts address metadata")
 {
-    J1939Decoder d;
+    J1939Decoder j1939_decoder;
     ProtocolMessage out;
-    REQUIRE(J1939Decode(d, Frame(0x18FEEF2A, {}, {.extended = true, .len = 8}), out) == DecodeStatus::kCompleted);
+    REQUIRE(J1939Decode(j1939_decoder, Frame(0x18FEEF2A, {}, {.extended = true, .len = 8}), out) == DecodeStatus::kCompleted);
     CHECK(out.metadata.at("Source Address") == 0x2Au);
     CHECK(out.metadata.at("Priority") == 6u);
     CHECK(out.metadata.at("PDU Format") == 0xFEu);
@@ -224,24 +224,24 @@ TEST_CASE("j1939 extracts address metadata")
 // UDS-on-CAN extended addressing reuses), so the UDS decoder was never reached.
 TEST_CASE("j1939 ignores diagnostic PGN so UDS can claim it")
 {
-    J1939Decoder d;
+    J1939Decoder j1939_decoder;
     ProtocolMessage out;
-    CHECK(J1939Decode(d, Frame(0x18DAFEF9, {}, {.extended = true, .len = 8}), out) == DecodeStatus::kIgnored);
-    CHECK(J1939Decode(d, Frame(0x18DBFEF9, {}, {.extended = true, .len = 8}), out) == DecodeStatus::kIgnored);
+    CHECK(J1939Decode(j1939_decoder, Frame(0x18DAFEF9, {}, {.extended = true, .len = 8}), out) == DecodeStatus::kIgnored);
+    CHECK(J1939Decode(j1939_decoder, Frame(0x18DBFEF9, {}, {.extended = true, .len = 8}), out) == DecodeStatus::kIgnored);
 }
 
 // BAM transfer of a 9-byte VIN-sized payload: TP.CM announce, then two TP.DT.
 // Layout from J1939-21: CM = [32, size lo, size hi, packets, 0xFF, PGN lo, mid, hi].
 TEST_CASE("j1939 BAM reassembly")
 {
-    J1939Decoder d;
+    J1939Decoder j1939_decoder;
     ProtocolMessage out;
     const FrameOpts ext{.extended = true};
-    CHECK(J1939Decode(d, Frame(0x18ECFF00, {32, 9, 0, 2, 0xFF, 0xEC, 0xFE, 0x00}, ext), out)
+    CHECK(J1939Decode(j1939_decoder, Frame(0x18ECFF00, {32, 9, 0, 2, 0xFF, 0xEC, 0xFE, 0x00}, ext), out)
           == DecodeStatus::kConsumed);
-    CHECK(J1939Decode(d, Frame(0x18EBFF00, {1, 'A', 'B', 'C', 'D', 'E', 'F', 'G'}, ext), out)
+    CHECK(J1939Decode(j1939_decoder, Frame(0x18EBFF00, {1, 'A', 'B', 'C', 'D', 'E', 'F', 'G'}, ext), out)
           == DecodeStatus::kConsumed);
-    REQUIRE(J1939Decode(d, Frame(0x18EBFF00, {2, 'H', 'I', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, ext), out)
+    REQUIRE(J1939Decode(j1939_decoder, Frame(0x18EBFF00, {2, 'H', 'I', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, ext), out)
             == DecodeStatus::kCompleted);
     CHECK(out.id == 0xFEECu);
     CHECK(out.name == "Vehicle Identification (VIN)");
@@ -252,23 +252,23 @@ TEST_CASE("j1939 BAM reassembly")
 
 TEST_CASE("j1939 TP.DT out of sequence drops the session")
 {
-    J1939Decoder d;
+    J1939Decoder j1939_decoder;
     ProtocolMessage out;
     const FrameOpts ext{.extended = true};
-    CHECK(J1939Decode(d, Frame(0x18ECFF00, {32, 9, 0, 2, 0xFF, 0xEC, 0xFE, 0x00}, ext), out)
+    CHECK(J1939Decode(j1939_decoder, Frame(0x18ECFF00, {32, 9, 0, 2, 0xFF, 0xEC, 0xFE, 0x00}, ext), out)
           == DecodeStatus::kConsumed);
-    CHECK(J1939Decode(d, Frame(0x18EBFF00, {2, 'H', 'I', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, ext), out)
+    CHECK(J1939Decode(j1939_decoder, Frame(0x18EBFF00, {2, 'H', 'I', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, ext), out)
           == DecodeStatus::kIgnored);
-    CHECK(d.sessions.empty());
+    CHECK(j1939_decoder.sessions.empty());
 }
 
 // --- UDS on 29-bit (extended) identifiers ---
 
 TEST_CASE("uds extended single frame extracts address metadata")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    REQUIRE(UdsDecode(d, Frame(0x18DAFEF9, {0x02, 0x10, 0x01}, {.extended = true, .len = 8}), out)
+    REQUIRE(UdsDecode(decoder, Frame(0x18DAFEF9, {0x02, 0x10, 0x01}, {.extended = true, .len = 8}), out)
             == DecodeStatus::kCompleted);
     CHECK(out.protocol == "uds");
     CHECK(out.metadata.at("Source Address") == 0xF9u);
@@ -277,27 +277,27 @@ TEST_CASE("uds extended single frame extracts address metadata")
 
 TEST_CASE("uds extended multi frame extracts address metadata")
 {
-    UdsDecoder d;
+    UdsDecoder decoder;
     ProtocolMessage out;
-    CHECK(UdsDecode(d, kUdsFf(0x18DAFEF9, true), out) == DecodeStatus::kConsumed);
-    REQUIRE(UdsDecode(d, kUdsCf(0x18DAFEF9, true), out) == DecodeStatus::kCompleted);
+    CHECK(UdsDecode(decoder, kUdsFf(0x18DAFEF9, true), out) == DecodeStatus::kConsumed);
+    REQUIRE(UdsDecode(decoder, kUdsCf(0x18DAFEF9, true), out) == DecodeStatus::kCompleted);
     CHECK(out.metadata.at("Source Address") == 0xF9u);
     CHECK(out.metadata.at("Target Address") == 0xFEu);
 }
 
 TEST_CASE("uds extended addressing skips the leading address byte")
 {
-    UdsDecoder d;
-    d.addr_ext = true;
+    UdsDecoder decoder;
+    decoder.addr_ext = true;
     ProtocolMessage out;
     // Address byte 0x10, then single frame 0x02 0x10 0x01.
-    REQUIRE(UdsDecode(d, Frame(0x7E0, {0x10, 0x02, 0x10, 0x01}, {.len = 8}), out) == DecodeStatus::kCompleted);
+    REQUIRE(UdsDecode(decoder, Frame(0x7E0, {0x10, 0x02, 0x10, 0x01}, {.len = 8}), out) == DecodeStatus::kCompleted);
     CHECK(out.payload == std::vector<uint8_t>{0x10, 0x01});
     CHECK(out.metadata.at("Address Extension") == 0x10u);
 
     // Multi frame with the same address byte in front of every frame.
-    CHECK(UdsDecode(d, Frame(0x7E0, {0x10, 0x10, 0x0A, 0x22, 1, 2, 3, 4}, {.len = 8}), out) == DecodeStatus::kConsumed);
-    REQUIRE(UdsDecode(d, Frame(0x7E0, {0x10, 0x21, 5, 6, 7, 8, 9, 0}, {.len = 8}), out) == DecodeStatus::kCompleted);
+    CHECK(UdsDecode(decoder, Frame(0x7E0, {0x10, 0x10, 0x0A, 0x22, 1, 2, 3, 4}, {.len = 8}), out) == DecodeStatus::kConsumed);
+    REQUIRE(UdsDecode(decoder, Frame(0x7E0, {0x10, 0x21, 5, 6, 7, 8, 9, 0}, {.len = 8}), out) == DecodeStatus::kCompleted);
     CHECK(out.payload.size() == 10);
     CHECK(out.payload[0] == 0x22);
 }
@@ -309,12 +309,12 @@ TEST_CASE("uds extended addressing skips the leading address byte")
 // frames back, so the TX side alone has to carry the whole ISO-TP session.
 TEST_CASE("protocol decodes TX on its own")
 {
-    ProtocolDecoder d;
+    ProtocolDecoder decoder;
     ProtocolMessage out;
     for (int i = 0; i < 5; ++i)
     {
         CAPTURE(i);
-        CHECK(ProtocolDecode(d, ResponseFrame(i, false), out) == ExpectedStatus(i));
+        CHECK(ProtocolDecode(decoder, ResponseFrame(i, false), out) == ExpectedStatus(i));
     }
     CHECK(out.protocol == "uds");
     CHECK(out.payload.size() == 0x21);
@@ -326,14 +326,14 @@ TEST_CASE("protocol decodes TX on its own")
 // duplicate on one side must not kill the other side's sequence tracking.
 TEST_CASE("protocol loopback duplicate on one direction does not corrupt the other")
 {
-    ProtocolDecoder d;
+    ProtocolDecoder decoder;
     ProtocolMessage out;
 
     // FF and CF1 each sent then looped back.
     for (int i = 0; i < 2; ++i)
     {
-        CHECK(ProtocolDecode(d, ResponseFrame(i, false), out) == DecodeStatus::kConsumed);
-        CHECK(ProtocolDecode(d, ResponseFrame(i, true), out) == DecodeStatus::kConsumed);
+        CHECK(ProtocolDecode(decoder, ResponseFrame(i, false), out) == DecodeStatus::kConsumed);
+        CHECK(ProtocolDecode(decoder, ResponseFrame(i, true), out) == DecodeStatus::kConsumed);
     }
     // The RX side alone must still complete despite the interleaved TX duplicates,
     // and then the TX side too.
@@ -343,7 +343,7 @@ TEST_CASE("protocol loopback duplicate on one direction does not corrupt the oth
         for (int i = 2; i < 5; ++i)
         {
             CAPTURE(i);
-            CHECK(ProtocolDecode(d, ResponseFrame(i, rx), out) == ExpectedStatus(i));
+            CHECK(ProtocolDecode(decoder, ResponseFrame(i, rx), out) == ExpectedStatus(i));
         }
         CHECK(out.protocol == "uds");
     }
@@ -351,12 +351,12 @@ TEST_CASE("protocol loopback duplicate on one direction does not corrupt the oth
 
 TEST_CASE("protocol decodes genuine RX multi frame")
 {
-    ProtocolDecoder d;
+    ProtocolDecoder decoder;
     ProtocolMessage out;
     for (int i = 0; i < 5; ++i)
     {
         CAPTURE(i);
-        CHECK(ProtocolDecode(d, ResponseFrame(i), out) == ExpectedStatus(i));
+        CHECK(ProtocolDecode(decoder, ResponseFrame(i), out) == ExpectedStatus(i));
     }
     CHECK(out.protocol == "uds");
     CHECK(out.name == "ReadDataByIdentifier");
@@ -367,7 +367,7 @@ TEST_CASE("protocol decodes genuine RX multi frame")
 // must reassemble independently even when their frames interleave.
 TEST_CASE("protocol keeps sessions separate per channel")
 {
-    ProtocolDecoder d;
+    ProtocolDecoder decoder;
     ProtocolMessage out;
     for (int i = 0; i < 5; ++i)
     {
@@ -375,7 +375,7 @@ TEST_CASE("protocol keeps sessions separate per channel")
         {
             CAPTURE(i);
             CAPTURE(iface);
-            CHECK(ProtocolDecode(d, ResponseFrame(i, true, iface), out) == ExpectedStatus(i));
+            CHECK(ProtocolDecode(decoder, ResponseFrame(i, true, iface), out) == ExpectedStatus(i));
         }
     }
 }
@@ -383,35 +383,35 @@ TEST_CASE("protocol keeps sessions separate per channel")
 // LIN diagnostic frame (ISO 17987): [NAD, PCI, SID, data...] -> NAD stripped, UDS single frame.
 TEST_CASE("protocol decodes LIN master request")
 {
-    ProtocolDecoder d;
+    ProtocolDecoder decoder;
     ProtocolMessage out;
     auto lin = Frame(0x3C, {0x7F, 0x02, 0x10, 0x01, 0xFF, 0xFF, 0xFF, 0xFF});
     lin.type = BusType::kLin;
-    REQUIRE(ProtocolDecode(d, lin, out) == DecodeStatus::kCompleted);
+    REQUIRE(ProtocolDecode(decoder, lin, out) == DecodeStatus::kCompleted);
     CHECK(out.name == "DiagnosticSessionControl");
     CHECK(out.payload == std::vector<uint8_t>{0x10, 0x01});
     REQUIRE(out.raw_frames.size() == 1);
     CHECK(out.raw_frames[0].type == BusType::kLin);
 
     lin.id = 0x10; // not a diagnostic frame
-    CHECK(ProtocolDecode(d, lin, out) == DecodeStatus::kIgnored);
+    CHECK(ProtocolDecode(decoder, lin, out) == DecodeStatus::kIgnored);
 }
 
 TEST_CASE("protocol reset drops pending reassembly")
 {
-    ProtocolDecoder d;
+    ProtocolDecoder decoder;
     ProtocolMessage out;
-    CHECK(ProtocolDecode(d, kUdsFf(), out) == DecodeStatus::kConsumed);
-    ProtocolReset(d);
-    CHECK(ProtocolDecode(d, kUdsCf(), out) == DecodeStatus::kIgnored);
+    CHECK(ProtocolDecode(decoder, kUdsFf(), out) == DecodeStatus::kConsumed);
+    ProtocolReset(decoder);
+    CHECK(ProtocolDecode(decoder, kUdsCf(), out) == DecodeStatus::kIgnored);
 }
 
 TEST_CASE("n2k single frame vessel heading decodes fields")
 {
-    N2kDecoder d;
+    N2kDecoder n2k_decoder;
     ProtocolMessage out;
     // Prio 2, PGN 127250 (0x1F112), SA 0x80: SID 1, heading 1.5708 rad, deviation / variation n/a, magnetic.
-    REQUIRE(N2kDecode(d, Frame(0x09F11280, {0x01, 0x5C, 0x3D, 0xFF, 0x7F, 0xFF, 0x7F, 0xFD}, {.extended = true}), out)
+    REQUIRE(N2kDecode(n2k_decoder, Frame(0x09F11280, {0x01, 0x5C, 0x3D, 0xFF, 0x7F, 0xFF, 0x7F, 0xFD}, {.extended = true}), out)
             == DecodeStatus::kCompleted);
     CHECK(out.protocol == "N2K");
     CHECK(out.id == 127250u);
@@ -423,13 +423,13 @@ TEST_CASE("n2k single frame vessel heading decodes fields")
 
 TEST_CASE("n2k fast packet reassembly")
 {
-    N2kDecoder d;
+    N2kDecoder n2k_decoder;
     ProtocolMessage out;
     // PGN 129542 (0x1FA06) from SA 0x80, 15 bytes in three frames, sequence counter 1.
     const uint32_t id = 0x19FA0680;
-    CHECK(N2kDecode(d, Frame(id, {0x20, 15, 7, 0x64, 0, 0xC8, 0, 0x2C}, {.extended = true}), out) == DecodeStatus::kConsumed);
-    CHECK(N2kDecode(d, Frame(id, {0x21, 0x01, 0, 0, 0x64, 0, 0xC8, 0}, {.extended = true}), out) == DecodeStatus::kConsumed);
-    REQUIRE(N2kDecode(d, Frame(id, {0x22, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, {.extended = true}), out)
+    CHECK(N2kDecode(n2k_decoder, Frame(id, {0x20, 15, 7, 0x64, 0, 0xC8, 0, 0x2C}, {.extended = true}), out) == DecodeStatus::kConsumed);
+    CHECK(N2kDecode(n2k_decoder, Frame(id, {0x21, 0x01, 0, 0, 0x64, 0, 0xC8, 0}, {.extended = true}), out) == DecodeStatus::kConsumed);
+    REQUIRE(N2kDecode(n2k_decoder, Frame(id, {0x22, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, {.extended = true}), out)
             == DecodeStatus::kCompleted);
     CHECK(out.name == "GNSS Pseudorange Noise Statistics");
     CHECK(out.payload.size() == 15);
@@ -439,18 +439,18 @@ TEST_CASE("n2k fast packet reassembly")
 
 TEST_CASE("n2k fast packet with a lost frame is dropped")
 {
-    N2kDecoder d;
+    N2kDecoder n2k_decoder;
     ProtocolMessage out;
     const uint32_t id = 0x19FA0680;
-    CHECK(N2kDecode(d, Frame(id, {0x20, 15, 7, 0x64, 0, 0xC8, 0, 0x2C}, {.extended = true}), out) == DecodeStatus::kConsumed);
-    CHECK(N2kDecode(d, Frame(id, {0x22, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, {.extended = true}), out) == DecodeStatus::kIgnored);
-    CHECK(d.sessions.empty());
+    CHECK(N2kDecode(n2k_decoder, Frame(id, {0x20, 15, 7, 0x64, 0, 0xC8, 0, 0x2C}, {.extended = true}), out) == DecodeStatus::kConsumed);
+    CHECK(N2kDecode(n2k_decoder, Frame(id, {0x22, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, {.extended = true}), out) == DecodeStatus::kIgnored);
+    CHECK(n2k_decoder.sessions.empty());
 }
 
 TEST_CASE("n2k leaves data page 0 PGNs to J1939")
 {
-    N2kDecoder d;
+    N2kDecoder n2k_decoder;
     ProtocolMessage out;
-    CHECK(N2kDecode(d, Frame(0x18FEEF01, {0, 1, 2, 3, 4, 5, 6, 7}, {.extended = true}), out) == DecodeStatus::kIgnored);
-    CHECK(N2kDecode(d, Frame(0x123, {0, 1, 2, 3}), out) == DecodeStatus::kIgnored);
+    CHECK(N2kDecode(n2k_decoder, Frame(0x18FEEF01, {0, 1, 2, 3, 4, 5, 6, 7}, {.extended = true}), out) == DecodeStatus::kIgnored);
+    CHECK(N2kDecode(n2k_decoder, Frame(0x123, {0, 1, 2, 3}), out) == DecodeStatus::kIgnored);
 }

@@ -247,52 +247,52 @@ struct LdfParser
 //  Low-level helpers
 // --------------------------------------------------------
 
-inline char Peek(const LdfParser& p, size_t off = 0)
+inline char Peek(const LdfParser& parser, size_t off = 0)
 {
-    size_t i = p.pos + off;
-    return i < p.src.size() ? p.src[i] : '\0';
+    size_t i = parser.pos + off;
+    return i < parser.src.size() ? parser.src[i] : '\0';
 }
-inline char Advance(LdfParser& p)
+inline char Advance(LdfParser& parser)
 {
-    char c = p.src[p.pos++];
-    if (c == '\n') ++p.line;
-    return c;
+    char character = parser.src[parser.pos++];
+    if (character == '\n') ++parser.line;
+    return character;
 }
-inline bool AtEnd(const LdfParser& p)
+inline bool AtEnd(const LdfParser& parser)
 {
-    return p.pos >= p.src.size();
+    return parser.pos >= parser.src.size();
 }
 
-inline void SkipWsComments(LdfParser& p)
+inline void SkipWsComments(LdfParser& parser)
 {
-    while (!AtEnd(p))
+    while (!AtEnd(parser))
     {
         // whitespace
-        if (IsWs(Peek(p)))
+        if (IsWs(Peek(parser)))
         {
-            Advance(p);
+            Advance(parser);
             continue;
         }
         // C++ line comment
-        if (Peek(p) == '/' && Peek(p, 1) == '/')
+        if (Peek(parser) == '/' && Peek(parser, 1) == '/')
         {
-            while (!AtEnd(p) && Peek(p) != '\n') Advance(p);
+            while (!AtEnd(parser) && Peek(parser) != '\n') Advance(parser);
             continue;
         }
         // C block comment
-        if (Peek(p) == '/' && Peek(p, 1) == '*')
+        if (Peek(parser) == '/' && Peek(parser, 1) == '*')
         {
-            Advance(p);
-            Advance(p);
-            while (!AtEnd(p))
+            Advance(parser);
+            Advance(parser);
+            while (!AtEnd(parser))
             {
-                if (Peek(p) == '*' && Peek(p, 1) == '/')
+                if (Peek(parser) == '*' && Peek(parser, 1) == '/')
                 {
-                    Advance(p);
-                    Advance(p);
+                    Advance(parser);
+                    Advance(parser);
                     break;
                 }
-                Advance(p);
+                Advance(parser);
             }
             continue;
         }
@@ -300,77 +300,77 @@ inline void SkipWsComments(LdfParser& p)
     }
 }
 
-inline void Expect(LdfParser& p, char c)
+inline void Expect(LdfParser& parser, char expected)
 {
-    SkipWsComments(p);
-    if (AtEnd(p) || Peek(p) != c)
-        throw ParseError{std::format("Line {}: expected '{}' got '{}'", p.line, c, AtEnd(p) ? '\0' : Peek(p))};
-    Advance(p);
-    SkipWsComments(p);
+    SkipWsComments(parser);
+    if (AtEnd(parser) || Peek(parser) != expected)
+        throw ParseError{std::format("Line {}: expected '{}' got '{}'", parser.line, expected, AtEnd(parser) ? '\0' : Peek(parser))};
+    Advance(parser);
+    SkipWsComments(parser);
 }
 
-inline bool TryChar(LdfParser& p, char c)
+inline bool TryChar(LdfParser& parser, char expected)
 {
-    SkipWsComments(p);
-    if (!AtEnd(p) && Peek(p) == c)
+    SkipWsComments(parser);
+    if (!AtEnd(parser) && Peek(parser) == expected)
     {
-        Advance(p);
-        SkipWsComments(p);
+        Advance(parser);
+        SkipWsComments(parser);
         return true;
     }
     return false;
 }
 
-inline bool TryKeyword(LdfParser& p, std::string_view kw)
+inline bool TryKeyword(LdfParser& parser, std::string_view keyword)
 {
-    SkipWsComments(p);
-    if (p.src.compare(p.pos, kw.size(), kw) == 0 &&
-        (p.pos + kw.size() >= p.src.size() || !IsIdent(p.src[p.pos + kw.size()])))
+    SkipWsComments(parser);
+    if (parser.src.compare(parser.pos, keyword.size(), keyword) == 0 &&
+        (parser.pos + keyword.size() >= parser.src.size() || !IsIdent(parser.src[parser.pos + keyword.size()])))
     {
-        p.pos += kw.size();
-        SkipWsComments(p);
+        parser.pos += keyword.size();
+        SkipWsComments(parser);
         return true;
     }
     return false;
 }
 
-inline std::string ReadIdentifier(LdfParser& p)
+inline std::string ReadIdentifier(LdfParser& parser)
 {
-    SkipWsComments(p);
-    if (AtEnd(p) || !IsIdent(Peek(p)))
-        throw ParseError{std::format("Line {}: expected identifier got '{}'", p.line, Peek(p))};
+    SkipWsComments(parser);
+    if (AtEnd(parser) || !IsIdent(Peek(parser)))
+        throw ParseError{std::format("Line {}: expected identifier got '{}'", parser.line, Peek(parser))};
     std::string id;
-    while (!AtEnd(p) && IsIdent(Peek(p))) id += Advance(p);
-    SkipWsComments(p);
+    while (!AtEnd(parser) && IsIdent(Peek(parser))) id += Advance(parser);
+    SkipWsComments(parser);
     return id;
 }
 
-inline std::string ReadQuotedString(LdfParser& p)
+inline std::string ReadQuotedString(LdfParser& parser)
 {
-    SkipWsComments(p);
+    SkipWsComments(parser);
     // Accept both "2.1" and 2.1 / 2_1 / identifier
-    if (Peek(p) == '"')
+    if (Peek(parser) == '"')
     {
-        Advance(p);
-        std::string s;
-        while (!AtEnd(p) && Peek(p) != '"')
+        Advance(parser);
+        std::string text;
+        while (!AtEnd(parser) && Peek(parser) != '"')
         {
-            char c = Advance(p);
-            if (c == '\\' && !AtEnd(p)) s += Advance(p);
-            else s += c;
+            char character = Advance(parser);
+            if (character == '\\' && !AtEnd(parser)) text += Advance(parser);
+            else text += character;
         }
-        if (AtEnd(p)) throw ParseError{std::string("Unterminated string literal")};
-        Advance(p); // closing "
-        SkipWsComments(p);
-        return s;
+        if (AtEnd(parser)) throw ParseError{std::string("Unterminated string literal")};
+        Advance(parser); // closing "
+        SkipWsComments(parser);
+        return text;
     }
     // unquoted: read until whitespace, ';', ',', '{'
-    if (AtEnd(p) || (!IsIdent(Peek(p)) && Peek(p) != '-' && Peek(p) != '+'))
-        throw ParseError{std::format("Line {}: expected string or identifier, got '{}'", p.line, Peek(p))};
-    std::string s;
-    while (!AtEnd(p) && Peek(p) != ';' && Peek(p) != ',' && Peek(p) != '{' && !IsWs(Peek(p))) s += Advance(p);
-    SkipWsComments(p);
-    return s;
+    if (AtEnd(parser) || (!IsIdent(Peek(parser)) && Peek(parser) != '-' && Peek(parser) != '+'))
+        throw ParseError{std::format("Line {}: expected string or identifier, got '{}'", parser.line, Peek(parser))};
+    std::string text;
+    while (!AtEnd(parser) && Peek(parser) != ';' && Peek(parser) != ',' && Peek(parser) != '{' && !IsWs(Peek(parser))) text += Advance(parser);
+    SkipWsComments(parser);
+    return text;
 }
 
 // --------------------------------------------------------
@@ -379,59 +379,59 @@ inline std::string ReadQuotedString(LdfParser& p)
 
 // Read a raw numeric string (decimal / hex / binary / float).
 // Returns the value as double and whether it had a decimal point.
-inline double ReadRawNumber(LdfParser& p)
+inline double ReadRawNumber(LdfParser& parser)
 {
-    SkipWsComments(p);
-    if (AtEnd(p)) throw ParseError{std::format("Line {}: expected number", p.line)};
+    SkipWsComments(parser);
+    if (AtEnd(parser)) throw ParseError{std::format("Line {}: expected number", parser.line)};
 
     // hex
-    if (Peek(p) == '0' && (Peek(p, 1) == 'x' || Peek(p, 1) == 'X'))
+    if (Peek(parser) == '0' && (Peek(parser, 1) == 'x' || Peek(parser, 1) == 'X'))
     {
-        p.pos += 2;
-        if (!IsHexDigit(Peek(p))) throw ParseError{std::format("Line {}: invalid hex literal", p.line)};
-        std::string s;
-        while (IsHexDigit(Peek(p))) s += Advance(p);
-        uint64_t v = std::stoull(s, nullptr, 16);
-        return static_cast<double>(v);
+        parser.pos += 2;
+        if (!IsHexDigit(Peek(parser))) throw ParseError{std::format("Line {}: invalid hex literal", parser.line)};
+        std::string digits;
+        while (IsHexDigit(Peek(parser))) digits += Advance(parser);
+        uint64_t value = std::stoull(digits, nullptr, 16);
+        return static_cast<double>(value);
     }
     // binary
-    if (Peek(p) == '0' && (Peek(p, 1) == 'b' || Peek(p, 1) == 'B'))
+    if (Peek(parser) == '0' && (Peek(parser, 1) == 'b' || Peek(parser, 1) == 'B'))
     {
-        p.pos += 2;
-        std::string s;
-        while (Peek(p) == '0' || Peek(p) == '1') s += Advance(p);
-        if (s.empty()) throw ParseError{std::format("Line {}: invalid binary literal", p.line)};
-        return static_cast<double>(std::stoull(s, nullptr, 2));
+        parser.pos += 2;
+        std::string digits;
+        while (Peek(parser) == '0' || Peek(parser) == '1') digits += Advance(parser);
+        if (digits.empty()) throw ParseError{std::format("Line {}: invalid binary literal", parser.line)};
+        return static_cast<double>(std::stoull(digits, nullptr, 2));
     }
     // decimal / float
-    std::string s;
-    if (Peek(p) == '-' || Peek(p) == '+') s += Advance(p);
-    while (!AtEnd(p) && (IsDigit(Peek(p)) || Peek(p) == '.')) s += Advance(p);
+    std::string literal;
+    if (Peek(parser) == '-' || Peek(parser) == '+') literal += Advance(parser);
+    while (!AtEnd(parser) && (IsDigit(Peek(parser)) || Peek(parser) == '.')) literal += Advance(parser);
     // exponent
-    if (!AtEnd(p) && (Peek(p) == 'e' || Peek(p) == 'E'))
+    if (!AtEnd(parser) && (Peek(parser) == 'e' || Peek(parser) == 'E'))
     {
-        s += Advance(p);
-        if (!AtEnd(p) && (Peek(p) == '+' || Peek(p) == '-')) s += Advance(p);
-        while (!AtEnd(p) && IsDigit(Peek(p))) s += Advance(p);
+        literal += Advance(parser);
+        if (!AtEnd(parser) && (Peek(parser) == '+' || Peek(parser) == '-')) literal += Advance(parser);
+        while (!AtEnd(parser) && IsDigit(Peek(parser))) literal += Advance(parser);
     }
-    double v = 0.0;
-    FloatFromChars(s.data(), s.data() + s.size(), v);
-    return v;
+    double value = 0.0;
+    FloatFromChars(literal.data(), literal.data() + literal.size(), value);
+    return value;
 }
 
 // Multiplier suffix:  k/K → 1e3,  M → 1e6,  (none) → 1
-inline double ReadMultiplierSuffix(LdfParser& p)
+inline double ReadMultiplierSuffix(LdfParser& parser)
 {
-    if (AtEnd(p)) return 1.0;
-    char c = Peek(p);
-    if (c == 'k' || c == 'K')
+    if (AtEnd(parser)) return 1.0;
+    char suffix = Peek(parser);
+    if (suffix == 'k' || suffix == 'K')
     {
-        Advance(p);
+        Advance(parser);
         return 1e3;
     }
-    if (c == 'M')
+    if (suffix == 'M')
     {
-        Advance(p);
+        Advance(parser);
         return 1e6;
     }
     return 1.0;
@@ -439,84 +439,84 @@ inline double ReadMultiplierSuffix(LdfParser& p)
 
 // Read a speed value → always returns bps as double
 // Accepts: 19200  /  19.2k  /  19200 bps  /  19.2 kbps
-inline double ReadSpeed(LdfParser& p)
+inline double ReadSpeed(LdfParser& parser)
 {
-    double v = ReadRawNumber(p);
-    double mul = ReadMultiplierSuffix(p);
-    v *= mul;
+    double speed = ReadRawNumber(parser);
+    double mul = ReadMultiplierSuffix(parser);
+    speed *= mul;
     // optional unit: bps / kbps
-    SkipWsComments(p);
-    if (TryKeyword(p, "kbps")) v *= 1e3;
-    else TryKeyword(p, "bps");
-    return v;
+    SkipWsComments(parser);
+    if (TryKeyword(parser, "kbps")) speed *= 1e3;
+    else TryKeyword(parser, "bps");
+    return speed;
 }
 
 // Read a time value → returns seconds
 // Accepts: 5  /  5ms  /  5 ms  /  500us  /  500 us  /  500µs
-inline double ReadTimeS(LdfParser& p)
+inline double ReadTimeS(LdfParser& parser)
 {
-    double v = ReadRawNumber(p);
-    SkipWsComments(p);
+    double value = ReadRawNumber(parser);
+    SkipWsComments(parser);
     // suffix (no whitespace between value and suffix in many LDF files)
-    if (TryKeyword(p, "ms")) return v * 1e-3;
-    if (TryKeyword(p, "us")) return v * 1e-6;
+    if (TryKeyword(parser, "ms")) return value * 1e-3;
+    if (TryKeyword(parser, "us")) return value * 1e-6;
     // µ is multi-byte UTF-8: 0xC2 0xB5
-    if ((unsigned char)Peek(p) == 0xC2 && (unsigned char)Peek(p, 1) == 0xB5)
+    if ((unsigned char)Peek(parser) == 0xC2 && (unsigned char)Peek(parser, 1) == 0xB5)
     {
-        p.pos += 2;
-        SkipWsComments(p);
-        TryKeyword(p, "s");
-        return v * 1e-6;
+        parser.pos += 2;
+        SkipWsComments(parser);
+        TryKeyword(parser, "s");
+        return value * 1e-6;
     }
-    if (TryKeyword(p, "s")) return v;
-    return v; // assume seconds
+    if (TryKeyword(parser, "s")) return value;
+    return value; // assume seconds
 }
 
 // Read an integer (hex / binary / decimal)
-inline uint64_t ReadInteger(LdfParser& p)
+inline uint64_t ReadInteger(LdfParser& parser)
 {
-    return static_cast<uint64_t>(ReadRawNumber(p));
+    return static_cast<uint64_t>(ReadRawNumber(parser));
 }
 
 // --------------------------------------------------------
 //  Block helpers
 // --------------------------------------------------------
 
-inline void SkipUnknownBlock(LdfParser& p)
+inline void SkipUnknownBlock(LdfParser& parser)
 {
     // skip until '{' then match braces
-    while (!AtEnd(p) && Peek(p) != '{') Advance(p);
-    if (AtEnd(p)) return;
+    while (!AtEnd(parser) && Peek(parser) != '{') Advance(parser);
+    if (AtEnd(parser)) return;
     int depth = 0;
-    while (!AtEnd(p))
+    while (!AtEnd(parser))
     {
-        char c = Advance(p);
-        if (c == '{') ++depth;
-        else if (c == '}')
+        char character = Advance(parser);
+        if (character == '{') ++depth;
+        else if (character == '}')
         {
             if (--depth == 0) break;
         }
     }
-    SkipWsComments(p);
+    SkipWsComments(parser);
 }
 
 // Skips an unknown "key = value;" or "key { ... }" field (brace-aware).
-inline void SkipUnknownField(LdfParser& p)
+inline void SkipUnknownField(LdfParser& parser)
 {
-    while (!AtEnd(p) && Peek(p) != ';' && Peek(p) != '{' && Peek(p) != '}') Advance(p);
-    if (Peek(p) == '{') SkipUnknownBlock(p);
-    else TryChar(p, ';');
+    while (!AtEnd(parser) && Peek(parser) != ';' && Peek(parser) != '{' && Peek(parser) != '}') Advance(parser);
+    if (Peek(parser) == '{') SkipUnknownBlock(parser);
+    else TryChar(parser, ';');
 }
 
 // identifier {, identifier} ;
-inline std::vector<std::string> ReadIdentList(LdfParser& p)
+inline std::vector<std::string> ReadIdentList(LdfParser& parser)
 {
     std::vector<std::string> out;
     do
     {
-        out.push_back(ReadIdentifier(p));
-    } while (TryChar(p, ','));
-    Expect(p, ';');
+        out.push_back(ReadIdentifier(parser));
+    } while (TryChar(parser, ','));
+    Expect(parser, ';');
     return out;
 }
 
@@ -525,337 +525,337 @@ inline std::vector<std::string> ReadIdentList(LdfParser& p)
 // --------------------------------------------------------
 
 // --- Nodes ---
-inline void LdfParseNodes(LdfParser& p, Nodes& n)
+inline void LdfParseNodes(LdfParser& parser, Nodes& nodes)
 {
-    Expect(p, '{');
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        std::string kw = ReadIdentifier(p);
-        if (kw == "Master")
+        std::string keyword = ReadIdentifier(parser);
+        if (keyword == "Master")
         {
-            Expect(p, ':');
-            n.master = ReadIdentifier(p);
-            Expect(p, ',');
-            n.master_time_base_s = ReadTimeS(p);
-            Expect(p, ',');
-            n.master_jitter_s = ReadTimeS(p);
-            Expect(p, ';');
+            Expect(parser, ':');
+            nodes.master = ReadIdentifier(parser);
+            Expect(parser, ',');
+            nodes.master_time_base_s = ReadTimeS(parser);
+            Expect(parser, ',');
+            nodes.master_jitter_s = ReadTimeS(parser);
+            Expect(parser, ';');
         }
-        else if (kw == "Slaves")
+        else if (keyword == "Slaves")
         {
-            Expect(p, ':');
-            n.slaves = ReadIdentList(p);
+            Expect(parser, ':');
+            nodes.slaves = ReadIdentList(parser);
         }
-        else { SkipUnknownField(p); }
-        SkipWsComments(p);
+        else { SkipUnknownField(parser); }
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Signals ---
-inline void LdfParseSignals(LdfParser& p, std::vector<Signal>& sigs)
+inline void LdfParseSignals(LdfParser& parser, std::vector<Signal>& sigs)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        Signal s;
-        s.name = ReadIdentifier(p);
-        Expect(p, ':');
-        s.bit_length = static_cast<uint32_t>(ReadInteger(p));
-        Expect(p, ',');
+        Signal signal;
+        signal.name = ReadIdentifier(parser);
+        Expect(parser, ':');
+        signal.bit_length = static_cast<uint32_t>(ReadInteger(parser));
+        Expect(parser, ',');
 
         // init value: scalar, or { b0, b1, … } which is consumed and discarded
-        if (TryChar(p, '{'))
+        if (TryChar(parser, '{'))
         {
             do
             {
-                ReadInteger(p);
-            } while (TryChar(p, ','));
-            Expect(p, '}');
+                ReadInteger(parser);
+            } while (TryChar(parser, ','));
+            Expect(parser, '}');
         }
-        else { s.init_value = ReadInteger(p); }
-        Expect(p, ',');
-        s.publisher = ReadIdentifier(p);
+        else { signal.init_value = ReadInteger(parser); }
+        Expect(parser, ',');
+        signal.publisher = ReadIdentifier(parser);
         // optional subscriber list – discarded
-        while (TryChar(p, ',')) ReadIdentifier(p);
-        Expect(p, ';');
-        sigs.push_back(std::move(s));
-        SkipWsComments(p);
+        while (TryChar(parser, ',')) ReadIdentifier(parser);
+        Expect(parser, ';');
+        sigs.push_back(std::move(signal));
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Frames ---
-inline void LdfParseFrames(LdfParser& p, std::vector<Frame>& frames)
+inline void LdfParseFrames(LdfParser& parser, std::vector<Frame>& frames)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        Frame f;
-        f.name = ReadIdentifier(p);
-        Expect(p, ':');
-        f.id = static_cast<uint8_t>(ReadInteger(p));
-        Expect(p, ',');
-        f.publisher = ReadIdentifier(p);
-        Expect(p, ',');
-        f.length = static_cast<uint8_t>(ReadInteger(p));
-        Expect(p, '{');
-        SkipWsComments(p);
-        while (!AtEnd(p) && Peek(p) != '}')
+        Frame frame;
+        frame.name = ReadIdentifier(parser);
+        Expect(parser, ':');
+        frame.id = static_cast<uint8_t>(ReadInteger(parser));
+        Expect(parser, ',');
+        frame.publisher = ReadIdentifier(parser);
+        Expect(parser, ',');
+        frame.length = static_cast<uint8_t>(ReadInteger(parser));
+        Expect(parser, '{');
+        SkipWsComments(parser);
+        while (!AtEnd(parser) && Peek(parser) != '}')
         {
             FrameSignalRef ref;
-            ref.signal_name = ReadIdentifier(p);
-            Expect(p, ',');
-            ref.bit_offset = static_cast<uint32_t>(ReadInteger(p));
-            Expect(p, ';');
-            f.signals.push_back(ref);
-            SkipWsComments(p);
+            ref.signal_name = ReadIdentifier(parser);
+            Expect(parser, ',');
+            ref.bit_offset = static_cast<uint32_t>(ReadInteger(parser));
+            Expect(parser, ';');
+            frame.signals.push_back(ref);
+            SkipWsComments(parser);
         }
-        Expect(p, '}');
-        frames.push_back(std::move(f));
-        SkipWsComments(p);
+        Expect(parser, '}');
+        frames.push_back(std::move(frame));
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Sporadic frames ---
-inline void LdfParseSporadicFrames(LdfParser& p, std::vector<SporadicFrame>& sf)
+inline void LdfParseSporadicFrames(LdfParser& parser, std::vector<SporadicFrame>& sporadic_frames)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        SporadicFrame s;
-        s.name = ReadIdentifier(p);
-        Expect(p, ':');
-        s.frames = ReadIdentList(p);
-        sf.push_back(std::move(s));
-        SkipWsComments(p);
+        SporadicFrame sporadic_frame;
+        sporadic_frame.name = ReadIdentifier(parser);
+        Expect(parser, ':');
+        sporadic_frame.frames = ReadIdentList(parser);
+        sporadic_frames.push_back(std::move(sporadic_frame));
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Schedule tables ---
-inline void LdfParseScheduleTables(LdfParser& p, std::vector<ScheduleTable>& tables)
+inline void LdfParseScheduleTables(LdfParser& parser, std::vector<ScheduleTable>& tables)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        ScheduleTable t;
-        t.name = ReadIdentifier(p);
-        Expect(p, '{');
-        SkipWsComments(p);
-        while (!AtEnd(p) && Peek(p) != '}')
+        ScheduleTable schedule_table;
+        schedule_table.name = ReadIdentifier(parser);
+        Expect(parser, '{');
+        SkipWsComments(parser);
+        while (!AtEnd(parser) && Peek(parser) != '}')
         {
-            ScheduleTableEntry e;
-            std::string cmd = ReadIdentifier(p);
+            ScheduleTableEntry schedule_table_entry;
+            std::string cmd = ReadIdentifier(parser);
 
             // MasterReq / SlaveResp and every "Cmd { args }" configuration command
             // are not frames: skip their arguments and leave frame_name empty.
-            if (Peek(p) == '{') SkipUnknownBlock(p);
-            else if (cmd != "MasterReq" && cmd != "SlaveResp") e.frame_name = std::move(cmd);
+            if (Peek(parser) == '{') SkipUnknownBlock(parser);
+            else if (cmd != "MasterReq" && cmd != "SlaveResp") schedule_table_entry.frame_name = std::move(cmd);
 
             // delay
-            if (!TryKeyword(p, "delay")) throw ParseError{std::format("Line {}: expected 'delay'", p.line)};
-            e.delay_s = ReadTimeS(p);
-            Expect(p, ';');
-            t.entries.push_back(std::move(e));
-            SkipWsComments(p);
+            if (!TryKeyword(parser, "delay")) throw ParseError{std::format("Line {}: expected 'delay'", parser.line)};
+            schedule_table_entry.delay_s = ReadTimeS(parser);
+            Expect(parser, ';');
+            schedule_table.entries.push_back(std::move(schedule_table_entry));
+            SkipWsComments(parser);
         }
-        Expect(p, '}');
-        tables.push_back(std::move(t));
-        SkipWsComments(p);
+        Expect(parser, '}');
+        tables.push_back(std::move(schedule_table));
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Signal encoding types ---
-inline void LdfParseSignalEncodingTypes(LdfParser& p, std::vector<SignalEncodingType>& enc)
+inline void LdfParseSignalEncodingTypes(LdfParser& parser, std::vector<SignalEncodingType>& enc)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        SignalEncodingType t;
-        t.name = ReadIdentifier(p);
-        Expect(p, '{');
-        SkipWsComments(p);
-        while (!AtEnd(p) && Peek(p) != '}')
+        SignalEncodingType signal_encoding_type;
+        signal_encoding_type.name = ReadIdentifier(parser);
+        Expect(parser, '{');
+        SkipWsComments(parser);
+        while (!AtEnd(parser) && Peek(parser) != '}')
         {
-            std::string kind = ReadIdentifier(p);
+            std::string kind = ReadIdentifier(parser);
             if (kind == "logical_value")
             {
-                Expect(p, ',');
-                LogicalValue lv;
-                lv.signal_value = static_cast<uint32_t>(ReadInteger(p));
-                if (Peek(p) == ',')
+                Expect(parser, ',');
+                LogicalValue logical_value;
+                logical_value.signal_value = static_cast<uint32_t>(ReadInteger(parser));
+                if (Peek(parser) == ',')
                 {
-                    Advance(p);
-                    SkipWsComments(p);
-                    lv.text = ReadQuotedString(p);
+                    Advance(parser);
+                    SkipWsComments(parser);
+                    logical_value.text = ReadQuotedString(parser);
                 }
-                Expect(p, ';');
-                t.values.push_back(lv);
+                Expect(parser, ';');
+                signal_encoding_type.values.push_back(logical_value);
             }
             else if (kind == "physical_value")
             {
-                Expect(p, ',');
-                PhysicalRange pr;
-                pr.min_value = ReadRawNumber(p);
-                Expect(p, ',');
-                pr.max_value = ReadRawNumber(p);
-                Expect(p, ',');
-                pr.scale = ReadRawNumber(p);
-                Expect(p, ',');
-                pr.offset = ReadRawNumber(p);
-                if (Peek(p) == ',')
+                Expect(parser, ',');
+                PhysicalRange physical_range;
+                physical_range.min_value = ReadRawNumber(parser);
+                Expect(parser, ',');
+                physical_range.max_value = ReadRawNumber(parser);
+                Expect(parser, ',');
+                physical_range.scale = ReadRawNumber(parser);
+                Expect(parser, ',');
+                physical_range.offset = ReadRawNumber(parser);
+                if (Peek(parser) == ',')
                 {
-                    Advance(p);
-                    SkipWsComments(p);
-                    pr.unit = ReadQuotedString(p);
+                    Advance(parser);
+                    SkipWsComments(parser);
+                    physical_range.unit = ReadQuotedString(parser);
                 }
-                Expect(p, ';');
-                t.values.push_back(pr);
+                Expect(parser, ';');
+                signal_encoding_type.values.push_back(physical_range);
             }
-            else { SkipUnknownField(p); } // bcd_value, ascii_value, ...
-            SkipWsComments(p);
+            else { SkipUnknownField(parser); } // bcd_value, ascii_value, ...
+            SkipWsComments(parser);
         }
-        Expect(p, '}');
-        enc.push_back(std::move(t));
-        SkipWsComments(p);
+        Expect(parser, '}');
+        enc.push_back(std::move(signal_encoding_type));
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Signal representation ---
-inline void LdfParseSignalRepresentation(LdfParser& p,
+inline void LdfParseSignalRepresentation(LdfParser& parser,
                                             std::unordered_map<std::string, std::vector<std::string>>& rep)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        std::string enc = ReadIdentifier(p);
-        Expect(p, ':');
-        auto sigs = ReadIdentList(p);
+        std::string enc = ReadIdentifier(parser);
+        Expect(parser, ':');
+        auto sigs = ReadIdentList(parser);
         auto& list = rep[enc];
         list.insert(list.end(), sigs.begin(), sigs.end());
-        SkipWsComments(p);
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
 // --- Node attributes ---
-inline void LdfParseNodeAttributes(LdfParser& p, std::vector<NodeAttribute>& attrs)
+inline void LdfParseNodeAttributes(LdfParser& parser, std::vector<NodeAttribute>& attrs)
 {
-    Expect(p, '{');
-    SkipWsComments(p);
-    while (!AtEnd(p) && Peek(p) != '}')
+    Expect(parser, '{');
+    SkipWsComments(parser);
+    while (!AtEnd(parser) && Peek(parser) != '}')
     {
-        NodeAttribute a;
-        a.name = ReadIdentifier(p);
-        Expect(p, '{');
-        SkipWsComments(p);
-        while (!AtEnd(p) && Peek(p) != '}')
+        NodeAttribute node_attribute;
+        node_attribute.name = ReadIdentifier(parser);
+        Expect(parser, '{');
+        SkipWsComments(parser);
+        while (!AtEnd(parser) && Peek(parser) != '}')
         {
-            std::string kw = ReadIdentifier(p);
-            if (kw == "configured_NAD")
+            std::string keyword = ReadIdentifier(parser);
+            if (keyword == "configured_NAD")
             {
-                Expect(p, '=');
-                a.configured_nad = static_cast<uint8_t>(ReadInteger(p));
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.configured_nad = static_cast<uint8_t>(ReadInteger(parser));
+                Expect(parser, ';');
             }
-            else if (kw == "initial_NAD")
+            else if (keyword == "initial_NAD")
             {
-                Expect(p, '=');
-                a.initial_nad = static_cast<uint8_t>(ReadInteger(p));
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.initial_nad = static_cast<uint8_t>(ReadInteger(parser));
+                Expect(parser, ';');
             }
-            else if (kw == "NAD")
+            else if (keyword == "NAD")
             {
-                Expect(p, '=');
-                a.nad = static_cast<uint8_t>(ReadInteger(p));
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.nad = static_cast<uint8_t>(ReadInteger(parser));
+                Expect(parser, ';');
             }
-            else if (kw == "P2_min")
+            else if (keyword == "P2_min")
             {
-                Expect(p, '=');
-                a.p2_min_s = ReadTimeS(p);
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.p2_min_s = ReadTimeS(parser);
+                Expect(parser, ';');
             }
-            else if (kw == "ST_min")
+            else if (keyword == "ST_min")
             {
-                Expect(p, '=');
-                a.st_min_s = ReadTimeS(p);
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.st_min_s = ReadTimeS(parser);
+                Expect(parser, ';');
             }
-            else if (kw == "N_As_timeout")
+            else if (keyword == "N_As_timeout")
             {
-                Expect(p, '=');
-                a.n_as_timeout_s = ReadTimeS(p);
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.n_as_timeout_s = ReadTimeS(parser);
+                Expect(parser, ';');
             }
-            else if (kw == "N_Cr_timeout")
+            else if (keyword == "N_Cr_timeout")
             {
-                Expect(p, '=');
-                a.n_cr_timeout_s = ReadTimeS(p);
-                Expect(p, ';');
+                Expect(parser, '=');
+                node_attribute.n_cr_timeout_s = ReadTimeS(parser);
+                Expect(parser, ';');
             }
-            else { SkipUnknownField(p); } // LIN_protocol, product_id, response_error, configurable_frames, ...
-            SkipWsComments(p);
+            else { SkipUnknownField(parser); } // LIN_protocol, product_id, response_error, configurable_frames, ...
+            SkipWsComments(parser);
         }
-        Expect(p, '}');
-        attrs.push_back(std::move(a));
-        SkipWsComments(p);
+        Expect(parser, '}');
+        attrs.push_back(std::move(node_attribute));
+        SkipWsComments(parser);
     }
-    Expect(p, '}');
+    Expect(parser, '}');
 }
 
-inline LdfFile LdfParse(LdfParser& p)
+inline LdfFile LdfParse(LdfParser& parser)
 {
     LdfFile ldf;
-    SkipWsComments(p);
+    SkipWsComments(parser);
 
     // The file MUST begin with "LIN_description_file"
-    if (!TryKeyword(p, "LIN_description_file"))
+    if (!TryKeyword(parser, "LIN_description_file"))
         throw ParseError{std::string("Expected 'LIN_description_file' at start")};
-    Expect(p, ';');
-    SkipWsComments(p);
+    Expect(parser, ';');
+    SkipWsComments(parser);
 
-    while (p.pos < p.src.size())
+    while (parser.pos < parser.src.size())
     {
-        std::string kw = ReadIdentifier(p);
-        SkipWsComments(p);
+        std::string keyword = ReadIdentifier(parser);
+        SkipWsComments(parser);
 
-        if (kw == "LIN_protocol_version")
+        if (keyword == "LIN_protocol_version")
         {
-            Expect(p, '=');
-            ldf.lin_protocol_version = ReadQuotedString(p);
-            Expect(p, ';');
+            Expect(parser, '=');
+            ldf.lin_protocol_version = ReadQuotedString(parser);
+            Expect(parser, ';');
         }
-        else if (kw == "LIN_speed")
+        else if (keyword == "LIN_speed")
         {
-            Expect(p, '=');
-            ldf.lin_speed_bps = ReadSpeed(p);
-            Expect(p, ';');
+            Expect(parser, '=');
+            ldf.lin_speed_bps = ReadSpeed(parser);
+            Expect(parser, ';');
         }
-        else if (kw == "Nodes") { LdfParseNodes(p, ldf.nodes); }
-        else if (kw == "Signals") { LdfParseSignals(p, ldf.signals); }
-        else if (kw == "Frames") { LdfParseFrames(p, ldf.frames); }
-        else if (kw == "Sporadic_frames") { LdfParseSporadicFrames(p, ldf.sporadic_frames); }
-        else if (kw == "Schedule_tables") { LdfParseScheduleTables(p, ldf.schedule_tables); }
-        else if (kw == "Signal_encoding_types") { LdfParseSignalEncodingTypes(p, ldf.signal_encoding_types); }
-        else if (kw == "Signal_representation") { LdfParseSignalRepresentation(p, ldf.signal_representation); }
-        else if (kw == "Node_attributes") { LdfParseNodeAttributes(p, ldf.node_attributes); }
+        else if (keyword == "Nodes") { LdfParseNodes(parser, ldf.nodes); }
+        else if (keyword == "Signals") { LdfParseSignals(parser, ldf.signals); }
+        else if (keyword == "Frames") { LdfParseFrames(parser, ldf.frames); }
+        else if (keyword == "Sporadic_frames") { LdfParseSporadicFrames(parser, ldf.sporadic_frames); }
+        else if (keyword == "Schedule_tables") { LdfParseScheduleTables(parser, ldf.schedule_tables); }
+        else if (keyword == "Signal_encoding_types") { LdfParseSignalEncodingTypes(parser, ldf.signal_encoding_types); }
+        else if (keyword == "Signal_representation") { LdfParseSignalRepresentation(parser, ldf.signal_representation); }
+        else if (keyword == "Node_attributes") { LdfParseNodeAttributes(parser, ldf.node_attributes); }
         else
         {
             // Unknown "key = value;" or section – skipped brace-aware
-            SkipUnknownField(p);
+            SkipUnknownField(parser);
         }
-        SkipWsComments(p);
+        SkipWsComments(parser);
     }
     return ldf;
 }
@@ -873,8 +873,8 @@ inline std::expected<LdfFile, std::string> Parse(const std::string& source)
 {
     try
     {
-        detail::LdfParser p{.src = source};
-        return detail::LdfParse(p);
+        detail::LdfParser parser{.src = source};
+        return detail::LdfParse(parser);
     }
     catch (const detail::ParseError& e)
     {
@@ -890,11 +890,11 @@ inline std::expected<LdfFile, std::string> Parse(const std::string& source)
 [[nodiscard]]
 inline std::expected<LdfFile, std::string> ParseFile(const std::string& path)
 {
-    std::ifstream f(path, std::ios::in);
-    if (!f) return std::unexpected("Cannot open file: " + path);
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    return Parse(ss.str());
+    std::ifstream file(path, std::ios::in);
+    if (!file) return std::unexpected("Cannot open file: " + path);
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    return Parse(buffer.str());
 }
 
 } // namespace ldf

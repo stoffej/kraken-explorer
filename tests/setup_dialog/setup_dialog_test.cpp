@@ -64,9 +64,9 @@ TEST_CASE("LIN signal raw values are written LSB first")
     LinSignalWriteRaw(data, LinSignal{.bit_offset = 12, .bit_length = 8}, 0x00); // past the end: clipped
     CHECK(data[1] == 0x0C);
 
-    LinFrame f{.length = 3, .signals = {{.bit_offset = 0, .bit_length = 16, .init_value = 0x1234},
+    LinFrame frame{.length = 3, .signals = {{.bit_offset = 0, .bit_length = 16, .init_value = 0x1234},
                                         {.bit_offset = 16, .bit_length = 8, .init_value = 0x2A}}};
-    CHECK(LinFrameInitData(f) == std::vector<uint8_t>{0x34, 0x12, 0x2A});
+    CHECK(LinFrameInitData(frame) == std::vector<uint8_t>{0x34, 0x12, 0x2A});
 }
 
 namespace
@@ -155,42 +155,42 @@ TEST_CASE("every page draws headless and edits only the copy")
         app.setup.networks.push_back({.name = "LIN net",
                                       .interfaces = {{.driver = "Y", .name = "lin9", .bus_type = BusType::kLin}},
                                       .lin_dbs = {db}});
-        auto& s = app.setup_dialog;
-        SetupDialogOpen(app, s);
+        auto& dialog = app.setup_dialog;
+        SetupDialogOpen(app, dialog);
         Frame(app);
         Frame(app);
-        const ImGuiContext& g = *ImGui::GetCurrentContext(); // outside a frame: no window for IsPopupOpen(str)
-        REQUIRE(g.OpenPopupStack.Size == 1);
-        CHECK(std::string_view(g.OpenPopupStack[0].Window->Name) == "Measurement Setup");
+        const ImGuiContext& context = *ImGui::GetCurrentContext(); // outside a frame: no window for IsPopupOpen(str)
+        REQUIRE(context.OpenPopupStack.Size == 1);
+        CHECK(std::string_view(context.OpenPopupStack[0].Window->Name) == "Measurement Setup");
 
         const struct { SetupSel sel; int net; int item; } pages[] = {
             {SetupSel::kNetwork, 0, -1},   {SetupSel::kInterfaces, 0, -1}, {SetupSel::kInterface, 0, 0},
             {SetupSel::kDatabases, 1, -1}, {SetupSel::kLinDb, 1, 0},       {SetupSel::kInterface, 1, 0},
         };
-        for (const auto& p : pages)
+        for (const auto& page : pages)
         {
-            s.sel = p.sel;
-            s.net = p.net;
-            s.item = p.item;
+            dialog.sel = page.sel;
+            dialog.net = page.net;
+            dialog.item = page.item;
             Frame(app);
             Frame(app);
         }
         // LIN page on an unavailable interface took the LDF settings and the first table.
-        const SetupInterface& lin = s.work.networks[1].interfaces[0];
+        const SetupInterface& lin = dialog.work.networks[1].interfaces[0];
         CHECK(lin.lin_ldf_path == path.string());
         CHECK(lin.lin_schedule_table == "First");
         CHECK(lin.lin_baudrate == 9600);
 
-        s.frame_defaults = {.open_request = true, .node = "M"};
+        dialog.frame_defaults = {.open_request = true, .node = "M"};
         for (int i = 0; i < 3; ++i)
         {
             Frame(app);
         }
-        CHECK(s.work.networks[1].interfaces[0].lin_frame_defaults.at(0x10).size() == 3);
+        CHECK(dialog.work.networks[1].interfaces[0].lin_frame_defaults.at(0x10).size() == 3);
 
-        s.add_request = true; // Add Interfaces popup on the interfaces page
-        s.sel = SetupSel::kInterfaces;
-        s.net = 0;
+        dialog.add_request = true; // Add Interfaces popup on the interfaces page
+        dialog.sel = SetupSel::kInterfaces;
+        dialog.net = 0;
         Frame(app);
         Frame(app);
         ImGui::ClosePopupToLevel(1, false); // back to the setup dialog
@@ -207,19 +207,19 @@ TEST_CASE("a network name still being edited is not written into the next networ
     App app;
     app.setup.networks.push_back({.name = "engine"});
     app.setup.networks.push_back({.name = "nav"});
-    auto& s = app.setup_dialog;
-    SetupDialogOpen(app, s);
-    s.sel = SetupSel::kNetwork;
-    s.net = 0;
+    auto& dialog = app.setup_dialog;
+    SetupDialogOpen(app, dialog);
+    dialog.sel = SetupSel::kNetwork;
+    dialog.net = 0;
     Frame(app);
     Frame(app);
-    ImGuiWindow* w = ImGui::FindWindowByName("Measurement Setup");
-    REQUIRE(w != nullptr);
+    ImGuiWindow* window = ImGui::FindWindowByName("Measurement Setup");
+    REQUIRE(window != nullptr);
     ImGuiIO& io = ImGui::GetIO();
     bool found = false; // the name field: the mouse shows the text cursor over it
-    for (float y = w->Pos.y + 4.0f; y < w->Pos.y + w->Size.y && !found; y += 4.0f)
+    for (float y = window->Pos.y + 4.0f; y < window->Pos.y + window->Size.y && !found; y += 4.0f)
     {
-        io.AddMousePosEvent(w->Pos.x + w->Size.x - 40.0f, y);
+        io.AddMousePosEvent(window->Pos.x + window->Size.x - 40.0f, y);
         Frame(app);
         found = ImGui::GetMouseCursor() == ImGuiMouseCursor_TextInput;
     }
@@ -230,12 +230,12 @@ TEST_CASE("a network name still being edited is not written into the next networ
     Frame(app);
     io.AddInputCharacter('X');
     Frame(app);
-    CHECK(s.work.networks[0].name == "engineX");
+    CHECK(dialog.work.networks[0].name == "engineX");
 
     ImGui::ClearActiveID(); // what a click on "nav" in the tree does, in the frame it selects it
-    s.net = 1;
+    dialog.net = 1;
     Frame(app);
     Frame(app);
-    CHECK(s.work.networks[0].name == "engineX");
-    CHECK(s.work.networks[1].name == "nav");
+    CHECK(dialog.work.networks[0].name == "engineX");
+    CHECK(dialog.work.networks[1].name == "nav");
 }

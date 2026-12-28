@@ -50,7 +50,7 @@
 [[nodiscard]] inline int NetSocket(int domain, int type, int protocol)
 {
 #ifdef _WIN32
-    static const int kStarted = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d); }();
+    static const int kStarted = [] { WSADATA wsa_data; return WSAStartup(MAKEWORD(2, 2), &wsa_data); }();
     return kStarted == 0 ? static_cast<int>(socket(domain, type, protocol)) : -1;
 #elif defined(__APPLE__) // no SOCK_CLOEXEC there
     const int fd = socket(domain, type, protocol);
@@ -77,12 +77,12 @@ inline void NetClose(int fd)
 [[nodiscard]] inline int NetWaitReadable(int fd, int timeout_ms)
 {
 #ifdef _WIN32
-    WSAPOLLFD p{.fd = static_cast<SOCKET>(fd), .events = POLLIN, .revents = 0};
-    return WSAPoll(&p, 1, timeout_ms);
+    WSAPOLLFD poll_entry{.fd = static_cast<SOCKET>(fd), .events = POLLIN, .revents = 0};
+    return WSAPoll(&poll_entry, 1, timeout_ms);
 #else
-    pollfd p{.fd = fd, .events = POLLIN, .revents = 0};
-    const int r = poll(&p, 1, timeout_ms);
-    return r < 0 && errno == EINTR ? 0 : r;
+    pollfd poll_entry{.fd = fd, .events = POLLIN, .revents = 0};
+    const int result = poll(&poll_entry, 1, timeout_ms);
+    return result < 0 && errno == EINTR ? 0 : result;
 #endif
 }
 

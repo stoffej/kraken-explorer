@@ -18,4 +18,4 @@ struct SettingsDialogState
     int capture = -1; // Command whose shortcut is being recorded, -1 = none
 };
 
-void DrawSettingsDialog(App& app, SettingsDialogState& s);
+void DrawSettingsDialog(App& app, SettingsDialogState& settings_dialog);

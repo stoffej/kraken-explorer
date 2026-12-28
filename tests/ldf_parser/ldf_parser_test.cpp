@@ -107,10 +107,10 @@ Signal_representation {
 )";
 
 template <class T>
-[[nodiscard]] const T* FindByName(const std::vector<T>& v, std::string_view name)
+[[nodiscard]] const T* FindByName(const std::vector<T>& items, std::string_view name)
 {
-    const auto it = std::ranges::find(v, name, &T::name);
-    return it != v.end() ? &*it : nullptr;
+    const auto it = std::ranges::find(items, name, &T::name);
+    return it != items.end() ? &*it : nullptr;
 }
 
 } // namespace
@@ -297,15 +297,15 @@ TEST_CASE("speed units")
         {"9600 bps", 9600.0},     // bps
     };
 
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.literal);
+        CAPTURE(row.literal);
         const std::string source =
-            "LIN_description_file;\nLIN_protocol_version = \"2.1\";\nLIN_speed = " + std::string(r.literal) + ";\n";
+            "LIN_description_file;\nLIN_protocol_version = \"2.1\";\nLIN_speed = " + std::string(row.literal) + ";\n";
 
         const auto result = ldf::Parse(source);
         REQUIRE(result.has_value());
-        CHECK(result->lin_speed_bps == doctest::Approx(r.expected_bps));
+        CHECK(result->lin_speed_bps == doctest::Approx(row.expected_bps));
     }
 }
 
@@ -444,20 +444,20 @@ TEST_CASE("lin_db_load flattens frames, signals and encodings")
     CHECK(speed->max == doctest::Approx(65535.0));
     CHECK(speed->unit == "rpm");
 
-    const LinSignal* sw = LinFrameFindSignal(*master, "Switch");
-    REQUIRE(sw != nullptr);
-    CHECK(sw->bit_offset == 16);
-    CHECK(sw->bit_length == 1);
-    CHECK(sw->init_value == 1);
-    CHECK(LinSignalValueName(*sw, 0) == "off");
-    CHECK(LinSignalValueName(*sw, 1) == "on");
-    CHECK(LinSignalValueName(*sw, 2).empty());
+    const LinSignal* signal = LinFrameFindSignal(*master, "Switch");
+    REQUIRE(signal != nullptr);
+    CHECK(signal->bit_offset == 16);
+    CHECK(signal->bit_length == 1);
+    CHECK(signal->init_value == 1);
+    CHECK(LinSignalValueName(*signal, 0) == "off");
+    CHECK(LinSignalValueName(*signal, 1) == "on");
+    CHECK(LinSignalValueName(*signal, 2).empty());
 
     // Little-endian: MotorSpeed = 0x0028 = 40 -> 40 * 0.25 - 100, Switch = bit 16.
     constexpr std::array<uint8_t, 4> kPayload = {0x28, 0x00, 0x01, 0x00};
     CHECK(LinSignalExtractRaw(*speed, kPayload) == 40);
     CHECK(LinSignalExtractPhysical(*speed, kPayload) == doctest::Approx(-90.0));
-    CHECK(LinSignalExtractRaw(*sw, kPayload) == 1);
+    CHECK(LinSignalExtractRaw(*signal, kPayload) == 1);
     // Bits past the payload read as 0.
     CHECK(LinSignalExtractRaw(*speed, std::span<const uint8_t>(kPayload).first(1)) == 0x28);
 
@@ -474,21 +474,21 @@ TEST_CASE("lin_db_load resolves schedule entries")
     REQUIRE(Load(kSampleLdf, db));
     REQUIRE(db.schedule_tables.size() == 2);
 
-    const LinScheduleTable& t = db.schedule_tables[0];
-    CHECK(t.name == "SchedTable");
-    REQUIRE(t.entries.size() == 2);
-    CHECK(t.entries[0].frame_name == "MasterFrame");
-    CHECK(t.entries[0].frame_id == 0x10);
-    CHECK(t.entries[0].dlc == 4);
-    CHECK(t.entries[0].delay_ms == 10);
-    CHECK(t.entries[0].is_master_publisher);
-    CHECK_FALSE(t.entries[0].is_sporadic);
-    CHECK(t.entries[1].frame_name == "SlaveFrame");
-    CHECK(t.entries[1].frame_id == 0x20);
-    CHECK(t.entries[1].dlc == 8);
-    CHECK(t.entries[1].delay_ms == 20);
-    CHECK(t.entries[1].publisher_name == "SlaveA");
-    CHECK_FALSE(t.entries[1].is_master_publisher);
+    const LinScheduleTable& lin_schedule_table = db.schedule_tables[0];
+    CHECK(lin_schedule_table.name == "SchedTable");
+    REQUIRE(lin_schedule_table.entries.size() == 2);
+    CHECK(lin_schedule_table.entries[0].frame_name == "MasterFrame");
+    CHECK(lin_schedule_table.entries[0].frame_id == 0x10);
+    CHECK(lin_schedule_table.entries[0].dlc == 4);
+    CHECK(lin_schedule_table.entries[0].delay_ms == 10);
+    CHECK(lin_schedule_table.entries[0].is_master_publisher);
+    CHECK_FALSE(lin_schedule_table.entries[0].is_sporadic);
+    CHECK(lin_schedule_table.entries[1].frame_name == "SlaveFrame");
+    CHECK(lin_schedule_table.entries[1].frame_id == 0x20);
+    CHECK(lin_schedule_table.entries[1].dlc == 8);
+    CHECK(lin_schedule_table.entries[1].delay_ms == 20);
+    CHECK(lin_schedule_table.entries[1].publisher_name == "SlaveA");
+    CHECK_FALSE(lin_schedule_table.entries[1].is_master_publisher);
 
     CHECK(db.schedule_tables[1].name == "SecondTable");
     CHECK(db.schedule_tables[1].entries.size() == 1);

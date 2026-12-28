@@ -20,41 +20,41 @@
 #include "ui/trace_window.h"
 #include "ui/workspace_tabs.h"
 
-static BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes, uint16_t flags = 0, int64_t ts = 1)
+static BusMessage Frame(uint32_t id, std::initializer_list<uint8_t> bytes, uint16_t flags = 0, int64_t timestamp_ns = 1)
 {
-    BusMessage m{.id = id, .flags = flags, .ts_ns = ts};
-    for (uint8_t b : bytes)
+    BusMessage message{.id = id, .flags = flags, .ts_ns = timestamp_ns};
+    for (uint8_t byte : bytes)
     {
-        m.data[m.len++] = b;
+        message.data[message.len++] = byte;
     }
-    return m;
+    return message;
 }
 
 TEST_CASE("changed mask marks differing and new bytes, never error frames")
 {
-    const BusMessage a = Frame(0x100, {1, 2, 3});
-    CHECK(TraceChangedMask(Frame(0x100, {1, 9, 3, 4}), a) == 0b1010);
-    CHECK(TraceChangedMask(a, a) == 0);
-    CHECK(TraceChangedMask(a, BusMessage{}) == 0); // no previous frame
+    const BusMessage message = Frame(0x100, {1, 2, 3});
+    CHECK(TraceChangedMask(Frame(0x100, {1, 9, 3, 4}), message) == 0b1010);
+    CHECK(TraceChangedMask(message, message) == 0);
+    CHECK(TraceChangedMask(message, BusMessage{}) == 0); // no previous frame
     BusMessage err = Frame(0, {1});
     err.errors = bus_error::kAck;
-    CHECK(TraceChangedMask(err, a) == 0);
+    CHECK(TraceChangedMask(err, message) == 0);
 }
 
 TEST_CASE("data and id columns render in hex or decimal")
 {
-    const BusMessage m = Frame(0x123, {0x12, 0xAB, 0x00, 0xFF, 0x07});
+    const BusMessage message = Frame(0x123, {0x12, 0xAB, 0x00, 0xFF, 0x07});
     std::string out;
-    TraceAppendData(out, m, false);
+    TraceAppendData(out, message, false);
     CHECK(out == "12 AB 00 FF 07");
     out.clear();
-    TraceAppendData(out, m, true);
+    TraceAppendData(out, message, true);
     CHECK(out == "18 171 0 255 7");
     out.clear();
-    TraceAppendId(out, m, false);
+    TraceAppendId(out, message, false);
     CHECK(out == "0x123");
     out.clear();
-    TraceAppendId(out, m, true);
+    TraceAppendId(out, message, true);
     CHECK(out == "291");
 
     // A remote frame: DLC 3 requested, no payload (candump 124#R3). Nothing in the Data column.
@@ -86,45 +86,45 @@ TEST_CASE("data and id columns render in hex or decimal")
 TEST_CASE("update aggregates per id, filters and follows a clear")
 {
     App app;
-    TraceWindowState s;
+    TraceWindowState trace_window;
     const BusMessage msgs[] = {Frame(0x100, {1}, 0, 10), Frame(0x200, {2}, 0, 20), Frame(0x100, {3}, 0, 30),
                                Frame(0x100, {3}, bus_flag::kTx, 40)};
     TraceAppend(app.trace, msgs);
-    TraceWindowUpdate(s, app);
-    CHECK(s.rolling.size() == 4);
-    REQUIRE(s.agg.size() == 3); // TX 0x100 is its own row
-    CHECK(s.agg[0].last.data[0] == 3);
-    CHECK(s.agg[0].prev.data[0] == 1);
-    CHECK(s.agg[0].count == 2); // Count column
-    CHECK(s.agg[1].count == 1);
-    CHECK(s.rolling[2].prev == 0); // previous 0x100 RX frame is trace index 0
-    CHECK(s.rolling[3].prev == UINT64_MAX);
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.rolling.size() == 4);
+    REQUIRE(trace_window.agg.size() == 3); // TX 0x100 is its own row
+    CHECK(trace_window.agg[0].last.data[0] == 3);
+    CHECK(trace_window.agg[0].prev.data[0] == 1);
+    CHECK(trace_window.agg[0].count == 2); // Count column
+    CHECK(trace_window.agg[1].count == 1);
+    CHECK(trace_window.rolling[2].prev == 0); // previous 0x100 RX frame is trace index 0
+    CHECK(trace_window.rolling[3].prev == UINT64_MAX);
 
-    s.filter.show_tx = false;
-    s.filter.hidden_ids.insert(0x200);
-    s.filter_dirty = true;
-    TraceWindowUpdate(s, app);
-    CHECK(s.rolling.size() == 2);
+    trace_window.filter.show_tx = false;
+    trace_window.filter.hidden_ids.insert(0x200);
+    trace_window.filter_dirty = true;
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.rolling.size() == 2);
 
     TraceClear(app.trace);
-    TraceWindowUpdate(s, app);
-    CHECK(s.rolling.empty());
-    CHECK(s.agg.empty());
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.rolling.empty());
+    CHECK(trace_window.agg.empty());
 }
 
 TEST_CASE("aggregated rows keep cycle time min, max, mean and median")
 {
     App app;
-    TraceWindowState s;
+    TraceWindowState trace_window;
     // Cycles 10, 20, 30, 40 ms: min 10, max 40, mean 100/4 = 25, median (20+30)/2 = 25.
     constexpr int64_t kMs = 1'000'000;
     const BusMessage msgs[] = {Frame(0x123, {1}, 0, 1000 * kMs), Frame(0x123, {1}, 0, 1010 * kMs),
                                Frame(0x123, {1}, 0, 1030 * kMs), Frame(0x123, {1}, 0, 1060 * kMs),
                                Frame(0x123, {1}, 0, 1100 * kMs)};
     TraceAppend(app.trace, msgs);
-    TraceWindowUpdate(s, app);
-    REQUIRE(s.agg.size() == 1);
-    const CycleStats& c = s.agg[0].cycle;
+    TraceWindowUpdate(trace_window, app);
+    REQUIRE(trace_window.agg.size() == 1);
+    const CycleStats& c = trace_window.agg[0].cycle;
     CHECK(c.count == 4);
     CHECK(c.min_ns == 10 * kMs);
     CHECK(c.max_ns == 40 * kMs);
@@ -132,17 +132,17 @@ TEST_CASE("aggregated rows keep cycle time min, max, mean and median")
     CHECK(CycleStatsMedian(c) == doctest::Approx(25.0 * kMs));
 
     // The median only sees the newest 256 cycles: 256 more of 5 ms push the old ones out.
-    CycleStats w = c;
+    CycleStats cycle_stats = c;
     for (int i = 0; i < 256; ++i)
     {
-        CycleStatsAdd(w, 5 * kMs);
+        CycleStatsAdd(cycle_stats, 5 * kMs);
     }
-    CHECK(CycleStatsMedian(w) == doctest::Approx(5.0 * kMs));
-    CHECK(w.max_ns == 40 * kMs);
+    CHECK(CycleStatsMedian(cycle_stats) == doctest::Approx(5.0 * kMs));
+    CHECK(cycle_stats.max_ns == 40 * kMs);
 
     TraceClear(app.trace);
-    TraceWindowUpdate(s, app);
-    CHECK(s.agg.empty());
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.agg.empty());
 }
 
 TEST_CASE("filter popup lists setup interfaces and interfaces with frames only")
@@ -151,22 +151,22 @@ TEST_CASE("filter popup lists setup interfaces and interfaces with frames only")
     App app;
     for (const char* name : {"vcan0", "vcan1", "vcan2", "can0"})
     {
-        Iface& f = app.ifaces.emplace_back();
-        f.ops = &kFakeOps;
-        f.info.name = name;
-        f.index = static_cast<uint16_t>(app.ifaces.size() - 1);
+        Iface& iface = app.ifaces.emplace_back();
+        iface.ops = &kFakeOps;
+        iface.info.name = name;
+        iface.index = static_cast<uint16_t>(app.ifaces.size() - 1);
     }
     app.setup.networks.push_back({.name = "n", .interfaces = {{.driver = "Fake", .name = "vcan1"},
                                                               {.driver = "Other", .name = "vcan2"},
                                                               {.driver = "Fake", .name = "can0", .enabled = false}}});
-    TraceWindowState s;
-    CHECK(TraceFilterIfaces(s, app) == std::vector<uint16_t>{1});
+    TraceWindowState trace_window;
+    CHECK(TraceFilterIfaces(trace_window, app) == std::vector<uint16_t>{1});
 
-    BusMessage m = Frame(0x100, {1});
-    m.iface = 3; // not enabled in the setup, but it has frames
-    TraceAppend(app.trace, {&m, 1});
-    TraceWindowUpdate(s, app);
-    CHECK(TraceFilterIfaces(s, app) == std::vector<uint16_t>{1, 3});
+    BusMessage message = Frame(0x100, {1});
+    message.iface = 3; // not enabled in the setup, but it has frames
+    TraceAppend(app.trace, {&message, 1});
+    TraceWindowUpdate(trace_window, app);
+    CHECK(TraceFilterIfaces(trace_window, app) == std::vector<uint16_t>{1, 3});
 }
 
 TEST_CASE("refilter runs in slices and ends with the same rows as a full scan")
@@ -183,47 +183,47 @@ TEST_CASE("refilter runs in slices and ends with the same rows as a full scan")
     }
     TraceAppend(app.trace, msgs);
 
-    TraceWindowState s;
-    while (s.processed < app.trace.end)
+    TraceWindowState trace_window;
+    while (trace_window.processed < app.trace.end)
     {
-        TraceWindowUpdate(s, app);
+        TraceWindowUpdate(trace_window, app);
     }
-    REQUIRE(s.rolling.size() == kTotal);
+    REQUIRE(trace_window.rolling.size() == kTotal);
 
-    s.filter.show_tx = false;
-    s.filter.hidden_ids.insert(0x103);
-    s.filter_dirty = true;
-    TraceWindowUpdate(s, app);
-    CHECK(s.refilter == 500'000); // one slice per update
-    CHECK(s.rolling.size() < kTotal / 4);
+    trace_window.filter.show_tx = false;
+    trace_window.filter.hidden_ids.insert(0x103);
+    trace_window.filter_dirty = true;
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.refilter == 500'000); // one slice per update
+    CHECK(trace_window.rolling.size() < kTotal / 4);
 
     // Frames arriving meanwhile wait until the refilter has caught up.
     const BusMessage late[] = {Frame(0x101, {1}, 0, kTotal + 1), Frame(0x103, {1}, 0, kTotal + 2)};
     TraceAppend(app.trace, late);
     int updates = 1;
-    while (s.refilter != UINT64_MAX || s.processed < app.trace.end)
+    while (trace_window.refilter != UINT64_MAX || trace_window.processed < app.trace.end)
     {
-        TraceWindowUpdate(s, app);
+        TraceWindowUpdate(trace_window, app);
         ++updates;
     }
     CHECK(updates >= 4);
 
     TraceWindowState full;
-    full.filter = s.filter;
+    full.filter = trace_window.filter;
     while (full.processed < app.trace.end)
     {
         TraceWindowUpdate(full, app);
     }
-    REQUIRE(s.rolling.size() == full.rolling.size());
+    REQUIRE(trace_window.rolling.size() == full.rolling.size());
     bool same = true;
-    for (std::size_t i = 0; i < s.rolling.size(); ++i)
+    for (std::size_t i = 0; i < trace_window.rolling.size(); ++i)
     {
-        same = same && s.rolling[i].index == full.rolling[i].index && s.rolling[i].prev == full.rolling[i].prev;
+        same = same && trace_window.rolling[i].index == full.rolling[i].index && trace_window.rolling[i].prev == full.rolling[i].prev;
     }
     CHECK(same);
 }
 
-static void DrawFrame(App& app, TraceWindowState& s, const WorkspaceTab& tab, float width = 1000.0f,
+static void DrawFrame(App& app, TraceWindowState& trace_window, const WorkspaceTab& tab, float width = 1000.0f,
                        bool focus = false)
 {
     ImGui::NewFrame();
@@ -233,7 +233,7 @@ static void DrawFrame(App& app, TraceWindowState& s, const WorkspaceTab& tab, fl
     }
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({width, 600});
-    DrawTraceWindow(app, s, tab);
+    DrawTraceWindow(app, trace_window, tab);
     ImGui::EndFrame();
     app.menu.pending.reset();
 }
@@ -261,13 +261,13 @@ TEST_CASE("DBC loading remaps existing log frames and name filters without new t
     dbc.Write("Before");
     REQUIRE(TraceWindowAddDatabases(app, -1, {dbc.path.string()}));
     REQUIRE(app.setup.networks.size() == 1);
-    TraceWindowState s;
-    s.filter.text = "After";
+    TraceWindowState trace_window;
+    trace_window.filter.text = "After";
     const BusMessage msgs[] = {Frame(0x100, {3}), Frame(0x100, {4}, 0, 2)};
     TraceAppend(app.trace, msgs);
-    TraceWindowUpdate(s, app);
-    REQUIRE(s.rolling.empty());
-    REQUIRE(s.agg.size() == 1);
+    TraceWindowUpdate(trace_window, app);
+    REQUIRE(trace_window.rolling.empty());
+    REQUIRE(trace_window.agg.size() == 1);
     const uint64_t generation = app.setup.generation;
     const CanDbMessage* before = SetupFindCanMessage(app.setup, msgs[0]);
 
@@ -276,9 +276,9 @@ TEST_CASE("DBC loading remaps existing log frames and name filters without new t
     CHECK(app.setup.generation > generation);
     CHECK(app.setup.networks[0].can_dbs.size() == 1);
     CHECK(SetupFindCanMessage(app.setup, msgs[0]) == before); // reload preserves held pointers
-    TraceWindowUpdate(s, app);
-    REQUIRE(s.rolling.size() == 2);
-    CHECK(s.rolling[1].prev == 0);
+    TraceWindowUpdate(trace_window, app);
+    REQUIRE(trace_window.rolling.size() == 2);
+    CHECK(trace_window.rolling[1].prev == 0);
     REQUIRE(before != nullptr);
     CHECK(before->name == "After");
     const CanDbSignal* sig = CanDbFindSignal(*before, "Value");
@@ -288,15 +288,15 @@ TEST_CASE("DBC loading remaps existing log frames and name filters without new t
     CHECK(value == "6 V");
     CHECK(TraceSize(app.trace) == 2);
 
-    s.filter.hidden_nodes.insert("ECU");
-    s.filter_dirty = true;
-    TraceWindowUpdate(s, app);
-    CHECK(s.rolling.empty());
+    trace_window.filter.hidden_nodes.insert("ECU");
+    trace_window.filter_dirty = true;
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.rolling.empty());
     app.setup.networks[0].can_dbs.clear();
     SetupRebuildCache(app.setup);
-    s.filter.text.clear();
-    TraceWindowUpdate(s, app);
-    CHECK(s.rolling.size() == 2); // the stale sender filter no longer hides raw frames
+    trace_window.filter.text.clear();
+    TraceWindowUpdate(trace_window, app);
+    CHECK(trace_window.rolling.size() == 2); // the stale sender filter no longer hides raw frames
 }
 
 TEST_CASE("invalid DBC loads leave the setup and existing decoding intact")
@@ -323,20 +323,20 @@ TEST_CASE("drop targets the visible Trace and asks which CAN network receives th
     const UiTest ui;
     App app;
     WorkspaceTab& tab = WorkspaceAddTab(app.workspace, "Trace", 1);
-    TraceWindowState& s = app.trace_windows[tab.uid];
+    TraceWindowState& trace_window = app.trace_windows[tab.uid];
     app.setup.networks = {{.name = "CAN A", .interfaces = {{.iface = 0}}},
                           {.name = "LIN", .interfaces = {{.iface = 1, .bus_type = BusType::kLin}}},
                           {.name = "CAN B", .interfaces = {{.iface = 2}}}};
     MonitorDbc dbc;
     dbc.Write("Selected");
-    DrawFrame(app, s, tab);
-    DrawFrame(app, s, tab);
+    DrawFrame(app, trace_window, tab);
+    DrawFrame(app, trace_window, tab);
     TraceWindowDropFiles(app, {dbc.path.string()}, 1500, 800);
-    CHECK(s.dbc_paths.empty());
+    CHECK(trace_window.dbc_paths.empty());
     TraceWindowDropFiles(app, {dbc.path.string()}, 500, 400);
-    REQUIRE(s.dbc_paths.size() == 1);
-    DrawFrame(app, s, tab);
-    DrawFrame(app, s, tab);
+    REQUIRE(trace_window.dbc_paths.size() == 1);
+    DrawFrame(app, trace_window, tab);
+    DrawFrame(app, trace_window, tab);
     REQUIRE(ImGui::IsPopupOpen("Choose CAN network for DBC", ImGuiPopupFlags_AnyPopupId));
     CHECK(app.setup.networks[0].can_dbs.empty());
     CHECK(app.setup.networks[2].can_dbs.empty());
@@ -344,8 +344,8 @@ TEST_CASE("drop targets the visible Trace and asks which CAN network receives th
     REQUIRE(popup != nullptr);
     const int network = 2;
     ImGui::ActivateItemByID(ImHashStr("CAN B", 0, ImHashData(&network, sizeof network, popup->ID)));
-    DrawFrame(app, s, tab);
-    CHECK(s.dbc_paths.empty());
+    DrawFrame(app, trace_window, tab);
+    CHECK(trace_window.dbc_paths.empty());
     CHECK(app.setup.networks[0].can_dbs.empty());
     CHECK(app.setup.networks[1].can_dbs.empty());
     REQUIRE(app.setup.networks[2].can_dbs.size() == 1);
@@ -361,14 +361,14 @@ TEST_CASE("DBC button opens the file chooser beside Filter on a reduced-width to
 {
     const UiTest ui({1400, 700});
     App app;
-    TraceWindowState s;
+    TraceWindowState trace_window;
     const WorkspaceTab tab{.title = "Trace", .uid = 1};
-    DrawFrame(app, s, tab, 1300);
-    DrawFrame(app, s, tab, 1300);
-    ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Trace").c_str());
-    REQUIRE(w != nullptr);
-    const ImGuiID dbc = ImHashStr("##icon_text", 0, w->GetID("DBC"));
-    const ImGuiID filter = ImHashStr("##icon_text", 0, w->GetID("Filter"));
+    DrawFrame(app, trace_window, tab, 1300);
+    DrawFrame(app, trace_window, tab, 1300);
+    ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Trace").c_str());
+    REQUIRE(window != nullptr);
+    const ImGuiID dbc = ImHashStr("##icon_text", 0, window->GetID("DBC"));
+    const ImGuiID filter = ImHashStr("##icon_text", 0, window->GetID("Filter"));
     ImVec2 filter_pos{-1, -1};
     ImVec2 dbc_pos{-1, -1};
     ImGuiIO& io = ImGui::GetIO();
@@ -377,7 +377,7 @@ TEST_CASE("DBC button opens the file chooser beside Filter on a reduced-width to
         for (float x = 6; x < 1300; x += 6)
         {
             io.AddMousePosEvent(x, y);
-            DrawFrame(app, s, tab, 1300);
+            DrawFrame(app, trace_window, tab, 1300);
             const ImGuiID hovered = ImGui::GetCurrentContext()->HoveredIdPreviousFrame;
             if (hovered == filter && filter_pos.x < 0)
             {
@@ -394,11 +394,11 @@ TEST_CASE("DBC button opens the file chooser beside Filter on a reduced-width to
     REQUIRE(dbc_pos.x > filter_pos.x);
     CHECK(dbc_pos.y == filter_pos.y);
     io.AddMouseButtonEvent(0, true);
-    DrawFrame(app, s, tab, 1300);
+    DrawFrame(app, trace_window, tab, 1300);
     io.AddMouseButtonEvent(0, false);
-    DrawFrame(app, s, tab, 1300);
-    CHECK(s.dbc_dialog.visible);
-    CHECK(s.dbc_dialog.filters[0].patterns == "*.dbc");
+    DrawFrame(app, trace_window, tab, 1300);
+    CHECK(trace_window.dbc_dialog.visible);
+    CHECK(trace_window.dbc_dialog.filters[0].patterns == "*.dbc");
 }
 
 TEST_CASE("toolbar Clear in the rolling log drops the rows in the same frame")
@@ -407,65 +407,65 @@ TEST_CASE("toolbar Clear in the rolling log drops the rows in the same frame")
     ImGuiIO& io = ImGui::GetIO();
     {
         App app;
-        TraceWindowState s;
-        s.modes[static_cast<int>(TraceTab::kMonitor)] = TraceViewMode::kRolling;
+        TraceWindowState trace_window;
+        trace_window.modes[static_cast<int>(TraceTab::kMonitor)] = TraceViewMode::kRolling;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         for (int i = 0; i < 100; ++i)
         {
-            const BusMessage m = Frame(0x100 + static_cast<uint32_t>(i % 4), {static_cast<uint8_t>(i)}, 0, i + 1);
-            TraceAppend(app.trace, {&m, 1});
+            const BusMessage message = Frame(0x100 + static_cast<uint32_t>(i % 4), {static_cast<uint8_t>(i)}, 0, i + 1);
+            TraceAppend(app.trace, {&message, 1});
         }
-        DrawFrame(app, s, tab);
-        DrawFrame(app, s, tab);
-        REQUIRE(s.rolling.size() == 100);
+        DrawFrame(app, trace_window, tab);
+        DrawFrame(app, trace_window, tab);
+        REQUIRE(trace_window.rolling.size() == 100);
 
         // Hover along the toolbar until the Clear button is hot, then click it (press on release).
-        ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Trace").c_str());
-        REQUIRE(w != nullptr);
-        const ImGuiID clear = ImHashStr("##icon_text", 0, w->GetID("Clear"));
+        ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Trace").c_str());
+        REQUIRE(window != nullptr);
+        const ImGuiID clear = ImHashStr("##icon_text", 0, window->GetID("Clear"));
         bool clicked = false;
-        for (float y = w->Pos.y + 2.0f; !clicked && y < w->Pos.y + ImGui::GetFrameHeight() * 4.0f; y += 6.0f)
+        for (float y = window->Pos.y + 2.0f; !clicked && y < window->Pos.y + ImGui::GetFrameHeight() * 4.0f; y += 6.0f)
         {
-            for (float x = w->Pos.x + 2.0f; !clicked && x < w->Pos.x + w->Size.x; x += 6.0f)
+            for (float x = window->Pos.x + 2.0f; !clicked && x < window->Pos.x + window->Size.x; x += 6.0f)
             {
                 io.AddMousePosEvent(x, y);
-                DrawFrame(app, s, tab);
+                DrawFrame(app, trace_window, tab);
                 if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame == clear)
                 {
                     io.AddMouseButtonEvent(0, true);
-                    DrawFrame(app, s, tab);
+                    DrawFrame(app, trace_window, tab);
                     io.AddMouseButtonEvent(0, false);
-                    DrawFrame(app, s, tab); // trace_clear runs here, mid-draw; used to SIGSEGV in TraceAt
+                    DrawFrame(app, trace_window, tab); // trace_clear runs here, mid-draw; used to SIGSEGV in TraceAt
                     clicked = true;
                 }
             }
         }
         REQUIRE(clicked);
         CHECK(TraceSize(app.trace) == 0);
-        CHECK(s.rolling.empty()); // already in the clicking frame, not only on the next update
+        CHECK(trace_window.rolling.empty()); // already in the clicking frame, not only on the next update
 
-        DrawFrame(app, s, tab);
-        CHECK(s.rolling.empty());
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.rolling.empty());
 
         // New traffic after the clear: fresh rows, Index restarts at 1.
-        const BusMessage m = Frame(0x123, {1}, 0, 1000);
-        TraceAppend(app.trace, {&m, 1});
-        DrawFrame(app, s, tab);
-        REQUIRE(s.rolling.size() == 1);
-        CHECK(s.rolling[0].index == 100);
-        CHECK(s.index_base == 100);
+        const BusMessage message = Frame(0x123, {1}, 0, 1000);
+        TraceAppend(app.trace, {&message, 1});
+        DrawFrame(app, trace_window, tab);
+        REQUIRE(trace_window.rolling.size() == 1);
+        CHECK(trace_window.rolling[0].index == 100);
+        CHECK(trace_window.index_base == 100);
     }
 }
 
 // The aggregated table (the only one with the cycle columns) as ImGui laid it out last frame.
 static const ImGuiTable* AggTable()
 {
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    for (int i = 0; i < context.Tables.GetMapSize(); ++i)
     {
-        if (const ImGuiTable* t = g.Tables.TryGetMapData(i); t != nullptr && t->ColumnsCount == 17)
+        if (const ImGuiTable* table = context.Tables.TryGetMapData(i); table != nullptr && table->ColumnsCount == 17)
         {
-            return t;
+            return table;
         }
     }
     return nullptr;
@@ -476,10 +476,10 @@ TEST_CASE("monitor default columns fit a narrow dock, ScrollX only below the min
     const UiTest ui({2000, 800});
     {
         App app;
-        TraceWindowState s;
+        TraceWindowState trace_window;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
-        const BusMessage m = Frame(0x123, {1, 2, 3, 4, 5, 6, 7, 8}, 0, 1);
-        TraceAppend(app.trace, {&m, 1});
+        const BusMessage message = Frame(0x123, {1, 2, 3, 4, 5, 6, 7, 8}, 0, 1);
+        TraceAppend(app.trace, {&message, 1});
 
         // Default-visible: Time, ID, Name, DLC, Data, Cycle (mean), Count; Signals is disabled in Monitor.
         constexpr bool kShown[17] = {false, true, false, false, false, true, false, true, true,
@@ -494,23 +494,23 @@ TEST_CASE("monitor default columns fit a narrow dock, ScrollX only below the min
         {
             for (int i = 0; i < 3; ++i)
             {
-                DrawFrame(app, s, tab, width);
+                DrawFrame(app, trace_window, tab, width);
             }
-            const ImGuiTable* t = AggTable();
-            REQUIRE(t != nullptr);
-            CHECK_FALSE((t->Columns[0].Flags & ImGuiTableColumnFlags_NoHide));
-            CHECK((t->Columns[5].Flags & ImGuiTableColumnFlags_NoHide));
-            Layout l{0.0f, t->OuterRect.GetWidth(), t->InnerWindow->ScrollbarX, true, t->Columns[9].WidthGiven};
-            for (int c = 0; c < t->ColumnsCount; ++c)
+            const ImGuiTable* table = AggTable();
+            REQUIRE(table != nullptr);
+            CHECK_FALSE((table->Columns[0].Flags & ImGuiTableColumnFlags_NoHide));
+            CHECK((table->Columns[5].Flags & ImGuiTableColumnFlags_NoHide));
+            Layout layout{0.0f, table->OuterRect.GetWidth(), table->InnerWindow->ScrollbarX, true, table->Columns[9].WidthGiven};
+            for (int c = 0; c < table->ColumnsCount; ++c)
             {
-                CHECK(t->Columns[c].IsEnabled == kShown[c]);
-                if (t->Columns[c].IsEnabled)
+                CHECK(table->Columns[c].IsEnabled == kShown[c]);
+                if (table->Columns[c].IsEnabled)
                 {
-                    l.total += t->Columns[c].WidthGiven;
-                    l.data_widest = l.data_widest && (c == 9 || t->Columns[c].WidthGiven < l.data);
+                    layout.total += table->Columns[c].WidthGiven;
+                    layout.data_widest = layout.data_widest && (c == 9 || table->Columns[c].WidthGiven < layout.data);
                 }
             }
-            return l;
+            return layout;
         };
 
         const Layout wide = layout(1600.0f);
@@ -572,12 +572,12 @@ TEST_CASE("signal rows print physical values without float noise")
 // What a click on a header does: set the aggregated table's sort column (the table of last frame).
 static void SortAgg(int column, ImGuiSortDirection dir)
 {
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    ImGuiTable* prev = g.CurrentTable;
-    g.CurrentTable = const_cast<ImGuiTable*>(AggTable());
-    REQUIRE(g.CurrentTable != nullptr);
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    ImGuiTable* prev = context.CurrentTable;
+    context.CurrentTable = const_cast<ImGuiTable*>(AggTable());
+    REQUIRE(context.CurrentTable != nullptr);
     ImGui::TableSetColumnSortDirection(column, dir, false);
-    g.CurrentTable = prev;
+    context.CurrentTable = prev;
 }
 
 TEST_CASE("aggregated order is re-sorted on spec or row set changes, a live key every 250 ms")
@@ -585,47 +585,47 @@ TEST_CASE("aggregated order is re-sorted on spec or row set changes, a live key 
     const UiTest ui;
     {
         App app;
-        TraceWindowState s;
+        TraceWindowState trace_window;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {Frame(0x300, {1}, 0, 1), Frame(0x100, {1}, 0, 2), Frame(0x200, {1}, 0, 3)};
         TraceAppend(app.trace, msgs);
-        DrawFrame(app, s, tab);
-        DrawFrame(app, s, tab);
-        CHECK(s.agg_order == std::vector<uint32_t>{1, 2, 0}); // default: ID ascending
+        DrawFrame(app, trace_window, tab);
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.agg_order == std::vector<uint32_t>{1, 2, 0}); // default: ID ascending
 
-        const uint64_t sorts = s.agg_sorts;
+        const uint64_t sorts = trace_window.agg_sorts;
         for (int i = 0; i < 30; ++i)
         {
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
         }
-        CHECK(s.agg_sorts == sorts); // nothing changed, ID never changes: no sort
+        CHECK(trace_window.agg_sorts == sorts); // nothing changed, ID never changes: no sort
 
         const BusMessage added = Frame(0x050, {1}, 0, 4);
         TraceAppend(app.trace, {&added, 1});
-        DrawFrame(app, s, tab);
-        CHECK(s.agg_sorts == sorts + 1);
-        CHECK(s.agg_order == std::vector<uint32_t>{3, 1, 2, 0});
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.agg_sorts == sorts + 1);
+        CHECK(trace_window.agg_order == std::vector<uint32_t>{3, 1, 2, 0});
 
         const BusMessage update = Frame(0x300, {2}, 0, 5);
         TraceAppend(app.trace, {&update, 1});
-        DrawFrame(app, s, tab);
-        CHECK(s.agg_sorts == sorts + 1); // a new value of an existing row, sorted on ID
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.agg_sorts == sorts + 1); // a new value of an existing row, sorted on ID
 
         SortAgg(1, ImGuiSortDirection_Descending); // Time, newest first
-        DrawFrame(app, s, tab);
-        CHECK(s.agg_sorts == sorts + 2);
-        CHECK(s.agg_order == std::vector<uint32_t>{0, 3, 2, 1});
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.agg_sorts == sorts + 2);
+        CHECK(trace_window.agg_order == std::vector<uint32_t>{0, 3, 2, 1});
 
         const BusMessage newest = Frame(0x100, {2}, 0, 6);
         TraceAppend(app.trace, {&newest, 1});
-        DrawFrame(app, s, tab);
-        CHECK(s.agg_order == std::vector<uint32_t>{0, 3, 2, 1}); // within 250 ms: not yet
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.agg_order == std::vector<uint32_t>{0, 3, 2, 1}); // within 250 ms: not yet
         for (int i = 0; i < 20; ++i) // 21 frames at 60 Hz = 350 ms
         {
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
         }
-        CHECK(s.agg_sorts == sorts + 3);
-        CHECK(s.agg_order == std::vector<uint32_t>{1, 0, 3, 2});
+        CHECK(trace_window.agg_sorts == sorts + 3);
+        CHECK(trace_window.agg_order == std::vector<uint32_t>{1, 0, 3, 2});
     }
 }
 
@@ -634,50 +634,50 @@ TEST_CASE("vim keys select aggregated rows, / focuses the filter, h/l switch tab
     const UiTest ui;
     {
         App app;
-        TraceWindowState s;
+        TraceWindowState trace_window;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {Frame(0x100, {1}, 0, 1), Frame(0x200, {1}, 0, 2), Frame(0x300, {1}, 0, 3)};
         TraceAppend(app.trace, msgs);
-        DrawFrame(app, s, tab, 1000.0f, true);
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab, 1000.0f, true);
+        DrawFrame(app, trace_window, tab);
         ImGuiIO& io = ImGui::GetIO();
         const auto keys = [&](const char* typed)
         {
             io.AddInputCharactersUTF8(typed);
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
         };
-        CHECK(s.selected == -1);
+        CHECK(trace_window.selected == -1);
         keys("j");
-        CHECK(s.selected == 0);
+        CHECK(trace_window.selected == 0);
         keys("j");
-        CHECK(s.selected == 1);
+        CHECK(trace_window.selected == 1);
         keys("k");
-        CHECK(s.selected == 0);
+        CHECK(trace_window.selected == 0);
         keys("G");
-        CHECK(s.selected == 2);
+        CHECK(trace_window.selected == 2);
         keys("gg");
-        CHECK(s.selected == 0);
+        CHECK(trace_window.selected == 0);
         keys("kkk");
-        CHECK(s.selected == 0); // clamped
+        CHECK(trace_window.selected == 0); // clamped
 
         keys("l");
-        DrawFrame(app, s, tab);
-        CHECK(s.tab == TraceTab::kUds);
-        CHECK(s.selected == -1);
+        DrawFrame(app, trace_window, tab);
+        CHECK(trace_window.tab == TraceTab::kUds);
+        CHECK(trace_window.selected == -1);
         keys("h");
-        DrawFrame(app, s, tab);
-        DrawFrame(app, s, tab); // an earlier tab: its SetSelected is only submitted next frame
-        CHECK(s.tab == TraceTab::kMonitor);
+        DrawFrame(app, trace_window, tab);
+        DrawFrame(app, trace_window, tab); // an earlier tab: its SetSelected is only submitted next frame
+        CHECK(trace_window.tab == TraceTab::kMonitor);
 
-        ImGuiWindow* w = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Trace").c_str());
-        REQUIRE(w != nullptr);
+        ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Trace").c_str());
+        REQUIRE(window != nullptr);
         keys("/");
-        DrawFrame(app, s, tab);
-        DrawFrame(app, s, tab);
-        CHECK(ImGui::GetCurrentContext()->ActiveId == w->GetID("##filter"));
+        DrawFrame(app, trace_window, tab);
+        DrawFrame(app, trace_window, tab);
+        CHECK(ImGui::GetCurrentContext()->ActiveId == window->GetID("##filter"));
         keys("j"); // typed into the filter now, not a motion
-        CHECK(s.selected == -1);
-        CHECK(s.filter_edit == "j");
+        CHECK(trace_window.selected == -1);
+        CHECK(trace_window.filter_edit == "j");
     }
 }
 
@@ -686,35 +686,35 @@ TEST_CASE("y copies the selected row's cells to the clipboard, tab-separated")
     const UiTest ui;
     {
         App app;
-        TraceWindowState s;
+        TraceWindowState trace_window;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {Frame(0x100, {1}, 0, 1), Frame(0x200, {0xAB, 0xCD}, 0, 2)};
         TraceAppend(app.trace, msgs);
-        DrawFrame(app, s, tab, 1000.0f, true);
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab, 1000.0f, true);
+        DrawFrame(app, trace_window, tab);
         ImGuiIO& io = ImGui::GetIO();
         const auto keys = [&](const char* typed)
         {
             io.AddInputCharactersUTF8(typed);
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
         };
         ImGui::SetClipboardText("");
         keys("y"); // nothing selected: nothing copied
         CHECK(std::string(ImGui::GetClipboardText()).empty());
         keys("jj");
-        REQUIRE(s.selected == 1);
+        REQUIRE(trace_window.selected == 1);
         keys("y");
-        for (int i = 0; i < 3 && s.yank_pending; ++i)
+        for (int i = 0; i < 3 && trace_window.yank_pending; ++i)
         {
-            DrawFrame(app, s, tab); // the row is drawn (and captured) once it is in view
+            DrawFrame(app, trace_window, tab); // the row is drawn (and captured) once it is in view
         }
         ImGui::GetIO().AddInputCharacter('y'); // the copy menu is open: y = the whole row
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab);
         const std::string line = ImGui::GetClipboardText();
         CHECK(line.find("0x200") != std::string::npos);
         CHECK(line.find("AB CD") != std::string::npos);
         CHECK(line.find('\t') != std::string::npos);
-        CHECK_FALSE(s.yank_pending);
+        CHECK_FALSE(trace_window.yank_pending);
     }
 }
 
@@ -723,122 +723,122 @@ TEST_CASE("a right-click on a row selects it and opens the copy menu at the mous
     const UiTest ui;
     {
         App app;
-        TraceWindowState s;
+        TraceWindowState trace_window;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {Frame(0x100, {1}, 0, 1), Frame(0x200, {0xAB, 0xCD}, 0, 2), Frame(0x300, {7}, 0, 3)};
         TraceAppend(app.trace, msgs);
-        DrawFrame(app, s, tab, 1000.0f, true);
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab, 1000.0f, true);
+        DrawFrame(app, trace_window, tab);
         ImGuiIO& io = ImGui::GetIO();
         ImGui::SetClipboardText("");
 
         // Sweep down the window, right-clicking, until the 0x200 row (row 1) is the one selected.
         float y = 20.0f;
-        for (; y < 600.0f && s.selected != 1; y += 4.0f)
+        for (; y < 600.0f && trace_window.selected != 1; y += 4.0f)
         {
             io.AddMousePosEvent(300.0f, y);
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
             io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
             io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
         }
-        REQUIRE(s.selected == 1);
-        for (int i = 0; i < 4 && s.vim.yank_menu != 2; ++i)
+        REQUIRE(trace_window.selected == 1);
+        for (int i = 0; i < 4 && trace_window.vim.yank_menu != 2; ++i)
         {
-            DrawFrame(app, s, tab); // the row is captured when drawn, then the menu opens
+            DrawFrame(app, trace_window, tab); // the row is captured when drawn, then the menu opens
         }
-        CHECK_FALSE(s.yank_pending);
-        REQUIRE(s.vim.yank_menu == 2);
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        REQUIRE(g.OpenPopupStack.Size == 1);
-        REQUIRE(g.OpenPopupStack[0].Window != nullptr);
-        CHECK(g.OpenPopupStack[0].Window->Pos.x == doctest::Approx(300.0f));
-        CHECK(g.OpenPopupStack[0].Window->Pos.y == doctest::Approx(y - 4.0f));
-        REQUIRE(s.yank_items.size() > 1); // the whole row, then one item per column
+        CHECK_FALSE(trace_window.yank_pending);
+        REQUIRE(trace_window.vim.yank_menu == 2);
+        ImGuiContext& context = *ImGui::GetCurrentContext();
+        REQUIRE(context.OpenPopupStack.Size == 1);
+        REQUIRE(context.OpenPopupStack[0].Window != nullptr);
+        CHECK(context.OpenPopupStack[0].Window->Pos.x == doctest::Approx(300.0f));
+        CHECK(context.OpenPopupStack[0].Window->Pos.y == doctest::Approx(y - 4.0f));
+        REQUIRE(trace_window.yank_items.size() > 1); // the whole row, then one item per column
 
         io.AddInputCharacter('y'); // the whole row
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab);
         const std::string line = ImGui::GetClipboardText();
         CHECK(line.find("0x200") != std::string::npos);
         CHECK(line.find("AB CD") != std::string::npos);
         CHECK(line.find("0x100") == std::string::npos);
-        CHECK(s.vim.yank_menu == 0);
-        CHECK(s.vim.yank_x < 0.0f);
+        CHECK(trace_window.vim.yank_menu == 0);
+        CHECK(trace_window.vim.yank_x < 0.0f);
     }
 }
 
 TEST_CASE("Filter text matches the ID as shown: decimal in Dec mode")
 {
     App app;
-    TraceWindowState s;
+    TraceWindowState trace_window;
     const BusMessage msgs[] = {Frame(0x555, {1}, 0, 10), Frame(0x100, {2}, 0, 20)};
     TraceAppend(app.trace, msgs);
-    s.filter.text = "1365"; // 0x555
-    s.decimal = true;
-    TraceWindowUpdate(s, app);
-    REQUIRE(s.rolling.size() == 1);
-    CHECK(s.rolling[0].index == 0);
-    s.decimal = false;
-    s.filter_dirty = true;
-    while (s.refilter != UINT64_MAX || s.filter_dirty)
+    trace_window.filter.text = "1365"; // 0x555
+    trace_window.decimal = true;
+    TraceWindowUpdate(trace_window, app);
+    REQUIRE(trace_window.rolling.size() == 1);
+    CHECK(trace_window.rolling[0].index == 0);
+    trace_window.decimal = false;
+    trace_window.filter_dirty = true;
+    while (trace_window.refilter != UINT64_MAX || trace_window.filter_dirty)
     {
-        TraceWindowUpdate(s, app);
+        TraceWindowUpdate(trace_window, app);
     }
-    CHECK(s.rolling.empty());
-    s.filter.text = "555";
-    s.filter_dirty = true;
-    while (s.refilter != UINT64_MAX || s.filter_dirty)
+    CHECK(trace_window.rolling.empty());
+    trace_window.filter.text = "555";
+    trace_window.filter_dirty = true;
+    while (trace_window.refilter != UINT64_MAX || trace_window.filter_dirty)
     {
-        TraceWindowUpdate(s, app);
+        TraceWindowUpdate(trace_window, app);
     }
-    CHECK(s.rolling.size() == 1);
+    CHECK(trace_window.rolling.size() == 1);
 }
 
 TEST_CASE("cycle statistics leave out the stopped time between two measurements")
 {
     App app;
-    TraceWindowState s;
+    TraceWindowState trace_window;
     constexpr int64_t kMs = 1'000'000;
     const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                          std::chrono::system_clock::now().time_since_epoch()).count();
     app.measuring = true;
     const BusMessage first[] = {Frame(0x123, {1}, 0, now - 300 * kMs), Frame(0x123, {1}, 0, now - 200 * kMs)};
     TraceAppend(app.trace, first);
-    TraceWindowUpdate(s, app);
+    TraceWindowUpdate(trace_window, app);
     app.measuring = false; // stopped ...
-    TraceWindowUpdate(s, app);
+    TraceWindowUpdate(trace_window, app);
     app.measuring = true; // ... and started again 10 s later
     const BusMessage second[] = {Frame(0x123, {1}, 0, now + 10'000 * kMs), Frame(0x123, {1}, 0, now + 10'100 * kMs)};
     TraceAppend(app.trace, second);
-    TraceWindowUpdate(s, app);
-    REQUIRE(s.agg.size() == 1);
-    const CycleStats& c = s.agg[0].cycle;
-    CHECK(c.count == 2); // 100 ms before the stop, 100 ms after the start
-    CHECK(c.max_ns == 100 * kMs);
+    TraceWindowUpdate(trace_window, app);
+    REQUIRE(trace_window.agg.size() == 1);
+    const CycleStats& cycle_stats = trace_window.agg[0].cycle;
+    CHECK(cycle_stats.count == 2); // 100 ms before the stop, 100 ms after the start
+    CHECK(cycle_stats.max_ns == 100 * kMs);
 }
 
 namespace
 {
 
 // Clipboard text after 'y' on the row `downs` j presses down (vim selection), in the current view.
-std::string YankAfter(App& app, TraceWindowState& s, const WorkspaceTab& tab, int downs)
+std::string YankAfter(App& app, TraceWindowState& trace_window, const WorkspaceTab& tab, int downs)
 {
     ImGuiIO& io = ImGui::GetIO();
     for (int i = 0; i < downs; ++i)
     {
         io.AddInputCharactersUTF8("j");
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab);
     }
     ImGui::SetClipboardText("");
     io.AddInputCharactersUTF8("y");
-    DrawFrame(app, s, tab);
-    for (int i = 0; i < 3 && s.yank_pending; ++i)
+    DrawFrame(app, trace_window, tab);
+    for (int i = 0; i < 3 && trace_window.yank_pending; ++i)
     {
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab);
     }
     ImGui::GetIO().AddInputCharacter('y'); // the copy menu is open: y = the whole row
-    DrawFrame(app, s, tab);
+    DrawFrame(app, trace_window, tab);
     return ImGui::GetClipboardText();
 }
 
@@ -851,14 +851,14 @@ TEST_CASE("y copies the selected row, with Index in the Log view")
     {
         CAPTURE(static_cast<int>(mode));
         App app;
-        TraceWindowState s;
-        s.modes[0] = mode;
+        TraceWindowState trace_window;
+        trace_window.modes[0] = mode;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {Frame(0x100, {1}, 0, 1), Frame(0x200, {0xAB}, 0, 2), Frame(0x300, {3}, 0, 3)};
         TraceAppend(app.trace, msgs);
-        DrawFrame(app, s, tab, 1000.0f, true);
-        DrawFrame(app, s, tab);
-        const std::string line = YankAfter(app, s, tab, 2); // row 2 of 3: 0x200
+        DrawFrame(app, trace_window, tab, 1000.0f, true);
+        DrawFrame(app, trace_window, tab);
+        const std::string line = YankAfter(app, trace_window, tab, 2); // row 2 of 3: 0x200
         CHECK(line.starts_with("2\t") == (mode == TraceViewMode::kRolling));
         CHECK(line.find("0x200") != std::string::npos);
         CHECK(line.find("AB") != std::string::npos);
@@ -879,37 +879,37 @@ TEST_CASE("y on a Monitor row with DBC signals includes expanded signal rows")
                           *db));
         app.setup.networks.push_back({.name = "Net", .can_dbs = {db}});
         SetupRebuildCache(app.setup);
-        TraceWindowState s;
+        TraceWindowState trace_window;
         const WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {Frame(0x100, {7, 60}, 0, 1), Frame(0x200, {1}, 0, 2)};
         TraceAppend(app.trace, msgs);
-        DrawFrame(app, s, tab, 1000.0f, true);
-        DrawFrame(app, s, tab);
-        std::string line = YankAfter(app, s, tab, 1);
+        DrawFrame(app, trace_window, tab, 1000.0f, true);
+        DrawFrame(app, trace_window, tab);
+        std::string line = YankAfter(app, trace_window, tab, 1);
         CHECK_FALSE(line.starts_with("1\t"));
         CHECK(line.find("Engine") != std::string::npos);
         CHECK_FALSE(line.ends_with("\t2"));
 
         // Expand row 0 (tree node id: table id -> PushID(agg index) -> the row's order as a
         // pointer, in the table's scroll window).
-        const ImGuiTable* t = AggTable();
-        REQUIRE(t != nullptr);
-        const int i0 = 0;
-        const ImGuiID row_seed = ImHashData(&i0, sizeof(int), t->ID);
-        const void* ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(s.agg[0].order));
+        const ImGuiTable* table = AggTable();
+        REQUIRE(table != nullptr);
+        const int agg_index = 0;
+        const ImGuiID row_seed = ImHashData(&agg_index, sizeof(int), table->ID);
+        const void* ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(trace_window.agg[0].order));
         const ImGuiID tree = ImHashData(&ptr, sizeof(void*), row_seed);
         ImGui::ActivateItemByID(tree);
-        DrawFrame(app, s, tab);
-        CHECK(t->InnerWindow->StateStorage.GetInt(tree) == 1);
+        DrawFrame(app, trace_window, tab);
+        CHECK(table->InnerWindow->StateStorage.GetInt(tree) == 1);
         ImGui::SetClipboardText("");
         ImGui::GetIO().AddInputCharactersUTF8("y");
-        DrawFrame(app, s, tab);
-        for (int i = 0; i < 3 && s.yank_pending; ++i)
+        DrawFrame(app, trace_window, tab);
+        for (int i = 0; i < 3 && trace_window.yank_pending; ++i)
         {
-            DrawFrame(app, s, tab);
+            DrawFrame(app, trace_window, tab);
         }
         ImGui::GetIO().AddInputCharacter('y'); // the copy menu is open: y = the whole row
-        DrawFrame(app, s, tab);
+        DrawFrame(app, trace_window, tab);
         line = ImGui::GetClipboardText();
         CHECK_FALSE(line.starts_with("1\t"));
         CHECK(line.find("\nSpeed\t7 rpm") != std::string::npos);
@@ -917,10 +917,10 @@ TEST_CASE("y on a Monitor row with DBC signals includes expanded signal rows")
         CHECK(line.find("0x200") == std::string::npos);
 
         // The header menu can still enable Index, without losing the expanded signals.
-        const_cast<ImGuiTable*>(t)->Columns[0].IsUserEnabledNextFrame = true;
-        DrawFrame(app, s, tab);
-        CHECK(t->Columns[0].IsEnabled);
-        CHECK(t->InnerWindow->StateStorage.GetInt(tree) == 1);
+        const_cast<ImGuiTable*>(table)->Columns[0].IsUserEnabledNextFrame = true;
+        DrawFrame(app, trace_window, tab);
+        CHECK(table->Columns[0].IsEnabled);
+        CHECK(table->InnerWindow->StateStorage.GetInt(tree) == 1);
     }
 }
 
@@ -930,9 +930,9 @@ TEST_CASE("trace window settings round-trip through the workspace XML")
     static const DriverOps kFake = {.name = "Fake"};
     for (const char* name : {"fake0", "fake1"})
     {
-        Iface& i = ifaces.emplace_back();
-        i.ops = &kFake;
-        i.info.name = name;
+        Iface& iface = ifaces.emplace_back();
+        iface.ops = &kFake;
+        iface.info.name = name;
     }
     TraceWindowState a;
     a.modes[0] = TraceViewMode::kRolling;
@@ -944,20 +944,20 @@ TEST_CASE("trace window settings round-trip through the workspace XML")
     a.filter.hidden_ifaces = {1};
     pugi::xml_document doc;
     TraceWindowSaveXml(a, ifaces, doc.append_child("tracewindow"));
-    const pugi::xml_node el = doc.child("tracewindow");
-    CHECK(std::string(el.attribute("monitor-view").as_string()) == "log");
-    CHECK(std::string(el.child("hidden-interface").attribute("interface").as_string()) == "fake1");
+    const pugi::xml_node element = doc.child("tracewindow");
+    CHECK(std::string(element.attribute("monitor-view").as_string()) == "log");
+    CHECK(std::string(element.child("hidden-interface").attribute("interface").as_string()) == "fake1");
 
-    TraceWindowState b;
-    TraceWindowLoadXml(b, ifaces, el);
-    CHECK(b.modes[0] == TraceViewMode::kRolling);
-    CHECK(b.modes[1] == TraceViewMode::kRolling); // the UDS default, saved as "log"
-    CHECK(b.modes[2] == TraceViewMode::kRolling);
-    CHECK(b.ts_mode == TimestampMode::kAbsoluteUtc);
-    CHECK(b.decimal);
-    CHECK(b.filter.text == "Engine");
-    CHECK(b.filter_edit == "Engine");
-    CHECK_FALSE(b.filter.show_tx);
-    CHECK(b.filter.show_rx);
-    CHECK(b.filter.hidden_ifaces == std::set<uint16_t>{1});
+    TraceWindowState trace_window;
+    TraceWindowLoadXml(trace_window, ifaces, element);
+    CHECK(trace_window.modes[0] == TraceViewMode::kRolling);
+    CHECK(trace_window.modes[1] == TraceViewMode::kRolling); // the UDS default, saved as "log"
+    CHECK(trace_window.modes[2] == TraceViewMode::kRolling);
+    CHECK(trace_window.ts_mode == TimestampMode::kAbsoluteUtc);
+    CHECK(trace_window.decimal);
+    CHECK(trace_window.filter.text == "Engine");
+    CHECK(trace_window.filter_edit == "Engine");
+    CHECK_FALSE(trace_window.filter.show_tx);
+    CHECK(trace_window.filter.show_rx);
+    CHECK(trace_window.filter.hidden_ifaces == std::set<uint16_t>{1});
 }

@@ -24,13 +24,13 @@ static HANDLE HandleOf(const SerialPort &port)
 static std::string ErrorText(DWORD code = GetLastError())
 {
     char buf[256] = {};
-    const DWORD n = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code, 0, buf, sizeof buf, nullptr);
-    std::string s(buf, n);
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == '.'))
+    const DWORD length = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code, 0, buf, sizeof buf, nullptr);
+    std::string text(buf, length);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == '.'))
     {
-        s.pop_back();
+        text.pop_back();
     }
-    return s.empty() ? "error " + std::to_string(code) : s;
+    return text.empty() ? "error " + std::to_string(code) : text;
 }
 
 // Runs one overlapped ReadFile/WriteFile to completion. Bytes transferred, or -1 with `error` set.
@@ -38,20 +38,20 @@ static std::string ErrorText(DWORD code = GetLastError())
 template <typename Io>
 static long OverlappedIo(SerialPort &port, Io &&io)
 {
-    OVERLAPPED ov{};
-    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    DWORD n = 0;
-    bool ok = ov.hEvent != nullptr && (io(&ov) || GetLastError() == ERROR_IO_PENDING);
-    ok = ok && GetOverlappedResult(HandleOf(port), &ov, &n, TRUE);
+    OVERLAPPED overlapped{};
+    overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    DWORD transferred = 0;
+    bool ok = overlapped.hEvent != nullptr && (io(&overlapped) || GetLastError() == ERROR_IO_PENDING);
+    ok = ok && GetOverlappedResult(HandleOf(port), &overlapped, &transferred, TRUE);
     if (!ok)
     {
         port.error = ErrorText();
     }
-    if (ov.hEvent != nullptr)
+    if (overlapped.hEvent != nullptr)
     {
-        CloseHandle(ov.hEvent);
+        CloseHandle(overlapped.hEvent);
     }
-    return ok ? static_cast<long>(n) : -1;
+    return ok ? static_cast<long>(transferred) : -1;
 }
 
 bool SerialOpen(SerialPort &port, const std::string &name, int baud)
@@ -64,15 +64,15 @@ bool SerialOpen(SerialPort &port, const std::string &name, int baud)
     }
     // "\\.\COM10": the device namespace, needed above COM9 and harmless below.
     const std::string path = name.starts_with("\\\\") ? name : "\\\\.\\" + name;
-    const HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
-    if (h == INVALID_HANDLE_VALUE)
+    const HANDLE handle = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
     {
         port.error = name + ": " + ErrorText();
         return false;
     }
     DCB dcb{};
     dcb.DCBlength = sizeof dcb;
-    bool ok = GetCommState(h, &dcb) != 0;
+    bool ok = GetCommState(handle, &dcb) != 0;
     dcb.BaudRate = static_cast<DWORD>(baud);
     dcb.ByteSize = 8;
     dcb.Parity = NOPARITY;
@@ -88,20 +88,20 @@ bool SerialOpen(SerialPort &port, const std::string &name, int baud)
     dcb.fAbortOnError = FALSE;
     dcb.fDtrControl = DTR_CONTROL_ENABLE; // as Linux asserts DTR/RTS on open (USB CDC adapters wait for DTR)
     dcb.fRtsControl = RTS_CONTROL_ENABLE;
-    ok = ok && SetCommState(h, &dcb) != 0;
+    ok = ok && SetCommState(handle, &dcb) != 0;
     // A read returns at once with what is there, or waits up to the constant for the first byte
     // (set per call in SerialRead); writes do not time out.
-    COMMTIMEOUTS to{.ReadIntervalTimeout = MAXDWORD, .ReadTotalTimeoutMultiplier = MAXDWORD, .ReadTotalTimeoutConstant = 1,
+    COMMTIMEOUTS timeouts{.ReadIntervalTimeout = MAXDWORD, .ReadTotalTimeoutMultiplier = MAXDWORD, .ReadTotalTimeoutConstant = 1,
                     .WriteTotalTimeoutMultiplier = 0, .WriteTotalTimeoutConstant = 0};
-    ok = ok && SetCommTimeouts(h, &to) != 0;
+    ok = ok && SetCommTimeouts(handle, &timeouts) != 0;
     if (!ok)
     {
         port.error = name + ": " + ErrorText();
-        CloseHandle(h);
+        CloseHandle(handle);
         return false;
     }
-    SetupComm(h, 1 << 16, 1 << 16);
-    port.fd = reinterpret_cast<intptr_t>(h);
+    SetupComm(handle, 1 << 16, 1 << 16);
+    port.fd = reinterpret_cast<intptr_t>(handle);
     port.error.clear();
     return true;
 }
@@ -117,16 +117,16 @@ void SerialClose(SerialPort &port) noexcept
 
 bool SerialWrite(SerialPort &port, const void *data, size_t size)
 {
-    const auto *p = static_cast<const char *>(data);
+    const auto *cursor = static_cast<const char *>(data);
     while (size > 0)
     {
-        const long n = OverlappedIo(port, [&](OVERLAPPED *ov) { return WriteFile(HandleOf(port), p, static_cast<DWORD>(size), nullptr, ov) != 0; });
-        if (n <= 0)
+        const long written = OverlappedIo(port, [&](OVERLAPPED *overlapped) { return WriteFile(HandleOf(port), cursor, static_cast<DWORD>(size), nullptr, overlapped) != 0; });
+        if (written <= 0)
         {
             return false;
         }
-        p += n;
-        size -= static_cast<size_t>(n);
+        cursor += written;
+        size -= static_cast<size_t>(written);
     }
     return true;
 }
@@ -134,15 +134,15 @@ bool SerialWrite(SerialPort &port, const void *data, size_t size)
 long SerialRead(SerialPort &port, void *data, size_t size, std::chrono::milliseconds timeout)
 {
     // Only the listener thread reads, so changing the timeout here does not race another read.
-    COMMTIMEOUTS to{.ReadIntervalTimeout = MAXDWORD, .ReadTotalTimeoutMultiplier = MAXDWORD,
+    COMMTIMEOUTS timeouts{.ReadIntervalTimeout = MAXDWORD, .ReadTotalTimeoutMultiplier = MAXDWORD,
                     .ReadTotalTimeoutConstant = static_cast<DWORD>(std::clamp<long long>(timeout.count(), 1, MAXDWORD - 1)),
                     .WriteTotalTimeoutMultiplier = 0, .WriteTotalTimeoutConstant = 0};
-    if (!SetCommTimeouts(HandleOf(port), &to))
+    if (!SetCommTimeouts(HandleOf(port), &timeouts))
     {
         port.error = ErrorText(); // an unplugged USB adapter fails here
         return -1;
     }
-    return OverlappedIo(port, [&](OVERLAPPED *ov) { return ReadFile(HandleOf(port), data, static_cast<DWORD>(size), nullptr, ov) != 0; });
+    return OverlappedIo(port, [&](OVERLAPPED *overlapped) { return ReadFile(HandleOf(port), data, static_cast<DWORD>(size), nullptr, overlapped) != 0; });
 }
 
 void SerialClear(SerialPort &port) noexcept
@@ -156,8 +156,8 @@ static void ParseInstanceId(const std::string &id, SerialPortInfo &info)
 {
     const auto hex_after = [&id](const char *key) -> uint16_t
     {
-        const auto at = id.find(key);
-        return at == std::string::npos ? 0 : static_cast<uint16_t>(std::strtoul(id.c_str() + at + 4, nullptr, 16));
+        const auto position = id.find(key);
+        return position == std::string::npos ? 0 : static_cast<uint16_t>(std::strtoul(id.c_str() + position + 4, nullptr, 16));
     };
     info.vid = hex_after("VID_");
     info.pid = hex_after("PID_");

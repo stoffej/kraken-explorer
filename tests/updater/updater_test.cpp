@@ -30,19 +30,19 @@ constexpr const char* kReleaseJson = R"({
 
 TEST_CASE("release JSON: tag, page, assets with their sizes")
 {
-    const UpdateRelease r = UpdaterParseRelease(kReleaseJson);
-    CHECK(r.version == "0.0.7");
-    CHECK(r.tag == "0.0.7");
-    CHECK(r.page == "https://github.com/stoffej/kraken-explorer/releases/tag/0.0.7");
-    REQUIRE(r.assets.size() == 3);
-    CHECK(r.assets[2].name == "Kraken_Explorer-0.0.7-x86_64.AppImage");
-    CHECK(r.assets[2].size == 21305848);
-    CHECK(r.assets[0].size == 13783111);
-    CHECK(r.assets[2].url.ends_with("/0.0.7/Kraken_Explorer-0.0.7-x86_64.AppImage"));
+    const UpdateRelease update_release = UpdaterParseRelease(kReleaseJson);
+    CHECK(update_release.version == "0.0.7");
+    CHECK(update_release.tag == "0.0.7");
+    CHECK(update_release.page == "https://github.com/stoffej/kraken-explorer/releases/tag/0.0.7");
+    REQUIRE(update_release.assets.size() == 3);
+    CHECK(update_release.assets[2].name == "Kraken_Explorer-0.0.7-x86_64.AppImage");
+    CHECK(update_release.assets[2].size == 21305848);
+    CHECK(update_release.assets[0].size == 13783111);
+    CHECK(update_release.assets[2].url.ends_with("/0.0.7/Kraken_Explorer-0.0.7-x86_64.AppImage"));
 
-    CHECK(UpdaterPickAsset(r, InstallKind::kAppImage)->name == r.assets[2].name);
-    CHECK(UpdaterPickAsset(r, InstallKind::kInstaller)->name == r.assets[0].name);
-    CHECK(UpdaterPickAsset(r, InstallKind::kManual) == nullptr);
+    CHECK(UpdaterPickAsset(update_release, InstallKind::kAppImage)->name == update_release.assets[2].name);
+    CHECK(UpdaterPickAsset(update_release, InstallKind::kInstaller)->name == update_release.assets[0].name);
+    CHECK(UpdaterPickAsset(update_release, InstallKind::kManual) == nullptr);
 }
 
 TEST_CASE("a 'v' prefix is skipped, garbage and rate-limit answers give no version")

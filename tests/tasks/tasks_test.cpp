@@ -27,7 +27,7 @@ TEST_CASE("posted tasks run in order on drain, move-only captures allowed")
 
     auto p = std::make_unique<int>(2);
     TasksPost(tasks, [](App& a) { a.seen.push_back(1); });
-    TasksPost(tasks, [p = std::move(p)](App& a) { a.seen.push_back(*p); });
+    TasksPost(tasks, [number = std::move(p)](App& a) { a.seen.push_back(*number); });
     CHECK(app.seen.empty());
     CHECK(wakes == 2);
 

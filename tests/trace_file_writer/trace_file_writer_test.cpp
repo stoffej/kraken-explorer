@@ -58,16 +58,16 @@ constexpr int64_t kBaseUs = 1757000000000000LL;
 Bytes Hex(std::string_view spaced)
 {
     Bytes out;
-    int hi = -1;
-    for (const char c : spaced)
+    int high_nibble = -1;
+    for (const char digit : spaced)
     {
-        int v = -1;
-        if (c >= '0' && c <= '9') { v = c - '0'; }
-        else if (c >= 'A' && c <= 'F') { v = c - 'A' + 10; }
-        else if (c >= 'a' && c <= 'f') { v = c - 'a' + 10; }
-        if (v < 0) { continue; }
-        if (hi < 0) { hi = v; }
-        else { out.push_back(static_cast<uint8_t>(hi << 4 | v)); hi = -1; }
+        int nibble = -1;
+        if (digit >= '0' && digit <= '9') { nibble = digit - '0'; }
+        else if (digit >= 'A' && digit <= 'F') { nibble = digit - 'A' + 10; }
+        else if (digit >= 'a' && digit <= 'f') { nibble = digit - 'a' + 10; }
+        if (nibble < 0) { continue; }
+        if (high_nibble < 0) { high_nibble = nibble; }
+        else { out.push_back(static_cast<uint8_t>(high_nibble << 4 | nibble)); high_nibble = -1; }
     }
     return out;
 }
@@ -76,17 +76,17 @@ uint16_t Le16(const Bytes& b, uint64_t o) { return static_cast<uint16_t>(b[o] | 
 uint32_t Le32(const Bytes& b, uint64_t o) { return uint32_t{Le16(b, o)} | uint32_t{Le16(b, o + 2)} << 16; }
 uint64_t Le64(const Bytes& b, uint64_t o) { return uint64_t{Le32(b, o)} | uint64_t{Le32(b, o + 4)} << 32; }
 
-double LeDouble(const Bytes& b, uint64_t o)
+double LeDouble(const Bytes& bytes, uint64_t offset)
 {
-    const uint64_t bits = Le64(b, o);
+    const uint64_t bits = Le64(bytes, offset);
     double value = 0.0;
     std::memcpy(&value, &bits, sizeof value);
     return value;
 }
 
-std::string Str(const Bytes& b, uint64_t o, uint64_t n)
+std::string Str(const Bytes& bytes, uint64_t offset, uint64_t length)
 {
-    return std::string(b.begin() + static_cast<ptrdiff_t>(o), b.begin() + static_cast<ptrdiff_t>(o + n));
+    return std::string(bytes.begin() + static_cast<ptrdiff_t>(offset), bytes.begin() + static_cast<ptrdiff_t>(offset + length));
 }
 
 std::string IfaceName(uint16_t id)
@@ -98,36 +98,36 @@ std::string IfaceName(uint16_t id)
 
 BusMessage Frame(int64_t timestamp_us, uint16_t iface, uint32_t id, bool extended, bool rx, const Bytes& data)
 {
-    BusMessage m{ .id = id, .iface = iface, .ts_ns = timestamp_us * 1000 };
-    if (extended) { m.flags |= bus_flag::kExtended; }
-    if (!rx)      { m.flags |= bus_flag::kTx; }
-    SetLength(m, static_cast<int>(data.size()));
-    std::ranges::copy(data, m.data.begin());
-    return m;
+    BusMessage message{ .id = id, .iface = iface, .ts_ns = timestamp_us * 1000 };
+    if (extended) { message.flags |= bus_flag::kExtended; }
+    if (!rx)      { message.flags |= bus_flag::kTx; }
+    SetLength(message, static_cast<int>(data.size()));
+    std::ranges::copy(data, message.data.begin());
+    return message;
 }
 
 Bytes Written(TraceFileFormat format, const std::vector<BusMessage>& messages)
 {
     std::ostringstream out(std::ios::binary);
     WriteTraceFile(out, format, messages, IfaceName);
-    const std::string s = out.str();
-    return Bytes(s.begin(), s.end());
+    const std::string encoded = out.str();
+    return Bytes(encoded.begin(), encoded.end());
 }
 
 std::vector<std::string> Lines(const Bytes& content)
 {
     std::vector<std::string> out;
     std::string cur;
-    for (const uint8_t c : content)
+    for (const uint8_t byte : content)
     {
-        if (c == '\n')
+        if (byte == '\n')
         {
             if (!cur.empty()) { out.push_back(cur); }
             cur.clear();
         }
         else
         {
-            cur += static_cast<char>(c);
+            cur += static_cast<char>(byte);
         }
     }
     if (!cur.empty()) { out.push_back(cur); }
@@ -146,10 +146,10 @@ std::vector<std::string> Tokens(const std::string& line, size_t count)
     return out;
 }
 
-std::string Trimmed(const std::string& s)
+std::string Trimmed(const std::string& text)
 {
-    const auto b = s.find_first_not_of(" \t");
-    return b == std::string::npos ? std::string() : s.substr(b, s.find_last_not_of(" \t") - b + 1);
+    const auto first = text.find_first_not_of(" \t");
+    return first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(" \t") - first + 1);
 }
 
 // --- MDF4 ---
@@ -281,35 +281,35 @@ void VerifyMdf4(const Bytes& file, const std::vector<BusMessage>& messages)
     int masters = 0;
     for (uint64_t cn_offset = MdfLink(file, cg, 1); cn_offset != 0;)
     {
-        const MdfBlock cn = ReadMdfBlock(file, cn_offset);
-        REQUIRE(cn.id == "##CN");
-        CHECK(cn.link_count == 8);
-        CHECK(cn.length == 24 + 8 * 8 + 72);
-        VerifyMdfLinks(file, cn);
+        const MdfBlock mdf_block = ReadMdfBlock(file, cn_offset);
+        REQUIRE(mdf_block.id == "##CN");
+        CHECK(mdf_block.link_count == 8);
+        CHECK(mdf_block.length == 24 + 8 * 8 + 72);
+        VerifyMdfLinks(file, mdf_block);
 
-        const uint64_t d = MdfData(cn);
-        MdfChannel ch{
-            .name = MdfText(file, MdfLink(file, cn, 2)),
-            .type = file[d],
-            .sync_type = file[d + 1],
-            .data_type = file[d + 2],
-            .byte_offset = Le32(file, d + 4),
-            .bit_count = Le32(file, d + 8),
+        const uint64_t cn_data = MdfData(mdf_block);
+        MdfChannel mdf_channel{
+            .name = MdfText(file, MdfLink(file, mdf_block, 2)),
+            .type = file[cn_data],
+            .sync_type = file[cn_data + 1],
+            .data_type = file[cn_data + 2],
+            .byte_offset = Le32(file, cn_data + 4),
+            .bit_count = Le32(file, cn_data + 8),
         };
-        CAPTURE(ch.name);
-        CHECK(file[d + 3] == 0);  // bit offset
-        CHECK(uint64_t{ch.byte_offset} * 8 + ch.bit_count <= uint64_t{record_size} * 8);
+        CAPTURE(mdf_channel.name);
+        CHECK(file[cn_data + 3] == 0);  // bit offset
+        CHECK(uint64_t{mdf_channel.byte_offset} * 8 + mdf_channel.bit_count <= uint64_t{record_size} * 8);
 
-        if (ch.type == 2)  // master channel
+        if (mdf_channel.type == 2)  // master channel
         {
             ++masters;
-            CHECK(ch.sync_type == 1);    // time
-            CHECK(ch.data_type == 4);    // REAL little-endian
-            CHECK(ch.bit_count == 64);
-            CHECK(MdfText(file, MdfLink(file, cn, 6)) == "s");
+            CHECK(mdf_channel.sync_type == 1);    // time
+            CHECK(mdf_channel.data_type == 4);    // REAL little-endian
+            CHECK(mdf_channel.bit_count == 64);
+            CHECK(MdfText(file, MdfLink(file, mdf_block, 6)) == "s");
         }
-        channels[ch.name] = ch;
-        cn_offset = MdfLink(file, cn, 0);
+        channels[mdf_channel.name] = mdf_channel;
+        cn_offset = MdfLink(file, mdf_block, 0);
     }
     CHECK(masters == 1);
     std::vector<std::string> names;
@@ -319,7 +319,7 @@ void VerifyMdf4(const Bytes& file, const std::vector<BusMessage>& messages)
     CHECK(channels["DataBytes"].bit_count == 512);  // room for a full CAN FD payload
 
     std::vector<MdfChannel> by_offset;
-    for (const auto& [name, ch] : channels) { by_offset.push_back(ch); }
+    for (const auto& [name, channel] : channels) { by_offset.push_back(channel); }
     std::ranges::sort(by_offset, {}, &MdfChannel::byte_offset);
     for (size_t i = 1; i < by_offset.size(); ++i)
     {
@@ -329,29 +329,29 @@ void VerifyMdf4(const Bytes& file, const std::vector<BusMessage>& messages)
     }
 
     // DTBLOCK and records
-    const MdfBlock dt = ReadMdfBlock(file, MdfLink(file, dg, 2));
-    REQUIRE(dt.id == "##DT");
-    CHECK(dt.length == 24 + messages.size() * record_size);
-    REQUIRE(dt.offset + dt.length <= file.size());
+    const MdfBlock mdf_block = ReadMdfBlock(file, MdfLink(file, dg, 2));
+    REQUIRE(mdf_block.id == "##DT");
+    CHECK(mdf_block.length == 24 + messages.size() * record_size);
+    REQUIRE(mdf_block.offset + mdf_block.length <= file.size());
 
     for (size_t i = 0; i < messages.size(); ++i)
     {
         CAPTURE(i);
-        const BusMessage& m = messages[i];
-        const uint64_t record = dt.offset + 24 + i * record_size;
-        const double expected_time = static_cast<double>(m.ts_ns - messages.front().ts_ns) / 1e9;
+        const BusMessage& message = messages[i];
+        const uint64_t record = mdf_block.offset + 24 + i * record_size;
+        const double expected_time = static_cast<double>(message.ts_ns - messages.front().ts_ns) / 1e9;
 
-        uint32_t can_id = m.id;
-        if (HasFlag(m, bus_flag::kExtended)) { can_id |= 0x80000000u; }  // CAN_EFF_FLAG
-        if (HasFlag(m, bus_flag::kRtr))      { can_id |= 0x40000000u; }  // CAN_RTR_FLAG
-        if (IsErrorFrame(m))               { can_id |= 0x20000000u; }  // CAN_ERR_FLAG
+        uint32_t can_id = message.id;
+        if (HasFlag(message, bus_flag::kExtended)) { can_id |= 0x80000000u; }  // CAN_EFF_FLAG
+        if (HasFlag(message, bus_flag::kRtr))      { can_id |= 0x40000000u; }  // CAN_RTR_FLAG
+        if (IsErrorFrame(message))               { can_id |= 0x20000000u; }  // CAN_ERR_FLAG
 
         CHECK(std::abs(LeDouble(file, record + channels["t"].byte_offset) - expected_time) < 1e-9);
         CHECK(Le32(file, record + channels["CAN_ID"].byte_offset) == can_id);
-        CHECK(file[record + channels["DLC"].byte_offset] == m.len);
-        CHECK(file[record + channels["Dir"].byte_offset] == (HasFlag(m, bus_flag::kTx) ? 1 : 0));
+        CHECK(file[record + channels["DLC"].byte_offset] == message.len);
+        CHECK(file[record + channels["Dir"].byte_offset] == (HasFlag(message, bus_flag::kTx) ? 1 : 0));
         const uint64_t data = record + channels["DataBytes"].byte_offset;
-        CHECK(std::equal(m.data.begin(), m.data.begin() + m.len, file.begin() + static_cast<ptrdiff_t>(data)));
+        CHECK(std::equal(message.data.begin(), message.data.begin() + message.len, file.begin() + static_cast<ptrdiff_t>(data)));
     }
 }
 
@@ -401,9 +401,9 @@ TEST_CASE("ASC empty trace is valid")
 TEST_CASE("pcap file")
 {
     const Bytes fd_data = Hex("000102030405060708090A0B");
-    BusMessage fd = Frame(2500000, 7, 0x18DAF110, true, true, fd_data);
-    fd.flags |= bus_flag::kFd | bus_flag::kBrs;
-    const std::vector<BusMessage> messages = { Frame(1000002, 7, 0x123, false, true, Hex("AABBCC")), fd };
+    BusMessage message = Frame(2500000, 7, 0x18DAF110, true, true, fd_data);
+    message.flags |= bus_flag::kFd | bus_flag::kBrs;
+    const std::vector<BusMessage> messages = { Frame(1000002, 7, 0x123, false, true, Hex("AABBCC")), message };
 
     Bytes expected = Hex(
         "D4C3B2A1 0200 0400"                  // magic (usec timestamps), version 2.4
@@ -483,12 +483,12 @@ TEST_CASE("pcapng empty trace")
 
 TEST_CASE("MDF4 file")
 {
-    BusMessage fd = Frame(kBaseUs + 20500, 7, 0x456, false, true, Bytes(64, 0x5A));
-    fd.flags |= bus_flag::kFd | bus_flag::kBrs;
+    BusMessage message = Frame(kBaseUs + 20500, 7, 0x456, false, true, Bytes(64, 0x5A));
+    message.flags |= bus_flag::kFd | bus_flag::kBrs;
     const std::vector<BusMessage> messages = {
         Frame(kBaseUs, 7, 0x123, false, true, Hex("112233")),
         Frame(kBaseUs + 10000, 3, 0x18DAF110, true, false, Hex("0102030405060708")),
-        fd,
+        message,
     };
     VerifyMdf4(Written(TraceFileFormat::kVectorMdf, messages), messages);
 }
@@ -551,7 +551,7 @@ TEST_CASE("PEAK TRC 2.1 file")
     CHECK(content[0] == ";$FILEVERSION=2.1\r");
     CHECK(content[1] == ";$STARTTIME=45904.648148148146\r");
     CHECK(content[2] == ";$COLUMNS=N,O,T,B,I,d,R,L,D\r");
-    CHECK(std::all_of(content.begin(), content.begin() + 12, [](const std::string& l) { return l.starts_with(';'); }));
+    CHECK(std::all_of(content.begin(), content.begin() + 12, [](const std::string& line) { return line.starts_with(';'); }));
     CHECK(content[12] == "      1         0.000 DT  1     0123 Rx -  3    11 22 33\r");
     CHECK(content[13] == "      2        10.500 DT  2 18DAF110 Tx -  3    AA BB CC\r");
     CHECK(content[14] == "      3        20.000 FB  1     0456 Rx -  9    00 01 02 03 04 05 06 07 08 09 0A 0B\r");

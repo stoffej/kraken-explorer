@@ -145,21 +145,21 @@ TEST_CASE("new tabs get unique names; closing drops the tab's window state; the 
 // The workspace tab bar: the one with the trailing "+" (dock nodes have tab bars too).
 static ImGuiTabBar* WorkspaceBar()
 {
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    for (int n = 0; n < g.TabBars.GetMapSize(); ++n)
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    for (int n = 0; n < context.TabBars.GetMapSize(); ++n)
     {
-        if (ImGuiTabBar* b = g.TabBars.TryGetMapData(n);
-            b != nullptr && std::ranges::any_of(b->Tabs, [](const ImGuiTabItem& t) { return (t.Flags & ImGuiTabItemFlags_Trailing) != 0; }))
+        if (ImGuiTabBar* tab_bar = context.TabBars.TryGetMapData(n);
+            tab_bar != nullptr && std::ranges::any_of(tab_bar->Tabs, [](const ImGuiTabItem& tab) { return (tab.Flags & ImGuiTabItemFlags_Trailing) != 0; }))
         {
-            return b;
+            return tab_bar;
         }
     }
     return nullptr;
 }
 
-static ImVec2 TabCenter(const ImGuiTabBar& bar, const ImGuiTabItem& t)
+static ImVec2 TabCenter(const ImGuiTabBar& bar, const ImGuiTabItem& tab)
 {
-    return {bar.BarRect.Min.x + t.Offset + t.Width * 0.5f, (bar.BarRect.Min.y + bar.BarRect.Max.y) * 0.5f};
+    return {bar.BarRect.Min.x + tab.Offset + tab.Width * 0.5f, (bar.BarRect.Min.y + bar.BarRect.Max.y) * 0.5f};
 }
 
 static void MouseButton(App& app, bool down)
@@ -178,9 +178,9 @@ TEST_CASE("a double click on + adds one tab and closes none (the first tab's X a
     }
     ImGuiTabBar* bar = WorkspaceBar();
     REQUIRE(bar != nullptr);
-    const auto plus = std::ranges::find_if(bar->Tabs, [](const ImGuiTabItem& t) { return (t.Flags & ImGuiTabItemFlags_Trailing) != 0; });
-    const ImVec2 at = TabCenter(*bar, *plus);
-    ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+    const auto plus = std::ranges::find_if(bar->Tabs, [](const ImGuiTabItem& tab) { return (tab.Flags & ImGuiTabItemFlags_Trailing) != 0; });
+    const ImVec2 plus_center = TabCenter(*bar, *plus);
+    ImGui::GetIO().AddMousePosEvent(plus_center.x, plus_center.y);
     Frame(app);
     for (int click = 0; click < 2; ++click)
     {
@@ -194,7 +194,7 @@ TEST_CASE("a double click on + adds one tab and closes none (the first tab's X a
     REQUIRE(app.workspace.tabs.size() == 2);
     CHECK(app.workspace.tabs[0].title == "Trace");
     CHECK(app.workspace.hold_close);
-    ImGui::GetIO().AddMousePosEvent(at.x, 400.0f); // off the bar: close buttons come back
+    ImGui::GetIO().AddMousePosEvent(plus_center.x, 400.0f); // off the bar: close buttons come back
     Frame(app);
     CHECK_FALSE(app.workspace.hold_close);
 }
@@ -213,11 +213,11 @@ TEST_CASE("dragging a tab reorders the workspace tabs: numbers and digit keys fo
     ImGuiTabBar* bar = WorkspaceBar();
     REQUIRE(bar != nullptr);
     std::vector<ImVec2> centers;
-    for (const ImGuiTabItem& t : bar->Tabs)
+    for (const ImGuiTabItem& tab : bar->Tabs)
     {
-        if ((t.Flags & ImGuiTabItemFlags_Trailing) == 0)
+        if ((tab.Flags & ImGuiTabItemFlags_Trailing) == 0)
         {
-            centers.push_back(TabCenter(*bar, t));
+            centers.push_back(TabCenter(*bar, tab));
         }
     }
     REQUIRE(centers.size() == 2);

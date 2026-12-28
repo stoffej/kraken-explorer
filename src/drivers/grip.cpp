@@ -91,22 +91,22 @@ constexpr uint8_t kLinFlagSporadic = 0x10;
 
 void AppendHex(std::string& out, std::span<const uint8_t> bytes)
 {
-    for (uint8_t b : bytes)
+    for (uint8_t byte : bytes)
     {
-        out += slcan::HexNibble(b >> 4);
-        out += slcan::HexNibble(b & 0x0F);
+        out += slcan::HexNibble(byte >> 4);
+        out += slcan::HexNibble(byte & 0x0F);
     }
 }
 
-uint16_t Get16(std::span<const uint8_t> d, std::size_t at) noexcept
+uint16_t Get16(std::span<const uint8_t> data, std::size_t offset) noexcept
 {
-    return static_cast<uint16_t>(d[at] | d[at + 1] << 8);
+    return static_cast<uint16_t>(data[offset] | data[offset + 1] << 8);
 }
 
-uint32_t Get32(std::span<const uint8_t> d, std::size_t at) noexcept
+uint32_t Get32(std::span<const uint8_t> data, std::size_t offset) noexcept
 {
-    return static_cast<uint32_t>(d[at]) | static_cast<uint32_t>(d[at + 1]) << 8 | static_cast<uint32_t>(d[at + 2]) << 16 |
-           static_cast<uint32_t>(d[at + 3]) << 24;
+    return static_cast<uint32_t>(data[offset]) | static_cast<uint32_t>(data[offset + 1]) << 8 | static_cast<uint32_t>(data[offset + 2]) << 16 |
+           static_cast<uint32_t>(data[offset + 3]) << 24;
 }
 
 // System command payload: 4-byte header {version, command, length, data} + fields.
@@ -118,32 +118,32 @@ struct Payload
 
 Payload SysCmd(uint8_t cmd, uint8_t data = 0)
 {
-    Payload p;
-    p.b[0] = kSysHeaderVersion;
-    p.b[1] = cmd;
-    p.b[3] = data;
-    p.n = 4;
-    return p;
+    Payload payload;
+    payload.b[0] = kSysHeaderVersion;
+    payload.b[1] = cmd;
+    payload.b[3] = data;
+    payload.n = 4;
+    return payload;
 }
 
-void Put8(Payload& p, uint8_t v) noexcept
+void Put8(Payload& payload, uint8_t value) noexcept
 {
-    if (p.n < p.b.size())
+    if (payload.n < payload.b.size())
     {
-        p.b[p.n++] = v;
+        payload.b[payload.n++] = value;
     }
 }
 
-void Put16(Payload& p, uint16_t v) noexcept
+void Put16(Payload& payload, uint16_t value) noexcept
 {
-    Put8(p, static_cast<uint8_t>(v));
-    Put8(p, static_cast<uint8_t>(v >> 8));
+    Put8(payload, static_cast<uint8_t>(value));
+    Put8(payload, static_cast<uint8_t>(value >> 8));
 }
 
-void Put32(Payload& p, uint32_t v) noexcept
+void Put32(Payload& payload, uint32_t value) noexcept
 {
-    Put16(p, static_cast<uint16_t>(v));
-    Put16(p, static_cast<uint16_t>(v >> 16));
+    Put16(payload, static_cast<uint16_t>(value));
+    Put16(payload, static_cast<uint16_t>(value >> 16));
 }
 
 bool WritePacket(GripDevice& dev, uint8_t msg_type, uint8_t ret, std::span<const uint8_t> payload)
@@ -157,22 +157,22 @@ bool WritePacket(GripDevice& dev, uint8_t msg_type, uint8_t ret, std::span<const
     return SerialWrite(dev.port, wire.data(), wire.size());
 }
 
-bool SendCmd(GripDevice& dev, Payload p)
+bool SendCmd(GripDevice& dev, Payload payload)
 {
-    p.b[2] = static_cast<uint8_t>(p.n - 4); // length of the fields after the header
-    return WritePacket(dev, grip::kMsgSystemCmd, grip::kRetOk, std::span(p.b.data(), p.n));
+    payload.b[2] = static_cast<uint8_t>(payload.n - 4); // length of the fields after the header
+    return WritePacket(dev, grip::kMsgSystemCmd, grip::kRetOk, std::span(payload.b.data(), payload.n));
 }
 
-uint16_t ErrorBits(uint8_t ef) noexcept
+uint16_t ErrorBits(uint8_t error_flags) noexcept
 {
-    uint16_t e = 0;
-    e |= (ef & 0x01) ? bus_error::kStuff : 0;
-    e |= (ef & 0x02) ? bus_error::kForm : 0;
-    e |= (ef & 0x04) ? bus_error::kAck : 0;
-    e |= (ef & 0x18) ? bus_error::kBit : 0;   // bit recessive / dominant
-    e |= (ef & 0x20) ? bus_error::kCrc : 0;
-    e |= (ef & 0x40) ? bus_error::kGeneric : 0;
-    return static_cast<uint16_t>(e);
+    uint16_t errors = 0;
+    errors |= (error_flags & 0x01) ? bus_error::kStuff : 0;
+    errors |= (error_flags & 0x02) ? bus_error::kForm : 0;
+    errors |= (error_flags & 0x04) ? bus_error::kAck : 0;
+    errors |= (error_flags & 0x18) ? bus_error::kBit : 0;   // bit recessive / dominant
+    errors |= (error_flags & 0x20) ? bus_error::kCrc : 0;
+    errors |= (error_flags & 0x40) ? bus_error::kGeneric : 0;
+    return static_cast<uint16_t>(errors);
 }
 
 // ---------------------------------------------------------------------------
@@ -214,10 +214,10 @@ struct GripChannel
 };
 
 // Caller holds dev.mutex. Null when the device reported fewer channels.
-std::deque<BusMessage>* RxQueue(GripDevice& dev, bool lin, uint8_t ch)
+std::deque<BusMessage>* RxQueue(GripDevice& dev, bool lin, uint8_t channel)
 {
-    auto& qs = lin ? dev.lin_rx : dev.can_rx;
-    return ch < qs.size() ? &qs[ch] : nullptr;
+    auto& queues = lin ? dev.lin_rx : dev.can_rx;
+    return channel < queues.size() ? &queues[channel] : nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -226,15 +226,15 @@ std::deque<BusMessage>* RxQueue(GripDevice& dev, bool lin, uint8_t ch)
 
 void ProcessInfo(GripDevice& dev, std::span<const uint8_t> d)
 {
-    auto& i = dev.info;
+    auto& grip_device_info = dev.info;
     const auto date = reinterpret_cast<const char*>(d.data() + 14);
-    i.version = std::format("{}.{}-<{}>", d[4], d[5], std::string_view(date, strnlen(date, 128)));
-    i.can = d[7];
-    i.canfd = d[8];
-    i.lin = d[9];
-    i.lin_tables = d[12];
-    const auto can = static_cast<std::size_t>(i.can + i.canfd);
-    const auto lin = static_cast<std::size_t>(i.lin);
+    grip_device_info.version = std::format("{}.{}-<{}>", d[4], d[5], std::string_view(date, strnlen(date, 128)));
+    grip_device_info.can = d[7];
+    grip_device_info.canfd = d[8];
+    grip_device_info.lin = d[9];
+    grip_device_info.lin_tables = d[12];
+    const auto can = static_cast<std::size_t>(grip_device_info.can + grip_device_info.canfd);
+    const auto lin = static_cast<std::size_t>(grip_device_info.lin);
     dev.can_rx.assign(can, {});
     dev.can_enabled.assign(can, false);
     dev.can_state.assign(can, kGripCanOff);
@@ -245,91 +245,91 @@ void ProcessInfo(GripDevice& dev, std::span<const uint8_t> d)
     dev.info_received = true;
 }
 
-void ProcessCanFrame(GripDevice& dev, std::span<const uint8_t> d, int64_t ts)
+void ProcessCanFrame(GripDevice& dev, std::span<const uint8_t> d, int64_t timestamp_ns)
 {
     // Channel, ID u32, DLC (bytes), Flags, ErrFlags, Time u32, Data[64]
-    const uint8_t ch = d[4];
+    const uint8_t channel = d[4];
     const uint8_t flags = d[10];
-    BusMessage m{.id = Get32(d, 5), .errors = ErrorBits(d[11]), .type = BusType::kCan, .ts_ns = ts};
-    m.flags |= (flags & kCanFlagExt) ? bus_flag::kExtended : 0;
-    m.flags |= (flags & kCanFlagFd) ? bus_flag::kFd : 0;
-    m.flags |= (flags & kCanFlagRtr) ? bus_flag::kRtr : 0;
-    m.flags |= (flags & kCanFlagBrs) ? bus_flag::kBrs : 0;
-    SetLength(m, d[9]);
-    std::copy_n(d.begin() + 16, m.len, m.data.begin());
-    if (ch < dev.can_enabled.size() && dev.can_enabled[ch])
+    BusMessage message{.id = Get32(d, 5), .errors = ErrorBits(d[11]), .type = BusType::kCan, .ts_ns = timestamp_ns};
+    message.flags |= (flags & kCanFlagExt) ? bus_flag::kExtended : 0;
+    message.flags |= (flags & kCanFlagFd) ? bus_flag::kFd : 0;
+    message.flags |= (flags & kCanFlagRtr) ? bus_flag::kRtr : 0;
+    message.flags |= (flags & kCanFlagBrs) ? bus_flag::kBrs : 0;
+    SetLength(message, d[9]);
+    std::copy_n(d.begin() + 16, message.len, message.data.begin());
+    if (channel < dev.can_enabled.size() && dev.can_enabled[channel])
     {
-        dev.can_rx[ch].push_back(m);
+        dev.can_rx[channel].push_back(message);
     }
 }
 
-void ProcessLinFrame(GripDevice& dev, std::span<const uint8_t> d, int64_t ts)
+void ProcessLinFrame(GripDevice& dev, std::span<const uint8_t> d, int64_t timestamp_ns)
 {
     // Channel, ID, DLC, Direction (1 = subscriber response / RX), Delay, Flags, Time u32, Data[8]
-    const uint8_t ch = d[4];
+    const uint8_t channel = d[4];
     const uint8_t flags = d[9];
-    BusMessage m{.id = d[5], .type = BusType::kLin, .ts_ns = ts};
+    BusMessage message{.id = d[5], .type = BusType::kLin, .ts_ns = timestamp_ns};
     if (flags & (kLinFlagSleep | kLinFlagWakeup))
     {
-        m.flags |= (flags & kLinFlagSleep) ? bus_flag::kLinSleep : 0;
-        m.flags |= (flags & kLinFlagWakeup) ? bus_flag::kLinWakeup : 0;
+        message.flags |= (flags & kLinFlagSleep) ? bus_flag::kLinSleep : 0;
+        message.flags |= (flags & kLinFlagWakeup) ? bus_flag::kLinWakeup : 0;
     }
     else if (!(flags & kLinFlagResponded))
     {
-        m.errors = bus_error::kLinNotResponded;
+        message.errors = bus_error::kLinNotResponded;
     }
     else if (!(flags & kLinFlagValidChecksum))
     {
-        m.errors = bus_error::kLinChecksumError;
+        message.errors = bus_error::kLinChecksumError;
     }
-    m.flags |= d[7] == 1 ? 0 : bus_flag::kTx;
-    SetLength(m, std::min<int>(d[6], 8));
-    std::copy_n(d.begin() + 14, m.len, m.data.begin());
-    if (ch < dev.lin_enabled.size() && dev.lin_enabled[ch])
+    message.flags |= d[7] == 1 ? 0 : bus_flag::kTx;
+    SetLength(message, std::min<int>(d[6], 8));
+    std::copy_n(d.begin() + 14, message.len, message.data.begin());
+    if (channel < dev.lin_enabled.size() && dev.lin_enabled[channel])
     {
-        dev.lin_rx[ch].push_back(m);
+        dev.lin_rx[channel].push_back(message);
     }
 }
 
-void PostGpio(const std::weak_ptr<GripDevice>& self, std::span<const uint8_t> d)
+void PostGpio(const std::weak_ptr<GripDevice>& self, std::span<const uint8_t> data)
 {
     if (!g_tasks)
     {
         return;
     }
-    GripGpio g{.pins = Get16(d, 4)};
+    GripGpio grip_gpio{.pins = Get16(data, 4)};
     for (int i = 0; i < kGripGpioAnalogPins; ++i)
     {
-        g.mv[static_cast<std::size_t>(i)] = Get16(d, 6 + 2 * static_cast<std::size_t>(i));
+        grip_gpio.mv[static_cast<std::size_t>(i)] = Get16(data, 6 + 2 * static_cast<std::size_t>(i));
     }
-    TasksPost(*g_tasks, [self, g](App&) {
+    TasksPost(*g_tasks, [self, grip_gpio](App&) {
         if (auto dev = self.lock())
         {
-            dev->gpio = {.pins = g.pins, .mv = g.mv, .reports = dev->gpio.reports + 1};
+            dev->gpio = {.pins = grip_gpio.pins, .mv = grip_gpio.mv, .reports = dev->gpio.reports + 1};
         }
     });
 }
 
 // Channel capabilities that change after enumerate (or arrive late) update the Iface info.
-void PostCaps(bool lin, uint8_t ch, uint32_t caps)
+void PostCaps(bool lin, uint8_t channel, uint32_t caps)
 {
     if (!g_tasks)
     {
         return;
     }
-    TasksPost(*g_tasks, [lin, ch, caps](App&) {
-        for (auto& i : *g_ifaces)
+    TasksPost(*g_tasks, [lin, channel, caps](App&) {
+        for (auto& iface : *g_ifaces)
         {
-            const ChannelId id = ParseChannel(i.info.name);
-            if (i.ops == &kGripDriver && id.lin == lin && id.ch == ch)
+            const ChannelId id = ParseChannel(iface.info.name);
+            if (iface.ops == &kGripDriver && id.lin == lin && id.ch == channel)
             {
-                GripApplyCaps(i.info, lin, id.fd, caps);
+                GripApplyCaps(iface.info, lin, id.fd, caps);
             }
         }
     });
 }
 
-void ProcessPacket(GripDevice& dev, const GripPacket& pkt, int64_t ts, const std::weak_ptr<GripDevice>& self)
+void ProcessPacket(GripDevice& dev, const GripPacket& pkt, int64_t timestamp_ns, const std::weak_ptr<GripDevice>& self)
 {
     const std::span<const uint8_t> d(pkt.data);
     const uint8_t cmd = d[1];
@@ -352,10 +352,10 @@ void ProcessPacket(GripDevice& dev, const GripPacket& pkt, int64_t ts, const std
     switch (cmd)
     {
     case kDataCanMsg:
-        ProcessCanFrame(dev, d, ts);
+        ProcessCanFrame(dev, d, timestamp_ns);
         break;
     case kDataLinMsg:
-        ProcessLinFrame(dev, d, ts);
+        ProcessLinFrame(dev, d, timestamp_ns);
         break;
     case kDataCanStatus:   // BusState[8], RxDropCount u16[8]
         for (std::size_t i = 0; i < dev.can_state.size() && i < 8; ++i)
@@ -373,11 +373,11 @@ void ProcessPacket(GripDevice& dev, const GripPacket& pkt, int64_t ts, const std
     case kDataCanTxEcho:   // header data = error flags, Hash u32
         if (auto it = dev.tx_pending.find(Get32(d, 4)); it != dev.tx_pending.end())
         {
-            auto& e = it->second;
-            e.msg.errors = ErrorBits(d[3]);
-            if (e.ch < dev.can_rx.size())
+            auto& grip_tx_pending = it->second;
+            grip_tx_pending.msg.errors = ErrorBits(d[3]);
+            if (grip_tx_pending.ch < dev.can_rx.size())
             {
-                dev.can_rx[e.ch].push_back(e.msg);
+                dev.can_rx[grip_tx_pending.ch].push_back(grip_tx_pending.msg);
             }
             dev.tx_pending.erase(it);
         }
@@ -409,21 +409,21 @@ void PurgeTxPending(GripDevice& dev, std::chrono::steady_clock::time_point now)
 {
     for (auto it = dev.tx_pending.begin(); it != dev.tx_pending.end();)
     {
-        auto& e = it->second;
-        const auto age = now - e.sent;
+        auto& grip_tx_pending = it->second;
+        const auto age = now - grip_tx_pending.sent;
         if (age >= 5s)
         {
             it = dev.tx_pending.erase(it);
             continue;
         }
-        if (age >= 1s && !e.error_reported)
+        if (age >= 1s && !grip_tx_pending.error_reported)
         {
-            e.error_reported = true;
-            BusMessage m = e.msg;
-            m.errors |= bus_error::kTxTimeout;
-            if (e.ch < dev.can_rx.size())
+            grip_tx_pending.error_reported = true;
+            BusMessage message = grip_tx_pending.msg;
+            message.errors |= bus_error::kTxTimeout;
+            if (grip_tx_pending.ch < dev.can_rx.size())
             {
-                dev.can_rx[e.ch].push_back(m);
+                dev.can_rx[grip_tx_pending.ch].push_back(message);
             }
         }
         ++it;
@@ -437,8 +437,8 @@ void Worker(std::stop_token stop, GripDevice& dev, std::weak_ptr<GripDevice> sel
     auto last_purge = std::chrono::steady_clock::now();
     while (!stop.stop_requested())
     {
-        const long n = SerialRead(dev.port, buf.data(), buf.size(), 20ms);
-        if (n < 0)
+        const long bytes_read = SerialRead(dev.port, buf.data(), buf.size(), 20ms);
+        if (bytes_read < 0)
         {
             LogError(std::format("GrIP {}: {}", dev.port_name, dev.port.error));
             std::lock_guard lock(dev.mutex);
@@ -446,8 +446,8 @@ void Worker(std::stop_token stop, GripDevice& dev, std::weak_ptr<GripDevice> sel
             dev.cv.notify_all();
             return;
         }
-        const int64_t ts = NowNs();
-        GripParse(parser, std::span(buf.data(), static_cast<std::size_t>(n)));
+        const int64_t timestamp_ns = NowNs();
+        GripParse(parser, std::span(buf.data(), static_cast<std::size_t>(bytes_read)));
         for (uint8_t ret : parser.acks)
         {
             WritePacket(dev, grip::kMsgResponse, ret, {});
@@ -463,7 +463,7 @@ void Worker(std::stop_token stop, GripDevice& dev, std::weak_ptr<GripDevice> sel
         std::lock_guard lock(dev.mutex);
         for (const auto& pkt : parser.packets)
         {
-            ProcessPacket(dev, pkt, ts, self);
+            ProcessPacket(dev, pkt, timestamp_ns, self);
         }
         parser.packets.clear();
         if (purge)
@@ -479,83 +479,83 @@ void Worker(std::stop_token stop, GripDevice& dev, std::weak_ptr<GripDevice> sel
 // Device commands
 // ---------------------------------------------------------------------------
 
-void CanEnable(GripDevice& dev, uint8_t ch, bool enable)
+void CanEnable(GripDevice& dev, uint8_t channel, bool enable)
 {
-    auto p = SysCmd(kSysStartCan);
+    auto payload = SysCmd(kSysStartCan);
     {
         std::lock_guard lock(dev.mutex);
-        if (ch >= dev.can_enabled.size())
+        if (channel >= dev.can_enabled.size())
         {
             return;
         }
-        dev.can_enabled[ch] = enable;
+        dev.can_enabled[channel] = enable;
         if (!enable)
         {
-            dev.can_rx[ch].clear();
+            dev.can_rx[channel].clear();
         }
         // The firmware takes the state of both channels at once.
-        Put8(p, dev.can_enabled.size() > 0 && dev.can_enabled[0]);
-        Put8(p, dev.can_enabled.size() > 1 && dev.can_enabled[1]);
+        Put8(payload, dev.can_enabled.size() > 0 && dev.can_enabled[0]);
+        Put8(payload, dev.can_enabled.size() > 1 && dev.can_enabled[1]);
     }
-    SendCmd(dev, p);
+    SendCmd(dev, payload);
 }
 
-void LinEnable(GripDevice& dev, uint8_t ch, bool enable)
+void LinEnable(GripDevice& dev, uint8_t channel, bool enable)
 {
     {
         std::lock_guard lock(dev.mutex);
-        if (ch >= dev.lin_enabled.size())
+        if (channel >= dev.lin_enabled.size())
         {
             return;
         }
-        dev.lin_enabled[ch] = enable;
+        dev.lin_enabled[channel] = enable;
         if (!enable)
         {
-            dev.lin_rx[ch].clear();
+            dev.lin_rx[channel].clear();
         }
     }
-    auto p = SysCmd(kSysStartLin);
-    Put8(p, ch);
-    Put8(p, enable);
-    SendCmd(dev, p);
+    auto payload = SysCmd(kSysStartLin);
+    Put8(payload, channel);
+    Put8(payload, enable);
+    SendCmd(dev, payload);
 }
 
-void LinSetTable(GripDevice& dev, uint8_t ch, uint8_t table)
+void LinSetTable(GripDevice& dev, uint8_t channel, uint8_t table)
 {
-    auto p = SysCmd(kSysLinSetTable);
-    Put8(p, ch);
-    Put8(p, table);
-    SendCmd(dev, p);
+    auto payload = SysCmd(kSysLinSetTable);
+    Put8(payload, channel);
+    Put8(payload, table);
+    SendCmd(dev, payload);
 }
 
-void OpenCan(GripDevice& dev, uint8_t ch, uint32_t caps, const IfaceConfig& cfg)
+void OpenCan(GripDevice& dev, uint8_t channel, uint32_t caps, const IfaceConfig& cfg)
 {
-    CanEnable(dev, ch, false);
+    CanEnable(dev, channel, false);
     std::this_thread::sleep_for(2ms);
 
     const uint32_t baud = cfg.is_custom_bitrate ? cfg.custom_bitrate : cfg.bitrate;
     const uint32_t arb = baud > 0 ? baud : 500000;
     const bool fd = (caps & grip_cap::kCanFd) != 0;
-    auto p = SysCmd(fd ? kSysSendCanfdCfg : kSysSendCanCfg);
-    Put8(p, ch);
-    Put32(p, arb);
+    auto payload = SysCmd(fd ? kSysSendCanfdCfg : kSysSendCanCfg);
+    Put8(payload, channel);
+    Put32(payload, arb);
     if (fd)
     {
         const uint32_t data = cfg.is_custom_fd_bitrate ? cfg.custom_fd_bitrate : cfg.fd_bitrate;
-        Put32(p, data > 0 ? data : arb);
+        Put32(payload, data > 0 ? data : arb);
     }
-    Put8(p, 1);   // TX echo: TX frames come back through the 209 echo report
-    Put8(p, cfg.auto_restart);
-    Put8(p, cfg.listen_only);
-    SendCmd(dev, p);
+    Put8(payload, 1);   // TX echo: TX frames come back through the 209 echo report
+    Put8(payload, cfg.auto_restart);
+    Put8(payload, cfg.listen_only);
+    SendCmd(dev, payload);
 
     std::this_thread::sleep_for(20ms);
-    CanEnable(dev, ch, true);
+    CanEnable(dev, channel, true);
 }
 
-void OpenLin(GripDevice& dev, uint8_t ch, int max_tables, const IfaceConfig& cfg)
+void OpenLin(GripDevice& dev, uint8_t channel, int max_tables, const IfaceConfig& cfg)
 {
-    LinEnable(dev, ch, false);
+    LinEnable(dev, channel, false);
     std::this_thread::sleep_for(2ms);
     if (cfg.lin_ldf_path.empty())
     {
@@ -569,20 +569,20 @@ void OpenLin(GripDevice& dev, uint8_t ch, int max_tables, const IfaceConfig& cfg
         const bool listen_only = cfg.lin_listen_only;
         const std::string& slave = cfg.lin_slave_node;
         const std::string diag_node = LinDbDiagNode(ldb, master, slave);
-        const LinDiagTiming t = LinDbDiagTiming(ldb, diag_node);
+        const LinDiagTiming lin_diag_timing = LinDbDiagTiming(ldb, diag_node);
 
         // Channel, Baudrate u16, Timebase, Jitter u16, Mode, Protocol, STmin, P2min, NAs, NCr (u16), SlaveNAD
         auto p = SysCmd(kSysSendLinCfg);
-        Put8(p, ch);
+        Put8(p, channel);
         Put16(p, static_cast<uint16_t>(cfg.lin_baudrate));
         Put8(p, cfg.lin_timebase_ms);
         Put16(p, cfg.lin_jitter_us);
         Put8(p, master ? 0 : (listen_only ? 2 : 1));
         Put8(p, static_cast<uint8_t>(cfg.lin_protocol));
-        Put16(p, t.st_min_ms);
-        Put16(p, t.p2_min_ms);
-        Put16(p, t.n_as_ms);
-        Put16(p, t.n_cr_ms);
+        Put16(p, lin_diag_timing.st_min_ms);
+        Put16(p, lin_diag_timing.p2_min_ms);
+        Put16(p, lin_diag_timing.n_as_ms);
+        Put16(p, lin_diag_timing.n_cr_ms);
         Put8(p, LinDbNodeNad(ldb, diag_node));
         SendCmd(dev, p);
         std::this_thread::sleep_for(5ms);
@@ -598,38 +598,38 @@ void OpenLin(GripDevice& dev, uint8_t ch, int max_tables, const IfaceConfig& cfg
             }
             for (int ti = 0; ti < tables; ++ti)
             {
-                LinSetTable(dev, ch, static_cast<uint8_t>(ti));
+                LinSetTable(dev, channel, static_cast<uint8_t>(ti));
                 std::this_thread::sleep_for(2ms);
-                for (const auto& e : ldb.schedule_tables[static_cast<std::size_t>(ti)].entries)
+                for (const auto& lin_schedule_entry : ldb.schedule_tables[static_cast<std::size_t>(ti)].entries)
                 {
-                    if (!master && e.publisher_name != slave)
+                    if (!master && lin_schedule_entry.publisher_name != slave)
                     {
                         continue;
                     }
-                    const bool rx = master ? e.is_master_publisher : e.publisher_name == slave;
-                    const uint8_t dlc = std::min<uint8_t>(e.dlc, 8);
+                    const bool rx = master ? lin_schedule_entry.is_master_publisher : lin_schedule_entry.publisher_name == slave;
+                    const uint8_t dlc = std::min<uint8_t>(lin_schedule_entry.dlc, 8);
                     // Channel, ID, DLC, Direction (0 = we publish), Delay, Flags, Time u32, Data[8]
-                    auto f = SysCmd(kSysAddLinFrame);
-                    Put8(f, ch);
-                    Put8(f, e.frame_id);
-                    Put8(f, dlc);
-                    Put8(f, rx ? 0 : 1);
-                    Put8(f, e.delay_ms);
-                    Put8(f, e.is_sporadic ? kLinFlagSporadic : 0);
-                    Put32(f, 0);
+                    auto payload = SysCmd(kSysAddLinFrame);
+                    Put8(payload, channel);
+                    Put8(payload, lin_schedule_entry.frame_id);
+                    Put8(payload, dlc);
+                    Put8(payload, rx ? 0 : 1);
+                    Put8(payload, lin_schedule_entry.delay_ms);
+                    Put8(payload, lin_schedule_entry.is_sporadic ? kLinFlagSporadic : 0);
+                    Put32(payload, 0);
                     std::array<uint8_t, 8> data{};
-                    if (auto it = cfg.lin_frame_defaults.find(e.frame_id); it != cfg.lin_frame_defaults.end())
+                    if (auto it = cfg.lin_frame_defaults.find(lin_schedule_entry.frame_id); it != cfg.lin_frame_defaults.end())
                     {
                         std::copy_n(it->second.begin(), std::min<std::size_t>(it->second.size(), dlc), data.begin());
                     }
-                    for (uint8_t b : data)
+                    for (uint8_t byte : data)
                     {
-                        Put8(f, b);
+                        Put8(payload, byte);
                     }
-                    SendCmd(dev, f);
+                    SendCmd(dev, payload);
                 }
             }
-            LinSetTable(dev, ch, cfg.lin_schedule_table_index);
+            LinSetTable(dev, channel, cfg.lin_schedule_table_index);
             std::this_thread::sleep_for(2ms);
         }
     }
@@ -638,7 +638,7 @@ void OpenLin(GripDevice& dev, uint8_t ch, int max_tables, const IfaceConfig& cfg
         LogError(std::format("GrIP: cannot load LDF {}: {}", cfg.lin_ldf_path, ldb.last_error));
     }
     std::this_thread::sleep_for(10ms);
-    LinEnable(dev, ch, true);
+    LinEnable(dev, channel, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -674,19 +674,19 @@ void GripEnumerate(std::vector<IfaceInfo>& out)
             }
             info = dev->info;
         }
-        auto add = [&](std::string name, bool lin, bool fd, int ch) {
+        auto add = [&](std::string name, bool lin, bool fd, int channel) {
             IfaceInfo i{.name = std::move(name), .version = info.version, .bus_type = lin ? BusType::kLin : BusType::kCan};
-            GripApplyCaps(i, lin, fd, GripRequestCaps(*dev, lin ? 1 : 0, static_cast<uint8_t>(ch), 50ms));
+            GripApplyCaps(i, lin, fd, GripRequestCaps(*dev, lin ? 1 : 0, static_cast<uint8_t>(channel), 50ms));
             out.push_back(std::move(i));
         };
-        int n = 0;
-        for (int i = 0; i < info.can; ++i, ++n)
+        int can_index = 0;
+        for (int i = 0; i < info.can; ++i, ++can_index)
         {
-            add(std::format("CANIL-CAN{}", n), false, false, n);
+            add(std::format("CANIL-CAN{}", can_index), false, false, can_index);
         }
-        for (int i = 0; i < info.canfd; ++i, ++n)
+        for (int i = 0; i < info.canfd; ++i, ++can_index)
         {
-            add(std::format("CANIL-CANFD{}", n), false, true, n);
+            add(std::format("CANIL-CANFD{}", can_index), false, true, can_index);
         }
         for (int i = 0; i < info.lin; ++i)
         {
@@ -709,63 +709,63 @@ bool GripOpen(Iface& iface, const IfaceConfig& cfg)
     {
         return false;
     }
-    const auto ch = static_cast<uint8_t>(id.ch);
+    const auto channel = static_cast<uint8_t>(id.ch);
     int max_tables = 0;
     {
         std::lock_guard lock(dev->mutex);
-        if (!RxQueue(*dev, id.lin, ch))
+        if (!RxQueue(*dev, id.lin, channel))
         {
             LogError(std::format("GrIP {}: device has no channel {}", dev->port_name, iface.info.name));
             return false;
         }
         max_tables = dev->info.lin_tables;
     }
-    const uint32_t caps = GripRequestCaps(*dev, id.lin ? 1 : 0, ch, 50ms);
+    const uint32_t caps = GripRequestCaps(*dev, id.lin ? 1 : 0, channel, 50ms);
     if (id.lin)
     {
-        OpenLin(*dev, ch, max_tables, cfg);
+        OpenLin(*dev, channel, max_tables, cfg);
     }
     else
     {
-        OpenCan(*dev, ch, caps, cfg);
+        OpenCan(*dev, channel, caps, cfg);
     }
-    auto c = std::make_unique<GripChannel>();
-    c->dev = std::move(dev);
-    c->ch = ch;
-    c->lin = id.lin;
-    IfaceSetImpl(iface, std::move(c));
+    auto grip_channel = std::make_unique<GripChannel>();
+    grip_channel->dev = std::move(dev);
+    grip_channel->ch = channel;
+    grip_channel->lin = id.lin;
+    IfaceSetImpl(iface, std::move(grip_channel));
     return true;
 }
 
 void GripClose(Iface& iface)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    if (c.lin)
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    if (grip_channel.lin)
     {
-        LinEnable(*c.dev, c.ch, false);
+        LinEnable(*grip_channel.dev, grip_channel.ch, false);
     }
     else
     {
-        CanEnable(*c.dev, c.ch, false);
+        CanEnable(*grip_channel.dev, grip_channel.ch, false);
     }
 }
 
 bool GripSend(Iface& iface, const BusMessage& msg)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    auto& dev = *c.dev;
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    auto& dev = *grip_channel.dev;
     bool ok = false;
-    if (c.lin)
+    if (grip_channel.lin)
     {
         // Channel, ID, Data[8]
-        auto p = SysCmd(kSysSetLinData);
-        Put8(p, c.ch);
-        Put8(p, static_cast<uint8_t>(msg.id));
+        auto payload = SysCmd(kSysSetLinData);
+        Put8(payload, grip_channel.ch);
+        Put8(payload, static_cast<uint8_t>(msg.id));
         for (int i = 0; i < 8; ++i)
         {
-            Put8(p, i < msg.len ? msg.data[static_cast<std::size_t>(i)] : 0);
+            Put8(payload, i < msg.len ? msg.data[static_cast<std::size_t>(i)] : 0);
         }
-        ok = SendCmd(dev, p);
+        ok = SendCmd(dev, payload);
     }
     else
     {
@@ -778,30 +778,30 @@ bool GripSend(Iface& iface, const BusMessage& msg)
 
         // FNV-1a over the key fields and the time: correlation token the device echoes back.
         uint32_t hash = 2166136261u;
-        auto mix = [&](uint64_t v, int bytes) {
+        auto mix = [&](uint64_t value, int bytes) {
             for (int i = 0; i < bytes; ++i)
             {
-                hash = (hash ^ static_cast<uint8_t>(v >> (8 * i))) * 16777619u;
+                hash = (hash ^ static_cast<uint8_t>(value >> (8 * i))) * 16777619u;
             }
         };
         const auto sent = std::chrono::steady_clock::now();
-        mix(c.ch, 1);
+        mix(grip_channel.ch, 1);
         mix(msg.id, 4);
         mix(len, 1);
         mix(flags, 1);
         mix(static_cast<uint64_t>(sent.time_since_epoch().count()), 8);
 
         // Channel, ID u32, DLC, Flags, ErrFlags, Time u32 (= hash), Data[len]
-        auto p = SysCmd(kSysSendCanFrame);
-        Put8(p, c.ch);
-        Put32(p, msg.id);
-        Put8(p, len);
-        Put8(p, flags);
-        Put8(p, 0);
-        Put32(p, hash);
+        auto payload = SysCmd(kSysSendCanFrame);
+        Put8(payload, grip_channel.ch);
+        Put32(payload, msg.id);
+        Put8(payload, len);
+        Put8(payload, flags);
+        Put8(payload, 0);
+        Put32(payload, hash);
         for (int i = 0; i < len; ++i)
         {
-            Put8(p, msg.data[static_cast<std::size_t>(i)]);
+            Put8(payload, msg.data[static_cast<std::size_t>(i)]);
         }
         {
             BusMessage echo = msg;
@@ -809,69 +809,69 @@ bool GripSend(Iface& iface, const BusMessage& msg)
             echo.iface = iface.index;
             echo.ts_ns = NowNs();
             std::lock_guard lock(dev.mutex);
-            dev.tx_pending.insert_or_assign(hash, GripTxPending{.ch = c.ch, .msg = echo, .sent = sent});
+            dev.tx_pending.insert_or_assign(hash, GripTxPending{.ch = grip_channel.ch, .msg = echo, .sent = sent});
         }
-        ok = SendCmd(dev, p);
+        ok = SendCmd(dev, payload);
     }
     if (!ok)
     {
-        c.tx_errors.fetch_add(1, std::memory_order_relaxed);
+        grip_channel.tx_errors.fetch_add(1, std::memory_order_relaxed);
     }
     return ok;
 }
 
 int GripRead(Iface& iface, BusMessage* out, int max, int timeout_ms)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    auto& dev = *c.dev;
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    auto& dev = *grip_channel.dev;
     std::unique_lock lock(dev.mutex);
     dev.cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] {
-        const auto* q = RxQueue(dev, c.lin, c.ch);
-        return dev.failed || (q && !q->empty());
+        const auto* queue = RxQueue(dev, grip_channel.lin, grip_channel.ch);
+        return dev.failed || (queue && !queue->empty());
     });
     if (dev.failed)
     {
         return -1;
     }
-    auto* q = RxQueue(dev, c.lin, c.ch);
-    int n = 0;
-    while (q && !q->empty() && n < max)
+    auto* queue = RxQueue(dev, grip_channel.lin, grip_channel.ch);
+    int count = 0;
+    while (queue && !queue->empty() && count < max)
     {
-        BusMessage& m = out[n++];
-        m = q->front();
-        q->pop_front();
-        m.iface = iface.index;
-        if (!HasFlag(m, bus_flag::kTx))
+        BusMessage& message = out[count++];
+        message = queue->front();
+        queue->pop_front();
+        message.iface = iface.index;
+        if (!HasFlag(message, bus_flag::kTx))
         {
-            c.rx_frames.fetch_add(1, std::memory_order_relaxed);
+            grip_channel.rx_frames.fetch_add(1, std::memory_order_relaxed);
         }
-        else if (IsErrorFrame(m) && m.type == BusType::kCan)
+        else if (IsErrorFrame(message) && message.type == BusType::kCan)
         {
-            c.tx_errors.fetch_add(1, std::memory_order_relaxed);
+            grip_channel.tx_errors.fetch_add(1, std::memory_order_relaxed);
         }
         else
         {
-            c.tx_frames.fetch_add(1, std::memory_order_relaxed);
+            grip_channel.tx_frames.fetch_add(1, std::memory_order_relaxed);
         }
     }
-    return n;
+    return count;
 }
 
 void GripStats(Iface& iface, IfaceStats& out)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    auto& dev = *c.dev;
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    auto& dev = *grip_channel.dev;
     uint8_t state = kGripCanOff;
     {
         std::lock_guard lock(dev.mutex);
-        const auto& states = c.lin ? dev.lin_state : dev.can_state;
-        if (c.ch < states.size())
+        const auto& states = grip_channel.lin ? dev.lin_state : dev.can_state;
+        if (grip_channel.ch < states.size())
         {
-            state = states[c.ch];
+            state = states[grip_channel.ch];
         }
-        if (!c.lin && c.ch < dev.can_rx_drops.size())
+        if (!grip_channel.lin && grip_channel.ch < dev.can_rx_drops.size())
         {
-            out.rx_overruns = dev.can_rx_drops[c.ch];
+            out.rx_overruns = dev.can_rx_drops[grip_channel.ch];
         }
     }
     switch (state)
@@ -895,48 +895,48 @@ void GripStats(Iface& iface, IfaceStats& out)
         out.state = IfaceState::kUnknown;
         break;
     }
-    out.rx_frames = c.rx_frames;
-    out.tx_frames = c.tx_frames;
-    out.tx_errors = c.tx_errors;
+    out.rx_frames = grip_channel.rx_frames;
+    out.tx_frames = grip_channel.tx_frames;
+    out.tx_errors = grip_channel.tx_errors;
 }
 
 void GripLinSleepWakeup(Iface& iface, bool wakeup)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    if (c.lin)
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    if (grip_channel.lin)
     {
-        auto p = SysCmd(kSysLinSleepWakeup);
-        Put8(p, c.ch);
-        Put8(p, wakeup ? 1 : 0);
-        SendCmd(*c.dev, p);
+        auto payload = SysCmd(kSysLinSleepWakeup);
+        Put8(payload, grip_channel.ch);
+        Put8(payload, wakeup ? 1 : 0);
+        SendCmd(*grip_channel.dev, payload);
     }
 }
 
 void GripLinSetSchedule(Iface& iface, uint8_t table)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    if (c.lin)
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    if (grip_channel.lin)
     {
-        LinSetTable(*c.dev, c.ch, table);
+        LinSetTable(*grip_channel.dev, grip_channel.ch, table);
     }
 }
 
 void GripLinDiagRequest(Iface& iface, uint8_t nad, std::span<const uint8_t> data)
 {
-    auto& c = IfaceImpl<GripChannel>(iface);
-    if (!c.lin || data.empty() || data.size() > 250)
+    auto& grip_channel = IfaceImpl<GripChannel>(iface);
+    if (!grip_channel.lin || data.empty() || data.size() > 250)
     {
         return;
     }
     // Channel, NAD, SID + request bytes; the firmware adds the PCI
-    auto p = SysCmd(kSysLinDiagReq);
-    Put8(p, c.ch);
-    Put8(p, nad);
-    for (uint8_t b : data)
+    auto payload = SysCmd(kSysLinDiagReq);
+    Put8(payload, grip_channel.ch);
+    Put8(payload, nad);
+    for (uint8_t byte : data)
     {
-        Put8(p, b);
+        Put8(payload, byte);
     }
-    SendCmd(*c.dev, p);
+    SendCmd(*grip_channel.dev, payload);
 }
 
 } // namespace
@@ -967,100 +967,100 @@ bool GripEncode(std::string& out, uint8_t msg_type, uint8_t ret, std::span<const
     return true;
 }
 
-void GripParse(GripParser& p, std::span<const uint8_t> bytes)
+void GripParse(GripParser& grip_parser, std::span<const uint8_t> bytes)
 {
     using State = GripParser::State;
-    for (uint8_t c : bytes)
+    for (uint8_t byte : bytes)
     {
-        switch (p.state)
+        switch (grip_parser.state)
         {
         case State::kIdle:
-            if (c == kSoh)
+            if (byte == kSoh)
             {
-                p.state = State::kHeader;
-                p.count = 0;
+                grip_parser.state = State::kHeader;
+                grip_parser.count = 0;
             }
             break; // anything else (EOT, noise) is dropped
 
         case State::kHeader:
         {
-            p.hex[p.count++] = static_cast<char>(c);
-            if (p.count < 16)
+            grip_parser.hex[grip_parser.count++] = static_cast<char>(byte);
+            if (grip_parser.count < 16)
             {
                 break;
             }
-            std::array<uint8_t, 8> h{};
+            std::array<uint8_t, 8> header{};
             for (std::size_t i = 0; i < 8; ++i)
             {
-                h[i] = static_cast<uint8_t>(std::max(slcan::FromHexNibble(p.hex[2 * i]), 0) << 4 |
-                                            std::max(slcan::FromHexNibble(p.hex[2 * i + 1]), 0));
+                header[i] = static_cast<uint8_t>(std::max(slcan::FromHexNibble(grip_parser.hex[2 * i]), 0) << 4 |
+                                            std::max(slcan::FromHexNibble(grip_parser.hex[2 * i + 1]), 0));
             }
-            p.state = State::kIdle;
-            if (h[0] != grip::kVersion || h[2] >= grip::kMsgMax)
+            grip_parser.state = State::kIdle;
+            if (header[0] != grip::kVersion || header[2] >= grip::kMsgMax)
             {
                 break;
             }
-            if (h[6] != grip::Crc8(std::span(h).first(6)))
+            if (header[6] != grip::Crc8(std::span(header).first(6)))
             {
-                ++p.crc_errors;
+                ++grip_parser.crc_errors;
                 break;
             }
-            p.pkt = GripPacket{.msg_type = h[2], .length = Get16(h, 4)};
-            p.crc_data = h[7];
-            if (p.pkt.length > grip::kMaxPayload)
+            grip_parser.pkt = GripPacket{.msg_type = header[2], .length = Get16(header, 4)};
+            grip_parser.crc_data = header[7];
+            if (grip_parser.pkt.length > grip::kMaxPayload)
             {
                 break;
             }
-            if (p.pkt.msg_type == grip::kMsgResponse || p.pkt.msg_type == grip::kMsgSync ||
-                p.pkt.msg_type == grip::kMsgError)
+            if (grip_parser.pkt.msg_type == grip::kMsgResponse || grip_parser.pkt.msg_type == grip::kMsgSync ||
+                grip_parser.pkt.msg_type == grip::kMsgError)
             {
                 break; // acknowledgements of our own packets carry nothing we use
             }
-            if (p.pkt.length == 0)
+            if (grip_parser.pkt.length == 0)
             {
-                p.packets.push_back(p.pkt);
+                grip_parser.packets.push_back(grip_parser.pkt);
                 break;
             }
-            p.state = State::kWaitSot;
+            grip_parser.state = State::kWaitSot;
             break;
         }
 
         case State::kWaitSot:
-            p.state = c == kSot ? State::kData : (c == kSoh ? State::kHeader : State::kIdle);
-            p.count = 0;
+            grip_parser.state = byte == kSot ? State::kData : (byte == kSoh ? State::kHeader : State::kIdle);
+            grip_parser.count = 0;
             break;
 
         case State::kData:
         {
-            p.hex[p.count % 2] = static_cast<char>(c);
-            if (++p.count % 2 != 0)
+            grip_parser.hex[grip_parser.count % 2] = static_cast<char>(byte);
+            if (++grip_parser.count % 2 != 0)
             {
                 break;
             }
-            const int hi = slcan::FromHexNibble(p.hex[0]);
-            const int lo = slcan::FromHexNibble(p.hex[1]);
-            if (hi < 0 || lo < 0)
+            const int high = slcan::FromHexNibble(grip_parser.hex[0]);
+            const int low = slcan::FromHexNibble(grip_parser.hex[1]);
+            if (high < 0 || low < 0)
             {
-                p.acks.push_back(grip::kRetWrongParam);
-                p.state = State::kIdle;
+                grip_parser.acks.push_back(grip::kRetWrongParam);
+                grip_parser.state = State::kIdle;
                 break;
             }
-            const std::size_t i = p.count / 2 - 1;
-            p.pkt.data[i] = static_cast<uint8_t>(hi << 4 | lo);
-            if (i + 1 < p.pkt.length)
+            const std::size_t i = grip_parser.count / 2 - 1;
+            grip_parser.pkt.data[i] = static_cast<uint8_t>(high << 4 | low);
+            if (i + 1 < grip_parser.pkt.length)
             {
                 break;
             }
-            p.state = State::kIdle;
-            if (grip::Crc8(std::span(p.pkt.data).first(p.pkt.length)) != p.crc_data)
+            grip_parser.state = State::kIdle;
+            if (grip::Crc8(std::span(grip_parser.pkt.data).first(grip_parser.pkt.length)) != grip_parser.crc_data)
             {
-                ++p.crc_errors;
+                ++grip_parser.crc_errors;
                 break;
             }
-            p.packets.push_back(p.pkt);
-            if (p.pkt.msg_type != grip::kMsgDataNoResponse)
+            grip_parser.packets.push_back(grip_parser.pkt);
+            if (grip_parser.pkt.msg_type != grip::kMsgDataNoResponse)
             {
-                p.acks.push_back(grip::kRetOk);
+                grip_parser.acks.push_back(grip::kRetOk);
             }
             break;
         }
@@ -1074,10 +1074,10 @@ void GripParse(GripParser& p, std::span<const uint8_t> bytes)
 
 std::shared_ptr<GripDevice> GripDeviceOpen(const std::string& port_name)
 {
-    std::shared_ptr<GripDevice> dev(new GripDevice, [](GripDevice* d) {
-        d->worker = {};
-        SerialClose(d->port);
-        delete d;
+    std::shared_ptr<GripDevice> dev(new GripDevice, [](GripDevice* device) {
+        device->worker = {};
+        SerialClose(device->port);
+        delete device;
     });
     dev->port_name = port_name;
     if (!SerialOpen(dev->port, port_name, kGripBaud))
@@ -1095,9 +1095,9 @@ std::shared_ptr<GripDevice> GripDeviceOpen(const std::string& port_name)
     return dev;
 }
 
-uint32_t GripRequestCaps(GripDevice& dev, uint8_t bus_type, uint8_t ch, std::chrono::milliseconds timeout)
+uint32_t GripRequestCaps(GripDevice& dev, uint8_t bus_type, uint8_t channel, std::chrono::milliseconds timeout)
 {
-    const auto key = static_cast<uint16_t>(bus_type << 8 | ch);
+    const auto key = static_cast<uint16_t>(bus_type << 8 | channel);
     uint32_t known = 0;
     {
         std::lock_guard lock(dev.mutex);
@@ -1107,11 +1107,11 @@ uint32_t GripRequestCaps(GripDevice& dev, uint8_t bus_type, uint8_t ch, std::chr
             dev.caps.erase(it); // wait for a fresh answer below
         }
     }
-    auto p = SysCmd(kSysGetChannelCaps);
-    Put8(p, bus_type);
-    Put8(p, ch);
-    Put32(p, 0);
-    SendCmd(dev, p);
+    auto payload = SysCmd(kSysGetChannelCaps);
+    Put8(payload, bus_type);
+    Put8(payload, channel);
+    Put32(payload, 0);
+    SendCmd(dev, payload);
 
     std::unique_lock lock(dev.mutex);
     dev.cv.wait_for(lock, timeout, [&] { return dev.failed || dev.caps.contains(key); });
@@ -1136,17 +1136,17 @@ std::shared_ptr<GripDevice> GripOpenDevice()
 
 void GripGpioConfig(GripDevice& dev, bool enable, uint8_t cycle_ms, uint16_t dir_mask)
 {
-    auto p = SysCmd(kSysSendGpioCfg, enable ? 1 : 0);
-    Put8(p, cycle_ms);
-    Put16(p, dir_mask);
-    SendCmd(dev, p);
+    auto payload = SysCmd(kSysSendGpioCfg, enable ? 1 : 0);
+    Put8(payload, cycle_ms);
+    Put16(payload, dir_mask);
+    SendCmd(dev, payload);
 }
 
 void GripGpioOutput(GripDevice& dev, uint16_t mask)
 {
-    auto p = SysCmd(kSysSetGpioOutput);
-    Put16(p, mask);
-    SendCmd(dev, p);
+    auto payload = SysCmd(kSysSetGpioOutput);
+    Put16(payload, mask);
+    SendCmd(dev, payload);
 }
 
 void GripApplyCaps(IfaceInfo& info, bool lin, bool fd_channel, uint32_t caps)

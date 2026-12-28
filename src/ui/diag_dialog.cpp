@@ -30,24 +30,24 @@ std::optional<std::vector<uint8_t>> ParseHexBytes(std::string_view text)
 {
     std::vector<uint8_t> out;
     int pending = -1;
-    for (const char c : text)
+    for (const char digit : text)
     {
-        if (c == ' ' || c == '\t')
+        if (digit == ' ' || digit == '\t')
         {
             continue;
         }
-        const int v = slcan::FromHexNibble(c);
-        if (v < 0)
+        const int nibble = slcan::FromHexNibble(digit);
+        if (nibble < 0)
         {
             return std::nullopt;
         }
         if (pending < 0)
         {
-            pending = v;
+            pending = nibble;
         }
         else
         {
-            out.push_back(static_cast<uint8_t>(pending << 4 | v));
+            out.push_back(static_cast<uint8_t>(pending << 4 | nibble));
             pending = -1;
         }
     }
@@ -61,28 +61,28 @@ std::optional<std::vector<uint8_t>> ParseHexBytes(std::string_view text)
 std::string FormatHexBytes(std::span<const uint8_t> data)
 {
     std::string out;
-    for (const uint8_t b : data)
+    for (const uint8_t byte : data)
     {
-        out += std::format("{}{:02X}", out.empty() ? "" : " ", b);
+        out += std::format("{}{:02X}", out.empty() ? "" : " ", byte);
     }
     return out;
 }
 
-void DiagDialogOpen(DiagDialogState& d, const LinDiagRequest* existing)
+void DiagDialogOpen(DiagDialogState& diag_dialog, const LinDiagRequest* existing)
 {
-    d.editing = existing != nullptr;
-    d.name = existing ? existing->name : std::string{};
-    d.iface = existing ? existing->iface : UINT16_MAX;
-    d.nad = existing ? existing->nad : 0;
-    d.data_hex = existing ? FormatHexBytes(existing->data) : std::string{};
-    d.error.clear();
-    d.open = true;
+    diag_dialog.editing = existing != nullptr;
+    diag_dialog.name = existing ? existing->name : std::string{};
+    diag_dialog.iface = existing ? existing->iface : UINT16_MAX;
+    diag_dialog.nad = existing ? existing->nad : 0;
+    diag_dialog.data_hex = existing ? FormatHexBytes(existing->data) : std::string{};
+    diag_dialog.error.clear();
+    diag_dialog.open = true;
 }
 
-bool DrawDiagDialog(App& app, DiagDialogState& d, LinDiagRequest& out)
+bool DrawDiagDialog(App& app, DiagDialogState& diag_dialog, LinDiagRequest& out)
 {
-    const char* title = d.editing ? "Edit Diagnostic Request" : "Add Diagnostic Request";
-    if (!d.open)
+    const char* title = diag_dialog.editing ? "Edit Diagnostic Request" : "Add Diagnostic Request";
+    if (!diag_dialog.open)
     {
         return false;
     }
@@ -90,10 +90,10 @@ bool DrawDiagDialog(App& app, DiagDialogState& d, LinDiagRequest& out)
     {
         ImGui::OpenPopup(title);
     }
-    const float px = ImGui::GetFontSize() / 15.0f;
-    ImGui::SetNextWindowSize(ImVec2(380.0f * px, 0.0f), ImGuiCond_Appearing);
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
+    ImGui::SetNextWindowSize(ImVec2(380.0f * ui_scale, 0.0f), ImGuiCond_Appearing);
     bool accepted = false;
-    if (!ImGui::BeginPopupModal(title, &d.open, ImGuiWindowFlags_AlwaysAutoResize))
+    if (!ImGui::BeginPopupModal(title, &diag_dialog.open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         return false;
     }
@@ -103,64 +103,64 @@ bool DrawDiagDialog(App& app, DiagDialogState& d, LinDiagRequest& out)
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
         FormLabel("Name:");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##name", "e.g. Read Product ID", &d.name);
-        VimYankTableRow({{.label = "Name", .text = d.name}});
+        ImGui::InputTextWithHint("##name", "e.g. Read Product ID", &diag_dialog.name);
+        VimYankTableRow({{.label = "Name", .text = diag_dialog.name}});
         FormLabel("Interface:");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        DrawLinIfaceCombo("##iface", app, d.iface);
+        DrawLinIfaceCombo("##iface", app, diag_dialog.iface);
         FormLabel("NAD:");
-        ImGui::SetNextItemWidth(80.0f * px);
-        uint8_t nad = static_cast<uint8_t>(d.nad);
+        ImGui::SetNextItemWidth(80.0f * ui_scale);
+        uint8_t nad = static_cast<uint8_t>(diag_dialog.nad);
         if (ImGui::InputScalar("##nad", ImGuiDataType_U8, &nad, nullptr, nullptr, "%02X", ImGuiInputTextFlags_CharsHexadecimal))
         {
-            d.nad = nad;
+            diag_dialog.nad = nad;
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("(%d dec)", d.nad);
-        VimYankTableRow({{.label = "NAD", .text = std::format("{:02X}", d.nad)}});
+        ImGui::TextDisabled("(%d dec)", diag_dialog.nad);
+        VimYankTableRow({{.label = "NAD", .text = std::format("{:02X}", diag_dialog.nad)}});
         FormLabel("Data (SID + params):");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##data", "SID + params (no PCI), e.g. 22 F1 90", &d.data_hex);
+        ImGui::InputTextWithHint("##data", "SID + params (no PCI), e.g. 22 F1 90", &diag_dialog.data_hex);
         ImGui::SetItemTooltip("Service data bytes starting with the SID (max 6 bytes).\n"
                               "The PCI byte is added automatically - do not include it.");
-        VimYankTableRow({{.label = "Data", .text = d.data_hex}});
+        VimYankTableRow({{.label = "Data", .text = diag_dialog.data_hex}});
         VimYankEndTable();
     }
-    if (!d.error.empty())
+    if (!diag_dialog.error.empty())
     {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", d.error.c_str());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", diag_dialog.error.c_str());
     }
-    if (ImGui::Button("OK", ImVec2(80.0f * px, 0.0f)))
+    if (ImGui::Button("OK", ImVec2(80.0f * ui_scale, 0.0f)))
     {
-        const auto data = ParseHexBytes(d.data_hex);
-        if (d.name.find_first_not_of(" \t") == std::string::npos)
+        const auto data = ParseHexBytes(diag_dialog.data_hex);
+        if (diag_dialog.name.find_first_not_of(" \t") == std::string::npos)
         {
-            d.error = "Please enter a name.";
+            diag_dialog.error = "Please enter a name.";
         }
-        else if (d.iface >= app.ifaces.size())
+        else if (diag_dialog.iface >= app.ifaces.size())
         {
-            d.error = "No LIN interface available.";
+            diag_dialog.error = "No LIN interface available.";
         }
         else if (!data)
         {
-            d.error = "Data must be hex byte pairs.";
+            diag_dialog.error = "Data must be hex byte pairs.";
         }
         else if (data->empty())
         {
-            d.error = "Please enter at least one data byte.";
+            diag_dialog.error = "Please enter at least one data byte.";
         }
         else
         {
-            out = {.name = d.name, .iface = d.iface, .nad = static_cast<uint8_t>(d.nad), .data = *data};
+            out = {.name = diag_dialog.name, .iface = diag_dialog.iface, .nad = static_cast<uint8_t>(diag_dialog.nad), .data = *data};
             accepted = true;
-            d.open = false;
+            diag_dialog.open = false;
             ImGui::CloseCurrentPopup();
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(80.0f * px, 0.0f)) || ImGui::Shortcut(ImGuiKey_Escape))
+    if (ImGui::Button("Cancel", ImVec2(80.0f * ui_scale, 0.0f)) || ImGui::Shortcut(ImGuiKey_Escape))
     {
-        d.open = false;
+        diag_dialog.open = false;
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

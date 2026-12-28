@@ -50,10 +50,10 @@ constexpr std::string_view kPlainDbc = R"(BO_ 100 MuxMsg: 8 ECU_A
 // Builds the frame a muxed signal needs in order to be considered present.
 [[nodiscard]] BusMessage MuxMessage(uint32_t raw_id, uint8_t mode)
 {
-    BusMessage m{.id = raw_id};
-    SetLength(m, 8);
-    m.data[0] = mode;
-    return m;
+    BusMessage message{.id = raw_id};
+    SetLength(message, 8);
+    message.data[0] = mode;
+    return message;
 }
 
 [[nodiscard]] CanDbMessage& Message(CanDb& db, uint32_t raw_id)

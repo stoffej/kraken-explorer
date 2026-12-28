@@ -37,10 +37,10 @@ const LogEntry& LogEntryAt(const LogState& state, size_t i)
 
 void LogClear()
 {
-    auto& s = GetLogState();
-    std::scoped_lock lock(s.mutex);
-    s.entries.clear();
-    s.head = 0;
+    auto& log = GetLogState();
+    std::scoped_lock lock(log.mutex);
+    log.entries.clear();
+    log.head = 0;
 }
 
 std::string_view LogLevelName(LogLevel level)
@@ -59,16 +59,16 @@ void LogMsg(LogLevel level, std::string msg)
 {
     LogEntry entry{ .time = std::chrono::system_clock::now(), .level = level, .text = std::move(msg) };
 
-    auto& s = GetLogState();
-    std::scoped_lock lock(s.mutex);
-    if (s.entries.size() < LogState::kCapacity)
+    auto& log = GetLogState();
+    std::scoped_lock lock(log.mutex);
+    if (log.entries.size() < LogState::kCapacity)
     {
-        s.entries.push_back(std::move(entry));
+        log.entries.push_back(std::move(entry));
     }
     else
     {
-        s.entries[s.head] = std::move(entry);
-        s.head = (s.head + 1) % LogState::kCapacity;
+        log.entries[log.head] = std::move(entry);
+        log.head = (log.head + 1) % LogState::kCapacity;
     }
-    ++s.total;
+    ++log.total;
 }

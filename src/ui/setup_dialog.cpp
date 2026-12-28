@@ -26,11 +26,11 @@ template <class Keep, class Value>
 std::vector<unsigned> TimingValues(const std::vector<CanTiming>& timings, Keep keep, Value value)
 {
     std::vector<unsigned> out;
-    for (const auto& t : timings)
+    for (const auto& can_timing : timings)
     {
-        if (keep(t))
+        if (keep(can_timing))
         {
-            out.push_back(value(t));
+            out.push_back(value(can_timing));
         }
     }
     std::ranges::sort(out);
@@ -38,14 +38,14 @@ std::vector<unsigned> TimingValues(const std::vector<CanTiming>& timings, Keep k
     return out;
 }
 
-bool Contains(const std::vector<unsigned>& v, unsigned x)
+bool Contains(const std::vector<unsigned>& values, unsigned x)
 {
-    return std::ranges::find(v, x) != v.end();
+    return std::ranges::find(values, x) != values.end();
 }
 
 void DrawCanSetupPage(const IfaceInfo& info, SetupInterface& intf);
 void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInterface& intf,
-                         LinFrameDefaultsState& fd);
+                         LinFrameDefaultsState& lin_frame_defaults);
 void DrawLinFrameDefaults(const LinDb& db, SetupInterface& intf, LinFrameDefaultsState& fd);
 
 // Combo over `values`; label via fmt(value). Returns true when the selection changed.
@@ -55,11 +55,11 @@ bool ValueCombo(const char* id, unsigned& current, const std::vector<unsigned>& 
     bool changed = false;
     if (ImGui::BeginCombo(id, values.empty() ? "" : fmt(current).c_str()))
     {
-        for (unsigned v : values)
+        for (unsigned value : values)
         {
-            if (ImGui::Selectable(fmt(v).c_str(), v == current))
+            if (ImGui::Selectable(fmt(value).c_str(), value == current))
             {
-                current = v;
+                current = value;
                 changed = true;
             }
         }
@@ -68,8 +68,8 @@ bool ValueCombo(const char* id, unsigned& current, const std::vector<unsigned>& 
     return changed;
 }
 
-std::string BitrateStr(unsigned v) { return std::to_string(v); }
-std::string SamplePointStr(unsigned sp) { return std::format("{:.1f}%", sp / 10.0); }
+std::string BitrateStr(unsigned bitrate) { return std::to_string(bitrate); }
+std::string SamplePointStr(unsigned sample_point) { return std::format("{:.1f}%", sample_point / 10.0); }
 
 bool Has(uint32_t caps, uint32_t bit) { return (caps & bit) != 0; }
 
@@ -91,38 +91,38 @@ std::string FileName(const std::string& path) { return std::filesystem::path(pat
 std::string Directory(const std::string& path) { return std::filesystem::path(path).parent_path().string(); }
 
 // Hex field for a Div+Seg1+Seg2 value; clamped when editing ends.
-void CustomField(const char* id, uint32_t& v, uint32_t (*clamp)(uint32_t) noexcept)
+void CustomField(const char* id, uint32_t& value, uint32_t (*clamp)(uint32_t) noexcept)
 {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
-    ImGui::InputScalar(id, ImGuiDataType_U32, &v, nullptr, nullptr, "%06X", ImGuiInputTextFlags_CharsHexadecimal);
+    ImGui::InputScalar(id, ImGuiDataType_U32, &value, nullptr, nullptr, "%06X", ImGuiInputTextFlags_CharsHexadecimal);
     if (ImGui::IsItemDeactivatedAfterEdit())
     {
-        v = clamp(v);
+        value = clamp(value);
     }
     ImGui::SameLine();
     ImGui::TextDisabled("Div+Seg1+Seg2 (Hex)");
 }
 
 // Opens the file dialog; DrawSetupDialog hands the chosen files to AddDatabases.
-void ChooseDatabases(SetupDialogState& s, int net_index)
+void ChooseDatabases(SetupDialogState& dialog, int net_index)
 {
-    const SetupNetwork& net = s.work.networks[static_cast<std::size_t>(net_index)];
-    s.db_net = net_index;
-    s.db_lin = std::ranges::any_of(net.interfaces, [](const SetupInterface& i) { return i.bus_type == BusType::kLin; });
-    if (s.db_lin)
+    const SetupNetwork& net = dialog.work.networks[static_cast<std::size_t>(net_index)];
+    dialog.db_net = net_index;
+    dialog.db_lin = std::ranges::any_of(net.interfaces, [](const SetupInterface& setup_interface) { return setup_interface.bus_type == BusType::kLin; });
+    if (dialog.db_lin)
     {
-        FileDialogOpen(s.db_dialog, FileDialogMode::kOpenMultiple, "Load LIN Databases", "",
+        FileDialogOpen(dialog.db_dialog, FileDialogMode::kOpenMultiple, "Load LIN Databases", "",
                          {{"LIN Description Files (*.ldf)", "*.ldf"}, {"All Files", "*"}});
     }
     else
     {
-        FileDialogOpen(s.db_dialog, FileDialogMode::kOpenMultiple, "Load CAN Databases", "", kCanDbReadFilters);
+        FileDialogOpen(dialog.db_dialog, FileDialogMode::kOpenMultiple, "Load CAN Databases", "", kCanDbReadFilters);
     }
 }
 
-void AddDatabases(SetupDialogState& s, SetupNetwork& net, const std::vector<std::string>& files)
+void AddDatabases(SetupDialogState& dialog, SetupNetwork& net, const std::vector<std::string>& files)
 {
-    const bool lin = s.db_lin;
+    const bool lin = dialog.db_lin;
     for (const auto& path : files)
     {
         if (lin)
@@ -130,11 +130,11 @@ void AddDatabases(SetupDialogState& s, SetupNetwork& net, const std::vector<std:
             auto db = std::make_shared<LinDb>();
             if (!LinDbLoad(*db, path))
             {
-                s.message = std::format("Failed to load LDF file {}: {}", path, db->last_error);
+                dialog.message = std::format("Failed to load LDF file {}: {}", path, db->last_error);
                 continue;
             }
             // A duplicate is reloaded: the fresh copy replaces the old one.
-            std::erase_if(net.lin_dbs, [&](const auto& d) { return d->path == path; });
+            std::erase_if(net.lin_dbs, [&](const auto& database) { return database->path == path; });
             // Configure LIN interfaces that have no LDF yet, so starting works without visiting each page.
             for (auto& intf : net.interfaces)
             {
@@ -148,21 +148,21 @@ void AddDatabases(SetupDialogState& s, SetupNetwork& net, const std::vector<std:
         }
         if (!SetupAddCanDb(net, path))
         {
-            s.message = std::format("Failed to load DBC file {}", path);
+            dialog.message = std::format("Failed to load DBC file {}", path);
         }
     }
-    SetupRebuildCache(s.work);
+    SetupRebuildCache(dialog.work);
 }
 
-void Select(SetupDialogState& s, SetupSel sel, int net, int item = -1)
+void Select(SetupDialogState& dialog, SetupSel sel, int net, int item = -1)
 {
-    s.sel = sel;
-    s.net = net;
-    s.item = item;
-    s.row = -1;
+    dialog.sel = sel;
+    dialog.net = net;
+    dialog.item = item;
+    dialog.row = -1;
 }
 
-void DrawTree(App& app, SetupDialogState& s)
+void DrawTree(App& app, SetupDialogState& dialog)
 {
     enum class Action { kNone, kAddInterface, kDeleteInterface, kAddDb, kDeleteCanDb, kDeleteLinDb, kReloadDbs };
     Action action = Action::kNone;
@@ -171,27 +171,27 @@ void DrawTree(App& app, SetupDialogState& s)
     const auto leaf = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
     const auto branch = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     const auto sel_flag = [&](SetupSel sel, int n, int item = -1)
-    { return s.sel == sel && s.net == n && s.item == item ? ImGuiTreeNodeFlags_Selected : 0; };
+    { return dialog.sel == sel && dialog.net == n && dialog.item == item ? ImGuiTreeNodeFlags_Selected : 0; };
     const auto clicked = [&](SetupSel sel, int n, int item = -1)
     {
         if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
         {
-            Select(s, sel, n, item);
+            Select(dialog, sel, n, item);
         }
     };
-    const auto menu = [&](const char* label, Action a, int n, int item = -1)
+    const auto menu = [&](const char* label, Action a, int net_index, int item = -1)
     {
         if (ImGui::MenuItem(label))
         {
             action = a;
-            action_net = n;
+            action_net = net_index;
             action_item = item;
         }
     };
 
-    for (int n = 0; n < static_cast<int>(s.work.networks.size()); ++n)
+    for (int n = 0; n < static_cast<int>(dialog.work.networks.size()); ++n)
     {
-        SetupNetwork& net = s.work.networks[static_cast<std::size_t>(n)];
+        SetupNetwork& net = dialog.work.networks[static_cast<std::size_t>(n)];
         ImGui::PushID(n);
         const bool net_open = ImGui::TreeNodeEx("##net", branch | sel_flag(SetupSel::kNetwork, n), "%s", net.name.c_str());
         clicked(SetupSel::kNetwork, n);
@@ -271,41 +271,41 @@ void DrawTree(App& app, SetupDialogState& s)
     {
         return;
     }
-    SetupNetwork& net = s.work.networks[static_cast<std::size_t>(action_net)];
+    SetupNetwork& net = dialog.work.networks[static_cast<std::size_t>(action_net)];
     const auto item = static_cast<std::size_t>(action_item);
     switch (action)
     {
     case Action::kAddInterface:
-        Select(s, SetupSel::kInterfaces, action_net);
-        s.add_request = true; // opened by the page, where the popup lives
+        Select(dialog, SetupSel::kInterfaces, action_net);
+        dialog.add_request = true; // opened by the page, where the popup lives
         break;
     case Action::kDeleteInterface:
         net.interfaces.erase(net.interfaces.begin() + static_cast<std::ptrdiff_t>(item));
-        Select(s, SetupSel::kInterfaces, action_net);
+        Select(dialog, SetupSel::kInterfaces, action_net);
         break;
     case Action::kAddDb:
-        Select(s, SetupSel::kDatabases, action_net);
-        ChooseDatabases(s, action_net);
+        Select(dialog, SetupSel::kDatabases, action_net);
+        ChooseDatabases(dialog, action_net);
         break;
     case Action::kDeleteCanDb:
         net.can_dbs.erase(net.can_dbs.begin() + static_cast<std::ptrdiff_t>(item));
-        Select(s, SetupSel::kDatabases, action_net);
-        SetupRebuildCache(s.work);
+        Select(dialog, SetupSel::kDatabases, action_net);
+        SetupRebuildCache(dialog.work);
         break;
     case Action::kDeleteLinDb:
         net.lin_dbs.erase(net.lin_dbs.begin() + static_cast<std::ptrdiff_t>(item));
-        Select(s, SetupSel::kDatabases, action_net);
-        SetupRebuildCache(s.work);
+        Select(dialog, SetupSel::kDatabases, action_net);
+        SetupRebuildCache(dialog.work);
         break;
     case Action::kReloadDbs:
     {
         std::vector<std::string> errors;
-        if (!SetupReloadDatabases(s.work, &errors))
+        if (!SetupReloadDatabases(dialog.work, &errors))
         {
-            s.message = "Failed to reload: " + errors.front();
+            dialog.message = "Failed to reload: " + errors.front();
         }
         app.setup.generation++; // the CanDbs are shared with app.setup: signal pointers into them died
-        Select(s, SetupSel::kDatabases, action_net);
+        Select(dialog, SetupSel::kDatabases, action_net);
         break;
     }
     case Action::kNone:
@@ -314,29 +314,29 @@ void DrawTree(App& app, SetupDialogState& s)
 }
 
 // Multi-select list of the enumerated interfaces not yet in any network.
-void DrawAddInterfacesPopup(App& app, SetupDialogState& s, SetupNetwork& net)
+void DrawAddInterfacesPopup(App& app, SetupDialogState& dialog, SetupNetwork& net)
 {
     bool open = true;
     if (!ImGui::BeginPopupModal("Add Interfaces", &open, ImGuiWindowFlags_AlwaysAutoResize))
     {
         if (!open) // the title bar's X = Cancel
         {
-            s.add_candidates.clear();
-            s.add_checked.clear();
+            dialog.add_candidates.clear();
+            dialog.add_checked.clear();
         }
         return;
     }
-    if (s.add_candidates.empty() && s.add_checked.empty())
+    if (dialog.add_candidates.empty() && dialog.add_checked.empty())
     {
         for (int i = 0; i < static_cast<int>(app.ifaces.size()); ++i)
         {
-            const Iface& f = app.ifaces[static_cast<std::size_t>(i)];
-            if (!SetupInterfaceUsed(s.work, f.ops->name, f.info.name))
+            const Iface& iface = app.ifaces[static_cast<std::size_t>(i)];
+            if (!SetupInterfaceUsed(dialog.work, iface.ops->name, iface.info.name))
             {
-                s.add_candidates.push_back(i);
+                dialog.add_candidates.push_back(i);
             }
         }
-        s.add_checked.assign(s.add_candidates.size(), 0);
+        dialog.add_checked.assign(dialog.add_candidates.size(), 0);
     }
     if (ImGui::BeginTable("##cand", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                           ImVec2(ImGui::GetFontSize() * 36, ImGui::GetFontSize() * 14)))
@@ -345,24 +345,24 @@ void DrawAddInterfacesPopup(App& app, SetupDialogState& s, SetupNetwork& net)
         ImGui::TableSetupColumn("Driver");
         ImGui::TableSetupColumn("Description");
         ImGui::TableHeadersRow();
-        for (std::size_t k = 0; k < s.add_candidates.size(); ++k)
+        for (std::size_t k = 0; k < dialog.add_candidates.size(); ++k)
         {
-            const Iface& f = app.ifaces[static_cast<std::size_t>(s.add_candidates[k])];
+            const Iface& iface = app.ifaces[static_cast<std::size_t>(dialog.add_candidates[k])];
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(static_cast<int>(k));
-            if (ImGui::Selectable(f.info.name.c_str(), s.add_checked[k] != 0, ImGuiSelectableFlags_SpanAllColumns))
+            if (ImGui::Selectable(iface.info.name.c_str(), dialog.add_checked[k] != 0, ImGuiSelectableFlags_SpanAllColumns))
             {
-                s.add_checked[k] = s.add_checked[k] ? 0 : 1;
+                dialog.add_checked[k] = dialog.add_checked[k] ? 0 : 1;
             }
-            VimYankTableRow({{.label = "Device", .text = f.info.name}, {.label = "Driver", .text = f.ops->name},
-                                {.label = "Description", .text = f.info.details}},
+            VimYankTableRow({{.label = "Device", .text = iface.info.name}, {.label = "Driver", .text = iface.ops->name},
+                                {.label = "Description", .text = iface.info.details}},
                                true);
             ImGui::PopID();
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(f.ops->name);
+            ImGui::TextUnformatted(iface.ops->name);
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(f.info.details.c_str());
+            ImGui::TextUnformatted(iface.info.details.c_str());
         }
         VimYankEndTable();
     }
@@ -370,22 +370,22 @@ void DrawAddInterfacesPopup(App& app, SetupDialogState& s, SetupNetwork& net)
     ImGui::SameLine();
     if (ok || ImGui::Button("Cancel", ImVec2(ImGui::GetFontSize() * 6, 0)) || ImGui::Shortcut(ImGuiKey_Escape))
     {
-        for (std::size_t k = 0; ok && k < s.add_candidates.size(); ++k)
+        for (std::size_t k = 0; ok && k < dialog.add_candidates.size(); ++k)
         {
-            if (s.add_checked[k])
+            if (dialog.add_checked[k])
             {
-                const Iface& f = app.ifaces[static_cast<std::size_t>(s.add_candidates[k])];
-                net.interfaces.push_back({.driver = f.ops->name, .name = f.info.name, .bus_type = f.info.bus_type});
+                const Iface& iface = app.ifaces[static_cast<std::size_t>(dialog.add_candidates[k])];
+                net.interfaces.push_back({.driver = iface.ops->name, .name = iface.info.name, .bus_type = iface.info.bus_type});
             }
         }
-        s.add_candidates.clear();
-        s.add_checked.clear();
+        dialog.add_candidates.clear();
+        dialog.add_checked.clear();
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
 }
 
-void DrawInterfacesPage(App& app, SetupDialogState& s, SetupNetwork& net)
+void DrawInterfacesPage(App& app, SetupDialogState& dialog, SetupNetwork& net)
 {
     ImGui::TextUnformatted("Interfaces assigned to this network:");
     if (ImGui::BeginTable("##ifs", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
@@ -402,9 +402,9 @@ void DrawInterfacesPage(App& app, SetupDialogState& s, SetupNetwork& net)
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(i);
-            if (ImGui::Selectable(intf.name.c_str(), s.row == i, ImGuiSelectableFlags_SpanAllColumns))
+            if (ImGui::Selectable(intf.name.c_str(), dialog.row == i, ImGuiSelectableFlags_SpanAllColumns))
             {
-                s.row = i;
+                dialog.row = i;
             }
             VimYankTableRow({{.label = "Device", .text = intf.name}, {.label = "Driver", .text = intf.driver},
                                 {.label = "Bitrate", .text = std::to_string(intf.bus_type == BusType::kLin ? intf.lin_baudrate : intf.bitrate)}},
@@ -422,19 +422,19 @@ void DrawInterfacesPage(App& app, SetupDialogState& s, SetupNetwork& net)
         }
         VimYankEndTable();
     }
-    if (ImGui::Button("Add Interface...") || s.add_request)
+    if (ImGui::Button("Add Interface...") || dialog.add_request)
     {
-        s.add_request = false;
-        s.add_candidates.clear();
-        s.add_checked.clear();
+        dialog.add_request = false;
+        dialog.add_candidates.clear();
+        dialog.add_checked.clear();
         ImGui::OpenPopup("Add Interfaces");
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(s.row < 0 || s.row >= static_cast<int>(net.interfaces.size()));
+    ImGui::BeginDisabled(dialog.row < 0 || dialog.row >= static_cast<int>(net.interfaces.size()));
     if (ImGui::Button("Remove Interface"))
     {
-        net.interfaces.erase(net.interfaces.begin() + s.row);
-        s.row = -1;
+        net.interfaces.erase(net.interfaces.begin() + dialog.row);
+        dialog.row = -1;
     }
     ImGui::EndDisabled();
     if (kSocketcanAvailable)
@@ -442,10 +442,10 @@ void DrawInterfacesPage(App& app, SetupDialogState& s, SetupNetwork& net)
         ImGui::SameLine();
     }
     DrawNewVcanButton(app); // then "Add Interface..." picks it up
-    DrawAddInterfacesPopup(app, s, net);
+    DrawAddInterfacesPopup(app, dialog, net);
 }
 
-void DrawDatabasesPage(App& app, SetupDialogState& s, SetupNetwork& net)
+void DrawDatabasesPage(App& app, SetupDialogState& dialog, SetupNetwork& net)
 {
     const int can_count = static_cast<int>(net.can_dbs.size());
     const int total = can_count + static_cast<int>(net.lin_dbs.size());
@@ -462,9 +462,9 @@ void DrawDatabasesPage(App& app, SetupDialogState& s, SetupNetwork& net)
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(i);
-            if (ImGui::Selectable(FileName(path).c_str(), s.row == i, ImGuiSelectableFlags_SpanAllColumns))
+            if (ImGui::Selectable(FileName(path).c_str(), dialog.row == i, ImGuiSelectableFlags_SpanAllColumns))
             {
-                s.row = i;
+                dialog.row = i;
             }
             VimYankTableRow({{.label = "Filename", .text = FileName(path)}, {.label = "Path", .text = path}}, true);
             ImGui::PopID();
@@ -475,39 +475,39 @@ void DrawDatabasesPage(App& app, SetupDialogState& s, SetupNetwork& net)
     }
     if (ImGui::Button("Add Database..."))
     {
-        ChooseDatabases(s, s.net);
+        ChooseDatabases(dialog, dialog.net);
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(s.row < 0 || s.row >= total);
+    ImGui::BeginDisabled(dialog.row < 0 || dialog.row >= total);
     if (ImGui::Button("Remove Database"))
     {
-        if (s.row < can_count)
+        if (dialog.row < can_count)
         {
-            net.can_dbs.erase(net.can_dbs.begin() + s.row);
+            net.can_dbs.erase(net.can_dbs.begin() + dialog.row);
         }
         else
         {
-            net.lin_dbs.erase(net.lin_dbs.begin() + (s.row - can_count));
+            net.lin_dbs.erase(net.lin_dbs.begin() + (dialog.row - can_count));
         }
-        s.row = -1;
-        SetupRebuildCache(s.work);
+        dialog.row = -1;
+        SetupRebuildCache(dialog.work);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Reload DBC"))
     {
         std::vector<std::string> errors;
-        if (!SetupReloadDatabases(s.work, &errors))
+        if (!SetupReloadDatabases(dialog.work, &errors))
         {
-            s.message = "Failed to reload: " + errors.front();
+            dialog.message = "Failed to reload: " + errors.front();
         }
         app.setup.generation++; // the CanDbs are shared with app.setup: signal pointers into them died
     }
 }
 
-void DrawPageWidgets(App& app, SetupDialogState& s, SetupNetwork& net)
+void DrawPageWidgets(App& app, SetupDialogState& dialog, SetupNetwork& net)
 {
-    switch (s.sel)
+    switch (dialog.sel)
     {
     case SetupSel::kNetwork:
         ImGui::TextUnformatted("Network name:");
@@ -515,27 +515,27 @@ void DrawPageWidgets(App& app, SetupDialogState& s, SetupNetwork& net)
         ImGui::InputText("##name", &net.name);
         break;
     case SetupSel::kInterfaces:
-        DrawInterfacesPage(app, s, net);
+        DrawInterfacesPage(app, dialog, net);
         break;
     case SetupSel::kDatabases:
     case SetupSel::kCanDb:
     case SetupSel::kLinDb:
-        DrawDatabasesPage(app, s, net);
+        DrawDatabasesPage(app, dialog, net);
         break;
     case SetupSel::kInterface:
     {
-        if (s.item < 0 || s.item >= static_cast<int>(net.interfaces.size()))
+        if (dialog.item < 0 || dialog.item >= static_cast<int>(net.interfaces.size()))
         {
             break;
         }
-        SetupInterface& intf = net.interfaces[static_cast<std::size_t>(s.item)];
+        SetupInterface& intf = net.interfaces[static_cast<std::size_t>(dialog.item)];
         const int idx = IfacesFind(app.ifaces, intf.driver, intf.name);
         static const IfaceInfo kUnavailable{.details = "(interface not available)"};
         const Iface* iface = idx >= 0 ? &app.ifaces[static_cast<std::size_t>(idx)] : nullptr;
         const IfaceInfo& info = iface ? iface->info : kUnavailable;
         if (intf.bus_type == BusType::kLin)
         {
-            DrawLinSetupPage(info, net, intf, s.frame_defaults);
+            DrawLinSetupPage(info, net, intf, dialog.frame_defaults);
         }
         else
         {
@@ -548,32 +548,32 @@ void DrawPageWidgets(App& app, SetupDialogState& s, SetupNetwork& net)
     }
 }
 
-void DrawPage(App& app, SetupDialogState& s)
+void DrawPage(App& app, SetupDialogState& dialog)
 {
-    if (s.net < 0 || s.net >= static_cast<int>(s.work.networks.size()))
+    if (dialog.net < 0 || dialog.net >= static_cast<int>(dialog.work.networks.size()))
     {
         return;
     }
-    SetupNetwork& net = s.work.networks[static_cast<std::size_t>(s.net)];
+    SetupNetwork& net = dialog.work.networks[static_cast<std::size_t>(dialog.net)];
     // Ids per network and item: a field still active when the tree selects another network
     // would otherwise write its buffer into that one (same "##name" id).
-    ImGui::PushID(s.net);
-    ImGui::PushID(s.item);
-    DrawPageWidgets(app, s, net);
+    ImGui::PushID(dialog.net);
+    ImGui::PushID(dialog.item);
+    DrawPageWidgets(app, dialog, net);
     ImGui::PopID();
     ImGui::PopID();
 }
 
 } // namespace
 
-void SetupDialogOpen(App& app, SetupDialogState& s)
+void SetupDialogOpen(App& app, SetupDialogState& dialog)
 {
-    s.work = app.setup;
+    dialog.work = app.setup;
 #ifdef __linux__ // SocketCAN only there
     // Without root SocketCAN interfaces default to "configured by OS", as in the Qt build.
     if (geteuid() != 0)
     {
-        for (auto& net : s.work.networks)
+        for (auto& net : dialog.work.networks)
         {
             for (auto& intf : net.interfaces)
             {
@@ -585,17 +585,17 @@ void SetupDialogOpen(App& app, SetupDialogState& s)
         }
     }
 #endif
-    Select(s, s.work.networks.empty() ? SetupSel::kNone : SetupSel::kNetwork, s.work.networks.empty() ? -1 : 0);
-    s.message.clear();
-    s.open_request = true;
+    Select(dialog, dialog.work.networks.empty() ? SetupSel::kNone : SetupSel::kNetwork, dialog.work.networks.empty() ? -1 : 0);
+    dialog.message.clear();
+    dialog.open_request = true;
 }
 
-void DrawSetupDialog(App& app, SetupDialogState& s)
+void DrawSetupDialog(App& app, SetupDialogState& dialog)
 {
-    if (s.open_request)
+    if (dialog.open_request)
     {
         ImGui::OpenPopup("Measurement Setup");
-        s.open_request = false;
+        dialog.open_request = false;
     }
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowSize(ImVec2(em * 60, em * 36), ImGuiCond_Appearing);
@@ -606,62 +606,62 @@ void DrawSetupDialog(App& app, SetupDialogState& s)
     }
     const float footer = ImGui::GetFrameHeightWithSpacing() * 2;
     ImGui::BeginChild("##left", ImVec2(em * 16, -footer), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
-    DrawTree(app, s);
+    DrawTree(app, dialog);
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("##page", ImVec2(0, -footer), ImGuiChildFlags_Borders);
-    DrawPage(app, s);
+    DrawPage(app, dialog);
     ImGui::EndChild();
-    if (const auto files = FileDialogDraw(s.db_dialog);
-        !files.empty() && s.db_net >= 0 && s.db_net < static_cast<int>(s.work.networks.size()))
+    if (const auto files = FileDialogDraw(dialog.db_dialog);
+        !files.empty() && dialog.db_net >= 0 && dialog.db_net < static_cast<int>(dialog.work.networks.size()))
     {
-        AddDatabases(s, s.work.networks[static_cast<std::size_t>(s.db_net)], files);
+        AddDatabases(dialog, dialog.work.networks[static_cast<std::size_t>(dialog.db_net)], files);
     }
 
     if (ImGui::Button("Add Network"))
     {
         std::string name;
-        for (int i = 1; name.empty() || SetupFindNetwork(s.work, name); ++i)
+        for (int i = 1; name.empty() || SetupFindNetwork(dialog.work, name); ++i)
         {
             name = std::format("Network {}", i);
         }
-        s.work.networks.push_back({.name = name});
-        Select(s, SetupSel::kNetwork, static_cast<int>(s.work.networks.size()) - 1);
+        dialog.work.networks.push_back({.name = name});
+        Select(dialog, SetupSel::kNetwork, static_cast<int>(dialog.work.networks.size()) - 1);
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(s.sel != SetupSel::kNetwork);
+    ImGui::BeginDisabled(dialog.sel != SetupSel::kNetwork);
     if (ImGui::Button("Remove Network"))
     {
-        s.work.networks.erase(s.work.networks.begin() + s.net);
-        SetupRebuildCache(s.work);
-        Select(s, SetupSel::kNone, -1);
+        dialog.work.networks.erase(dialog.work.networks.begin() + dialog.net);
+        SetupRebuildCache(dialog.work);
+        Select(dialog, SetupSel::kNone, -1);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Refresh"))
     {
-        IfacesDefaultSetup(app.ifaces, s.work); // the Qt "refresh networks": one network per interface
-        Select(s, s.work.networks.empty() ? SetupSel::kNone : SetupSel::kNetwork, s.work.networks.empty() ? -1 : 0);
+        IfacesDefaultSetup(app.ifaces, dialog.work); // the Qt "refresh networks": one network per interface
+        Select(dialog, dialog.work.networks.empty() ? SetupSel::kNone : SetupSel::kNetwork, dialog.work.networks.empty() ? -1 : 0);
     }
-    if (!s.message.empty())
+    if (!dialog.message.empty())
     {
         ImGui::SameLine();
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", s.message.c_str());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ThemeTextColor(ThemeText::kError)), "%s", dialog.message.c_str());
     }
 
-    const float bw = em * 6;
-    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - bw * 2 - ImGui::GetStyle().ItemSpacing.x);
-    if (ImGui::Button("OK", ImVec2(bw, 0)))
+    const float button_width = em * 6;
+    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - button_width * 2 - ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::Button("OK", ImVec2(button_width, 0)))
     {
-        app.setup = std::move(s.work);
+        app.setup = std::move(dialog.work);
         SetupRebuildCache(app.setup); // bumps generation past the copy's: consumers re-resolve
-        s.work = {};
+        dialog.work = {};
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(bw, 0)) || ImGui::Shortcut(ImGuiKey_Escape))
+    if (ImGui::Button("Cancel", ImVec2(button_width, 0)) || ImGui::Shortcut(ImGuiKey_Escape))
     {
-        s.work = {};
+        dialog.work = {};
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -670,49 +670,49 @@ void DrawSetupDialog(App& app, SetupDialogState& s)
 CanTimingLists CanSetupSnap(const IfaceInfo& info, SetupInterface& intf)
 {
     CanTimingLists lists;
-    const auto& t = info.bitrates;
-    if (t.empty())
+    const auto& timings = info.bitrates;
+    if (timings.empty())
     {
         return lists;
     }
-    const auto snap = [](unsigned& v, const std::vector<unsigned>& values)
+    const auto snap = [](unsigned& value, const std::vector<unsigned>& values)
     {
-        if (!values.empty() && !Contains(values, v))
+        if (!values.empty() && !Contains(values, value))
         {
-            v = values.front();
+            value = values.front();
         }
     };
-    lists.bitrates = TimingValues(t, [](const CanTiming&) { return true; }, [](const CanTiming& c) { return c.bitrate; });
+    lists.bitrates = TimingValues(timings, [](const CanTiming&) { return true; }, [](const CanTiming& c) { return c.bitrate; });
     snap(intf.bitrate, lists.bitrates);
-    lists.sample_points = TimingValues(t, [&](const CanTiming& c) { return c.bitrate == intf.bitrate; },
+    lists.sample_points = TimingValues(timings, [&](const CanTiming& c) { return c.bitrate == intf.bitrate; },
                                         [](const CanTiming& c) { return c.sample_point; });
     snap(intf.sample_point, lists.sample_points);
-    lists.fd_bitrates = TimingValues(t, [&](const CanTiming& c) { return c.bitrate == intf.bitrate && c.bitrate_fd > 0; },
+    lists.fd_bitrates = TimingValues(timings, [&](const CanTiming& c) { return c.bitrate == intf.bitrate && c.bitrate_fd > 0; },
                                       [](const CanTiming& c) { return c.bitrate_fd; });
     if (!Contains(lists.fd_bitrates, intf.fd_bitrate))
     {
         intf.fd_bitrate = lists.fd_bitrates.empty() ? 0 : lists.fd_bitrates.front();
     }
-    lists.fd_sample_points = TimingValues(t, [&](const CanTiming& c) { return c.bitrate_fd == intf.fd_bitrate; },
-                                           [](const CanTiming& c) { return c.sample_point_fd; });
+    lists.fd_sample_points = TimingValues(timings, [&](const CanTiming& c) { return c.bitrate_fd == intf.fd_bitrate; },
+                                           [](const CanTiming& can_timing) { return can_timing.sample_point_fd; });
     snap(intf.fd_sample_point, lists.fd_sample_points);
     intf.can_fd = intf.fd_bitrate > 0 || intf.is_custom_fd_bitrate;
     return lists;
 }
 
-uint32_t CustomBitrateClamp(uint32_t v) noexcept
+uint32_t CustomBitrateClamp(uint32_t value) noexcept
 {
-    const uint32_t div = std::max<uint32_t>((v >> 16) & 0xFF, 1);
-    const uint32_t seg1 = std::max<uint32_t>((v >> 8) & 0xFF, 2);
-    const uint32_t seg2 = std::clamp<uint32_t>(v & 0xFF, 2, 128);
+    const uint32_t div = std::max<uint32_t>((value >> 16) & 0xFF, 1);
+    const uint32_t seg1 = std::max<uint32_t>((value >> 8) & 0xFF, 2);
+    const uint32_t seg2 = std::clamp<uint32_t>(value & 0xFF, 2, 128);
     return div << 16 | seg1 << 8 | seg2;
 }
 
-uint32_t CustomFdBitrateClamp(uint32_t v) noexcept
+uint32_t CustomFdBitrateClamp(uint32_t value) noexcept
 {
-    const uint32_t div = std::clamp<uint32_t>((v >> 16) & 0xFF, 1, 32);
-    const uint32_t seg1 = std::clamp<uint32_t>((v >> 8) & 0xFF, 1, 32);
-    const uint32_t seg2 = std::clamp<uint32_t>(v & 0xFF, 1, 16);
+    const uint32_t div = std::clamp<uint32_t>((value >> 16) & 0xFF, 1, 32);
+    const uint32_t seg1 = std::clamp<uint32_t>((value >> 8) & 0xFF, 1, 32);
+    const uint32_t seg2 = std::clamp<uint32_t>(value & 0xFF, 1, 16);
     return div << 16 | seg1 << 8 | seg2;
 }
 
@@ -751,10 +751,10 @@ void DrawCanSetupPage(const IfaceInfo& info, SetupInterface& intf)
         intf.configure = !by_os;
     }
     ImGui::EndDisabled();
-    const auto option = [&](const char* label, bool& v, uint32_t cap)
+    const auto option = [&](const char* label, bool& flag, uint32_t cap)
     {
         ImGui::BeginDisabled(!intf.configure || !Has(caps, cap));
-        ImGui::Checkbox(label, &v);
+        ImGui::Checkbox(label, &flag);
         ImGui::EndDisabled();
     };
     option("Bus Monitoring Mode (Listen Only)", intf.listen_only, iface_cap::kListenOnly);
@@ -782,11 +782,11 @@ void LinSetupApplyLdf(const LinDb& db, SetupInterface& intf)
     intf.lin_baudrate = static_cast<unsigned>(db.speed_bps);
     intf.lin_timebase_ms = static_cast<uint8_t>(std::clamp(db.master_timebase_ms, 0.0, 255.0));
     intf.lin_jitter_us = static_cast<uint16_t>(std::clamp(db.master_jitter_ms * 1000.0, 0.0, 65535.0));
-    for (const auto& [name, v] : kVersions)
+    for (const auto& [name, version] : kVersions)
     {
         if (db.protocol_version == name)
         {
-            intf.lin_protocol = v;
+            intf.lin_protocol = version;
         }
     }
 }
@@ -794,7 +794,7 @@ void LinSetupApplyLdf(const LinDb& db, SetupInterface& intf)
 namespace
 {
 
-void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInterface& intf, LinFrameDefaultsState& fd)
+void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInterface& intf, LinFrameDefaultsState& lin_frame_defaults)
 {
     InterfaceHeader(info, intf);
     const bool cap_master = Has(info.capabilities, iface_cap::kLinMaster);
@@ -827,8 +827,8 @@ void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInter
     {
         LinSetupApplyLdf(*db, intf); // first visit or a stale path: take the LDF's settings
     }
-    const float w = ImGui::GetFontSize() * 12;
-    ImGui::SetNextItemWidth(w);
+    const float combo_width = ImGui::GetFontSize() * 12;
+    ImGui::SetNextItemWidth(combo_width);
     if (ImGui::BeginCombo("LDF File", db ? FileName(db->path).c_str() : ""))
     {
         for (int i = 0; i < static_cast<int>(net.lin_dbs.size()); ++i)
@@ -850,12 +850,12 @@ void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInter
     {
         bauds.push_back(intf.lin_baudrate);
     }
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(combo_width);
     ValueCombo("Baud Rate", intf.lin_baudrate, bauds, BitrateStr);
 
     static constexpr const char* kProtocols[] = {"LIN 1.3", "LIN 2.0", "LIN 2.1", "LIN 2.2", "LIN 2.2A"};
     int proto = std::clamp(static_cast<int>(intf.lin_protocol), 0, 4);
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(combo_width);
     if (ImGui::Combo("Protocol Version", &proto, kProtocols, 5))
     {
         intf.lin_protocol = static_cast<LinProtocolVersion>(proto);
@@ -873,7 +873,7 @@ void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInter
         intf.lin_schedule_table = it->name;
         intf.lin_schedule_table_index = static_cast<uint8_t>(it - tables.begin());
     }
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(combo_width);
     if (ImGui::BeginCombo("Schedule Table", intf.lin_schedule_table.c_str()))
     {
         for (std::size_t i = 0; db && i < db->schedule_tables.size(); ++i)
@@ -962,14 +962,14 @@ void DrawLinSetupPage(const IfaceInfo& info, const SetupNetwork& net, SetupInter
     ImGui::SameLine();
     if (ImGui::Button("Configure...") && db)
     {
-        fd.node = slave ? intf.lin_slave_node : db->master_node;
-        fd.frame = 0;
-        fd.open_request = true;
+        lin_frame_defaults.node = slave ? intf.lin_slave_node : db->master_node;
+        lin_frame_defaults.frame = 0;
+        lin_frame_defaults.open_request = true;
     }
     ImGui::EndDisabled();
     if (db)
     {
-        DrawLinFrameDefaults(*db, intf, fd);
+        DrawLinFrameDefaults(*db, intf, lin_frame_defaults);
     }
 }
 
@@ -1016,11 +1016,11 @@ void DrawLinFrameDefaults(const LinDb& db, SetupInterface& intf, LinFrameDefault
         return;
     }
     std::vector<const LinFrame*> frames;
-    for (const auto& [id, f] : db.frames)
+    for (const auto& [id, lin_frame] : db.frames)
     {
-        if (fd.node.empty() || f.publisher == fd.node)
+        if (fd.node.empty() || lin_frame.publisher == fd.node)
         {
-            frames.push_back(&f);
+            frames.push_back(&lin_frame);
         }
     }
     fd.frame = frames.empty() ? 0 : std::clamp(fd.frame, 0, static_cast<int>(frames.size()) - 1);
@@ -1112,7 +1112,7 @@ void DrawLinFrameDefaults(const LinDb& db, SetupInterface& intf, LinFrameDefault
 
 bool SetupInterfaceUsed(const Setup& setup, std::string_view driver, std::string_view name)
 {
-    return std::ranges::any_of(setup.networks, [&](const SetupNetwork& n)
-                               { return std::ranges::any_of(n.interfaces, [&](const SetupInterface& si)
-                                                            { return si.driver == driver && si.name == name; }); });
+    return std::ranges::any_of(setup.networks, [&](const SetupNetwork& network)
+                               { return std::ranges::any_of(network.interfaces, [&](const SetupInterface& setup_interface)
+                                                            { return setup_interface.driver == driver && setup_interface.name == name; }); });
 }

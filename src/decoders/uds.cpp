@@ -99,27 +99,27 @@ void FillOut(ProtocolMessage& out, std::vector<uint8_t> payload, std::vector<Bus
 
 } // namespace
 
-DecodeStatus UdsDecode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus UdsDecode(UdsDecoder& decoder, const BusMessage& frame, ProtocolMessage& out)
 {
     // Extended addressing (CPAC internal bus, some gateways) leads every frame with an address
     // byte; the LIN diagnostic path passes a synthetic LIN frame that already has its NAD stripped,
     // so it never gets the offset.
-    const int ae = (d.addr_ext && frame.type == BusType::kCan) ? 1 : 0;
-    const int len = std::min<int>(frame.len, kBusMaxDataBytes) - ae;
+    const int addr_ext_bytes = (decoder.addr_ext && frame.type == BusType::kCan) ? 1 : 0;
+    const int len = std::min<int>(frame.len, kBusMaxDataBytes) - addr_ext_bytes;
     if (IsErrorFrame(frame) || HasFlag(frame, bus_flag::kRtr) || len < 1)
     {
         return DecodeStatus::kIgnored;
     }
 
-    const uint8_t* b = frame.data.data() + ae;
-    const uint8_t type = (b[0] >> 4) & 0x0F;
-    const uint8_t ae_byte = ae ? frame.data[0] : 0;
+    const uint8_t* payload = frame.data.data() + addr_ext_bytes;
+    const uint8_t type = (payload[0] >> 4) & 0x0F;
+    const uint8_t ae_byte = addr_ext_bytes ? frame.data[0] : 0;
     const uint64_t key = SessionKey(frame, ae_byte);
 
     if (HasFlag(frame, bus_flag::kExtended))
     {
-        const uint8_t pf = (frame.id >> 16) & 0xFF;
-        if (pf == 0xEC || pf == 0xEB) // J1939 TP.CM or TP.DT
+        const uint8_t pdu_format = (frame.id >> 16) & 0xFF;
+        if (pdu_format == 0xEC || pdu_format == 0xEB) // J1939 TP.CM or TP.DT
         {
             return DecodeStatus::kIgnored;
         }
@@ -127,98 +127,98 @@ DecodeStatus UdsDecode(UdsDecoder& d, const BusMessage& frame, ProtocolMessage& 
 
     if (type == 0) // Single Frame
     {
-        int size = b[0] & 0x0F;
+        int size = payload[0] & 0x0F;
         int offset = 1;
 
         // ISO 15765-2:2016 CAN FD long single frame: size nibble == 0
         if (size == 0 && len > 1)
         {
-            size = b[1];
+            size = payload[1];
             offset = 2;
         }
 
         if (size > 0 && offset + size <= len)
         {
-            if (!IsValidSid(b[offset]))
+            if (!IsValidSid(payload[offset]))
             {
                 return DecodeStatus::kIgnored;
             }
-            FillOut(out, {b + offset, b + offset + size}, {frame}, frame);
-            if (ae)
+            FillOut(out, {payload + offset, payload + offset + size}, {frame}, frame);
+            if (addr_ext_bytes)
             {
                 out.metadata["Address Extension"] = ae_byte;
             }
-            d.sessions.erase(key);
+            decoder.sessions.erase(key);
             return DecodeStatus::kCompleted;
         }
     }
     else if (type == 1) // First Frame
     {
-        int size = ((b[0] & 0x0F) << 8) | b[1];
+        int size = ((payload[0] & 0x0F) << 8) | payload[1];
         int offset = 2;
 
         // ISO 15765-2:2016 CAN FD long first frame: 12-bit size field == 0
         if (size == 0 && len >= 6)
         {
             // ponytail: sizes >= 2^31 wrap negative like the Qt version did; ISO-TP never gets there. uint32_t size if a spec ever allows it.
-            size = static_cast<int>((static_cast<uint32_t>(b[2]) << 24) | (static_cast<uint32_t>(b[3]) << 16)
-                                    | (static_cast<uint32_t>(b[4]) << 8) | b[5]);
+            size = static_cast<int>((static_cast<uint32_t>(payload[2]) << 24) | (static_cast<uint32_t>(payload[3]) << 16)
+                                    | (static_cast<uint32_t>(payload[4]) << 8) | payload[5]);
             offset = 6;
         }
 
         // Require at least the SID byte to be present before opening a session.
-        if (offset >= len || !IsValidSid(b[offset]))
+        if (offset >= len || !IsValidSid(payload[offset]))
         {
             return DecodeStatus::kIgnored;
         }
 
-        auto& s = d.sessions[key];
-        s.data.assign(b + offset, b + len);
-        s.expected_size = size;
-        s.next_sn = 1;
-        s.frames.assign(1, frame);
+        auto& session = decoder.sessions[key];
+        session.data.assign(payload + offset, payload + len);
+        session.expected_size = size;
+        session.next_sn = 1;
+        session.frames.assign(1, frame);
         return DecodeStatus::kConsumed;
     }
     else if (type == 2) // Consecutive Frame
     {
-        const auto it = d.sessions.find(key);
-        if (it != d.sessions.end())
+        const auto it = decoder.sessions.find(key);
+        if (it != decoder.sessions.end())
         {
-            auto& s = it->second;
-            if ((b[0] & 0x0F) != s.next_sn)
+            auto& isotp_session = it->second;
+            if ((payload[0] & 0x0F) != isotp_session.next_sn)
             {
-                d.sessions.erase(it);
+                decoder.sessions.erase(it);
                 return DecodeStatus::kIgnored;
             }
 
-            s.frames.push_back(frame);
-            for (int i = 1; i < len && static_cast<int>(s.data.size()) < s.expected_size; ++i)
+            isotp_session.frames.push_back(frame);
+            for (int i = 1; i < len && static_cast<int>(isotp_session.data.size()) < isotp_session.expected_size; ++i)
             {
-                s.data.push_back(b[i]);
+                isotp_session.data.push_back(payload[i]);
             }
-            s.next_sn = (s.next_sn + 1) % 16;
+            isotp_session.next_sn = (isotp_session.next_sn + 1) % 16;
 
-            if (static_cast<int>(s.data.size()) < s.expected_size)
+            if (static_cast<int>(isotp_session.data.size()) < isotp_session.expected_size)
             {
                 return DecodeStatus::kConsumed;
             }
-            if (s.data.empty())
+            if (isotp_session.data.empty())
             {
-                d.sessions.erase(it);
+                decoder.sessions.erase(it);
                 return DecodeStatus::kIgnored;
             }
-            FillOut(out, std::move(s.data), std::move(s.frames), frame);
-            if (ae)
+            FillOut(out, std::move(isotp_session.data), std::move(isotp_session.frames), frame);
+            if (addr_ext_bytes)
             {
                 out.metadata["Address Extension"] = ae_byte;
             }
-            d.sessions.erase(it);
+            decoder.sessions.erase(it);
             return DecodeStatus::kCompleted;
         }
     }
     else if (type == 3) // Flow Control: only consumed while a session is active
     {
-        return d.sessions.contains(key) ? DecodeStatus::kConsumed : DecodeStatus::kIgnored;
+        return decoder.sessions.contains(key) ? DecodeStatus::kConsumed : DecodeStatus::kIgnored;
     }
 
     return DecodeStatus::kIgnored;

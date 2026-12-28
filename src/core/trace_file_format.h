@@ -84,7 +84,7 @@ inline constexpr std::array<TraceFileFormat, 7> kTraceFileFormats = {
     }
     // ponytail: trim duplicates core/text.h; including it here clashes with ui/replay.cpp's iequals until T70.
     std::string key(name.substr(first, name.find_last_not_of(kSpace) - first + 1));
-    std::ranges::transform(key, key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(key, key.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
 
     if (key == "candump" || key == "log")                  { return TraceFileFormat::kCanDump; }
     if (key == "asc" || key == "vector_asc")               { return TraceFileFormat::kVectorAsc; }

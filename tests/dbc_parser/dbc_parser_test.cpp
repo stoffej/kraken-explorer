@@ -131,18 +131,18 @@ TEST_CASE("motorola start bit is converted")
         {7, 0}, {0, 7}, {11, 12}, {23, 16}, {18, 21}, {39, 32}, {52, 51}, {63, 56},
     };
 
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.dbc_start_bit);
+        CAPTURE(row.dbc_start_bit);
         CanDb db;
         REQUIRE(Parse(std::format(R"(BO_ 100 M: 8 ECU_A
  SG_ Sig : {}|1@0+ (1,0) [0|1] "" ECU_B
-)", r.dbc_start_bit), db));
+)", row.dbc_start_bit), db));
 
         const CanDbSignal* sig = Signal(db, 100, "Sig");
         REQUIRE(sig != nullptr);
         CHECK(sig->big_endian);
-        CHECK(sig->start_bit == r.expected_internal);
+        CHECK(sig->start_bit == row.expected_internal);
     }
 }
 
@@ -236,10 +236,10 @@ TEST_CASE("parses multiplexer")
     CHECK_FALSE(a->is_muxer);
     CHECK(a->mux_value == 0u);
 
-    const CanDbSignal* b = CanDbFindSignal(*msg, "ValueB");
-    REQUIRE(b != nullptr);
-    CHECK(b->is_muxed);
-    CHECK(b->mux_value == 1u);
+    const CanDbSignal* signal = CanDbFindSignal(*msg, "ValueB");
+    REQUIRE(signal != nullptr);
+    CHECK(signal->is_muxed);
+    CHECK(signal->mux_value == 1u);
 }
 
 TEST_CASE("parses value table")
@@ -458,13 +458,13 @@ SIG_VALTYPE_ 257 Missing : 2;
 
     const CanDbSignal* intel_f = Signal(db, 256, "IntelF");
     const CanDbSignal* moto_f = Signal(db, 256, "MotoF");
-    const CanDbSignal* d = Signal(db, 257, "D");
+    const CanDbSignal* signal = Signal(db, 257, "D");
     REQUIRE(intel_f != nullptr);
     REQUIRE(moto_f != nullptr);
-    REQUIRE(d != nullptr);
+    REQUIRE(signal != nullptr);
     CHECK(intel_f->value_type == SignalValueType::kFloat32);
     CHECK(moto_f->value_type == SignalValueType::kFloat32);
-    CHECK(d->value_type == SignalValueType::kFloat64);
+    CHECK(signal->value_type == SignalValueType::kFloat64);
     CHECK(Signal(db, 256, "Short")->value_type == SignalValueType::kInteger);   // 16 bit: warned, integer
 
     BusMessage f{.id = 256};
@@ -480,10 +480,10 @@ SIG_VALTYPE_ 257 Missing : 2;
     CanSignalInjectPhysical(*moto_f, enc, -273.15);
     CHECK(std::ranges::equal(std::span(enc.data).first(8), kFBytes));
 
-    BusMessage dm{.id = 257};
-    SetLength(dm, 8);
-    CanSignalInjectPhysical(*d, dm, 1e10);
+    BusMessage message{.id = 257};
+    SetLength(message, 8);
+    CanSignalInjectPhysical(*signal, message, 1e10);
     constexpr std::array<uint8_t, 8> kDBytes{0x00, 0x00, 0x00, 0x20, 0x5f, 0xa0, 0x02, 0x42};
-    CHECK(std::ranges::equal(std::span(dm.data).first(8), kDBytes));
-    CHECK(CanSignalExtractPhysical(*d, dm) == 1e10);
+    CHECK(std::ranges::equal(std::span(message.data).first(8), kDBytes));
+    CHECK(CanSignalExtractPhysical(*signal, message) == 1e10);
 }

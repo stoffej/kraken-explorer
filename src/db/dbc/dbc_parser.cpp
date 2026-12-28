@@ -80,41 +80,41 @@ struct DbcCursor
 };
 
 // QChar::isSpace() over Latin-1.
-[[nodiscard]] bool IsSpace(unsigned char c) noexcept
+[[nodiscard]] bool IsSpace(unsigned char character) noexcept
 {
-    return c == ' ' || (c >= '\t' && c <= '\r') || c == 0x85 || c == 0xA0;
+    return character == ' ' || (character >= '\t' && character <= '\r') || character == 0x85 || character == 0xA0;
 }
 
 [[nodiscard]] bool IsDigit(unsigned char c) noexcept { return c >= '0' && c <= '9'; }
 
-[[nodiscard]] bool IsIdStart(unsigned char c) noexcept
+[[nodiscard]] bool IsIdStart(unsigned char character) noexcept
 {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+    return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || character == '_';
 }
 
 // Full match of ^\d+(\.\d*)?([eE][-+]?\d*)?$ - the number token grows while this holds.
-[[nodiscard]] bool IsNumberText(std::string_view s) noexcept
+[[nodiscard]] bool IsNumberText(std::string_view text) noexcept
 {
     size_t i = 0;
-    while (i < s.size() && IsDigit(s[i])) { ++i; }
+    while (i < text.size() && IsDigit(text[i])) { ++i; }
     if (i == 0) { return false; }
-    if (i < s.size() && s[i] == '.')
+    if (i < text.size() && text[i] == '.')
     {
         ++i;
-        while (i < s.size() && IsDigit(s[i])) { ++i; }
+        while (i < text.size() && IsDigit(text[i])) { ++i; }
     }
-    if (i < s.size() && (s[i] == 'E' || s[i] == 'e'))
+    if (i < text.size() && (text[i] == 'E' || text[i] == 'e'))
     {
         ++i;
-        if (i < s.size() && (s[i] == '-' || s[i] == '+')) { ++i; }
-        while (i < s.size() && IsDigit(s[i])) { ++i; }
+        if (i < text.size() && (text[i] == '-' || text[i] == '+')) { ++i; }
+        while (i < text.size() && IsDigit(text[i])) { ++i; }
     }
-    return i == s.size();
+    return i == text.size();
 }
 
-[[nodiscard]] uint32_t SingleCharType(unsigned char c) noexcept
+[[nodiscard]] uint32_t SingleCharType(unsigned char character) noexcept
 {
-    switch (c)
+    switch (character)
     {
         case ':': return tok::kColon;
         case '|': return tok::kPipe;
@@ -132,61 +132,61 @@ struct DbcCursor
 }
 
 // Type of a token starting with c, 0 if no token may start with it.
-[[nodiscard]] uint32_t TokenTypeFor(unsigned char c) noexcept
+[[nodiscard]] uint32_t TokenTypeFor(unsigned char character) noexcept
 {
-    if (IsSpace(c)) { return tok::kWhitespace; }
-    if (IsDigit(c)) { return tok::kNumber; }
-    if (c == '"') { return tok::kString; }
-    if (const uint32_t t = SingleCharType(c)) { return t; }
-    if (IsIdStart(c)) { return tok::kIdentifier; }
+    if (IsSpace(character)) { return tok::kWhitespace; }
+    if (IsDigit(character)) { return tok::kNumber; }
+    if (character == '"') { return tok::kString; }
+    if (const uint32_t token_type = SingleCharType(character)) { return token_type; }
+    if (IsIdStart(character)) { return tok::kIdentifier; }
     return 0;
 }
 
 // Updates string-token state as a side effect, like DbcStringToken::acceptsChar.
-[[nodiscard]] bool TokenAccepts(DbcToken& t, unsigned char c)
+[[nodiscard]] bool TokenAccepts(DbcToken& dbc_token, unsigned char character)
 {
-    switch (t.type)
+    switch (dbc_token.type)
     {
         case tok::kWhitespace:
-            return IsSpace(c);
+            return IsSpace(character);
         case tok::kIdentifier:
-            return t.data.empty() ? IsIdStart(c) : (IsIdStart(c) || IsDigit(c));
+            return dbc_token.data.empty() ? IsIdStart(character) : (IsIdStart(character) || IsDigit(character));
         case tok::kNumber:
         {
-            std::string s = t.data;
-            s.push_back(static_cast<char>(c));
-            return IsNumberText(s);
+            std::string candidate = dbc_token.data;
+            candidate.push_back(static_cast<char>(character));
+            return IsNumberText(candidate);
         }
         case tok::kString:
-            if (t.string_done) { return false; }
-            if (t.data.empty()) { return c == '"'; }
-            if (t.string_escape)
+            if (dbc_token.string_done) { return false; }
+            if (dbc_token.data.empty()) { return character == '"'; }
+            if (dbc_token.string_escape)
             {
-                t.string_escape = false;
+                dbc_token.string_escape = false;
             }
             else
             {
-                t.string_escape = (c == '\\');
-                t.string_done = (c == '"');
+                dbc_token.string_escape = (character == '\\');
+                dbc_token.string_done = (character == '"');
             }
             return true;
         default:
-            return t.data.empty() && SingleCharType(c) == t.type;
+            return dbc_token.data.empty() && SingleCharType(character) == dbc_token.type;
     }
 }
 
-void TokenAppend(DbcToken& t, unsigned char c)
+void TokenAppend(DbcToken& dbc_token, unsigned char character)
 {
-    if (c == '\n') { t.line_breaks++; }
-    if (c < 0x80)
+    if (character == '\n') { dbc_token.line_breaks++; }
+    if (character < 0x80)
     {
-        t.data.push_back(static_cast<char>(c));
+        dbc_token.data.push_back(static_cast<char>(character));
     }
     else
     {
         // Latin-1 code point -> UTF-8
-        t.data.push_back(static_cast<char>(0xC0 | (c >> 6)));
-        t.data.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+        dbc_token.data.push_back(static_cast<char>(0xC0 | (character >> 6)));
+        dbc_token.data.push_back(static_cast<char>(0x80 | (character & 0x3F)));
     }
 }
 
@@ -210,11 +210,11 @@ void Report(DbcCursor& cur, int line, std::string message)
     int line = 1;
     int column = 0;
 
-    for (const char ch : text)
+    for (const char raw_char : text)
     {
-        const auto c = static_cast<unsigned char>(ch);
+        const auto character = static_cast<unsigned char>(raw_char);
         const int at_line = line;   // a '\n' belongs to the line it ends
-        if (c == '\n')
+        if (character == '\n')
         {
             line++;
             column = 1;
@@ -226,25 +226,25 @@ void Report(DbcCursor& cur, int line, std::string message)
 
         if (have_current)
         {
-            if (TokenAccepts(current, c))
+            if (TokenAccepts(current, character))
             {
-                TokenAppend(current, c);
+                TokenAppend(current, character);
                 continue;
             }
             cur.tokens.push_back(std::move(current));
             have_current = false;
         }
 
-        const uint32_t type = TokenTypeFor(c);
+        const uint32_t type = TokenTypeFor(character);
         if (type == 0)
         {
             ok = false;
-            Report(cur, at_line, std::format("column {}: unexpected character 0x{:02X}", column, c));
+            Report(cur, at_line, std::format("column {}: unexpected character 0x{:02X}", column, character));
             continue;
         }
         current = DbcToken{.type = type, .line = at_line};
-        (void)TokenAccepts(current, c);   // arms the string-token state
-        TokenAppend(current, c);
+        (void)TokenAccepts(current, character);   // arms the string-token state
+        TokenAppend(current, character);
         have_current = true;
     }
 
@@ -260,11 +260,11 @@ void Report(DbcCursor& cur, int line, std::string message)
 
 [[nodiscard]] bool AtEnd(const DbcCursor& cur) noexcept { return cur.pos >= cur.tokens.size(); }
 
-[[nodiscard]] bool IsSectionEnding(const DbcToken* t, bool newline_is_ending = false) noexcept
+[[nodiscard]] bool IsSectionEnding(const DbcToken* dbc_token, bool newline_is_ending = false) noexcept
 {
-    if (!t) { return true; }
+    if (!dbc_token) { return true; }
     const int needed = newline_is_ending ? 1 : 2;
-    return t->type == tok::kSemicolon || (t->type == tok::kWhitespace && t->line_breaks >= needed);
+    return dbc_token->type == tok::kSemicolon || (dbc_token->type == tok::kWhitespace && dbc_token->line_breaks >= needed);
 }
 
 // Skipped whitespace stays consumed even when no token matched (as before the port).
@@ -273,18 +273,18 @@ void Report(DbcCursor& cur, int line, std::string message)
 {
     while (!AtEnd(cur))
     {
-        const DbcToken& t = cur.tokens[cur.pos];
-        if (t.type & mask)
+        const DbcToken& dbc_token = cur.tokens[cur.pos];
+        if (dbc_token.type & mask)
         {
             cur.pos++;
-            return &t;
+            return &dbc_token;
         }
-        if (IsSectionEnding(&t, newline_is_ending))
+        if (IsSectionEnding(&dbc_token, newline_is_ending))
         {
             if (!skip_section_ending) { return nullptr; }
             cur.pos++;
         }
-        else if (skip_whitespace && t.type == tok::kWhitespace)
+        else if (skip_whitespace && dbc_token.type == tok::kWhitespace)
         {
             cur.pos++;
         }
@@ -299,8 +299,8 @@ void Report(DbcCursor& cur, int line, std::string message)
 [[nodiscard]] bool ExpectSectionEnding(DbcCursor& cur, bool newline_is_ending = false)
 {
     if (AtEnd(cur)) { return true; }
-    const DbcToken* t = ReadToken(cur, tok::kWhitespace | tok::kSemicolon);
-    return t && IsSectionEnding(t, newline_is_ending);
+    const DbcToken* dbc_token = ReadToken(cur, tok::kWhitespace | tok::kSemicolon);
+    return dbc_token && IsSectionEnding(dbc_token, newline_is_ending);
 }
 
 // --- silent readers: optional parts, nothing is reported ------------------------------
@@ -313,9 +313,9 @@ void Report(DbcCursor& cur, int line, std::string message)
 [[nodiscard]] bool ReadData(DbcCursor& cur, uint32_t type, std::string& out, bool skip_whitespace = true,
                              bool skip_section_ending = false, bool newline_is_ending = false)
 {
-    const DbcToken* t = ReadToken(cur, type, skip_whitespace, skip_section_ending, newline_is_ending);
-    if (!t) { return false; }
-    out = t->data;
+    const DbcToken* dbc_token = ReadToken(cur, type, skip_whitespace, skip_section_ending, newline_is_ending);
+    if (!dbc_token) { return false; }
+    out = dbc_token->data;
     return true;
 }
 
@@ -389,9 +389,9 @@ void Report(DbcCursor& cur, int line, std::string message)
 template <typename T>
 [[nodiscard]] bool NeedValue(DbcCursor& cur, T& out, std::string_view what)
 {
-    std::string s;
-    if (!ReadNumber(cur, s)) { return Fail(cur, std::format("expected {}", what)); }
-    if (!ParseNumber(s, out)) { return Fail(cur, std::format("invalid {} '{}'", what, s)); }
+    std::string number_text;
+    if (!ReadNumber(cur, number_text)) { return Fail(cur, std::format("expected {}", what)); }
+    if (!ParseNumber(number_text, out)) { return Fail(cur, std::format("invalid {} '{}'", what, number_text)); }
     return true;
 }
 
@@ -414,8 +414,8 @@ void SkipUntilSectionEnding(DbcCursor& cur)
 {
     while (!AtEnd(cur))
     {
-        const DbcToken* t = ReadToken(cur, tok::kAll, false, false);
-        if (!t || IsSectionEnding(t)) { return; }
+        const DbcToken* dbc_token = ReadToken(cur, tok::kAll, false, false);
+        if (!dbc_token || IsSectionEnding(dbc_token)) { return; }
     }
 }
 
@@ -434,8 +434,8 @@ void RecoverLine(DbcCursor& cur)
     cur.pos = cur.stmt_pos + 1;
     while (!AtEnd(cur))
     {
-        const DbcToken& t = cur.tokens[cur.pos];
-        if (t.type == tok::kSemicolon || (t.type == tok::kWhitespace && t.line_breaks > 0)) { return; }
+        const DbcToken& dbc_token = cur.tokens[cur.pos];
+        if (dbc_token.type == tok::kSemicolon || (dbc_token.type == tok::kWhitespace && dbc_token.line_breaks > 0)) { return; }
         cur.pos++;
     }
 }
@@ -633,7 +633,7 @@ CanDbMessage* FindReferencedMessage(CanDb& db, long long id)
 
     std::string kind;
     std::string id;
-    long long ll = 0;
+    long long message_id = 0;
     if (!NeedIdentifier(cur, kind, "BU_, BO_ or SG_ or a quoted string")) { return false; }
     cur.stmt += " " + kind;
 
@@ -644,18 +644,18 @@ CanDbMessage* FindReferencedMessage(CanDb& db, long long id)
     }
     if (kind == "BO_")
     {
-        if (!NeedValue(cur, ll, "message id") || !NeedString(cur, s, "comment")) { return false; }
-        CanDbMessage* msg = FindReferencedMessage(db, ll);
-        if (!msg) { return Fail(cur, std::format("unknown message {}", ll)); }
+        if (!NeedValue(cur, message_id, "message id") || !NeedString(cur, s, "comment")) { return false; }
+        CanDbMessage* msg = FindReferencedMessage(db, message_id);
+        if (!msg) { return Fail(cur, std::format("unknown message {}", message_id)); }
         msg->comment = s;
         return NeedSectionEnding(cur);
     }
     if (kind == "SG_")
     {
-        if (!NeedValue(cur, ll, "message id")) { return false; }
+        if (!NeedValue(cur, message_id, "message id")) { return false; }
         if (!NeedIdentifier(cur, id, "signal name")) { return false; }
-        CanDbMessage* msg = FindReferencedMessage(db, ll);
-        if (!msg) { return Fail(cur, std::format("unknown message {}", ll)); }
+        CanDbMessage* msg = FindReferencedMessage(db, message_id);
+        if (!msg) { return Fail(cur, std::format("unknown message {}", message_id)); }
         CanDbSignal* sig = CanDbFindSignal(*msg, id);
         if (!sig) { return Fail(cur, std::format("unknown signal {} of message {}", id, msg->name)); }
         if (!NeedString(cur, s, "comment")) { return false; }
@@ -729,8 +729,8 @@ CanDbMessage* FindReferencedMessage(CanDb& db, long long id)
         if (!keyword)
         {
             if (AtEnd(cur)) { break; }   // only section endings were left
-            const DbcToken& t = cur.tokens[cur.pos];
-            Report(cur, t.line, std::format("unexpected '{}', expected a section keyword", t.data));
+            const DbcToken& dbc_token = cur.tokens[cur.pos];
+            Report(cur, dbc_token.line, std::format("unexpected '{}', expected a section keyword", dbc_token.data));
             cur.pos++;
             SkipUntilSectionEnding(cur);
             continue;
@@ -769,9 +769,9 @@ CanDbMessage* FindReferencedMessage(CanDb& db, long long id)
     (void)ParseSections(cur, db);
 
     if (found.empty()) { return true; }
-    for (const DbcError& e : found)
+    for (const DbcError& dbc_error : found)
     {
-        LogError(std::format("dbc parse error in {} at line {}: {}", source, e.line, e.message));
+        LogError(std::format("dbc parse error in {} at line {}: {}", source, dbc_error.line, dbc_error.message));
     }
     if (errors) { errors->insert(errors->end(), found.begin(), found.end()); }
     return false;
@@ -787,13 +787,13 @@ bool DbcParse(std::string_view text, CanDb& db, std::vector<DbcError>* errors)
 bool DbcParseFile(const std::filesystem::path& path, CanDb& db, std::vector<DbcError>* errors)
 {
     const std::string name = path.string();
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
     {
         LogError(std::format("error parsing dbc file {}: cannot open", name));
         if (errors) { errors->push_back(DbcError{.line = 0, .message = "cannot open file"}); }
         return false;
     }
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     return ParseText(text, db, name, &name, errors);
 }

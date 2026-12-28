@@ -36,38 +36,38 @@ struct Trace
 
 // begin <= index < end. By value: a file view decodes its record (a live frame is a copy, which
 // is nothing next to what callers do per frame).
-[[nodiscard]] inline BusMessage TraceAt(const Trace& t, uint64_t index) noexcept
+[[nodiscard]] inline BusMessage TraceAt(const Trace& trace, uint64_t index) noexcept
 {
-    const uint64_t rel = index - t.begin;
-    if (!t.file.empty())
+    const uint64_t rel = index - trace.begin;
+    if (!trace.file.empty())
     {
-        return FrameCacheDecode(t.file[rel], t.file_overflow);
+        return FrameCacheDecode(trace.file[rel], trace.file_overflow);
     }
-    return t.chunks[rel / kTraceChunkSize][rel % kTraceChunkSize];
+    return trace.chunks[rel / kTraceChunkSize][rel % kTraceChunkSize];
 }
 
 // Every retained message, ordered by ts_ns (stable). The trace itself is in arrival order: a
 // frame of one interface can land a main-loop frame after a newer one of another (see
 // TraceAppendSorted), and files / scripts want time order.
-[[nodiscard]] inline std::vector<BusMessage> TraceCopy(const Trace& t)
+[[nodiscard]] inline std::vector<BusMessage> TraceCopy(const Trace& trace)
 {
     std::vector<BusMessage> out;
-    out.reserve(TraceSize(t));
-    for (uint64_t i = t.begin; i < t.end; ++i)
+    out.reserve(TraceSize(trace));
+    for (uint64_t i = trace.begin; i < trace.end; ++i)
     {
-        out.push_back(TraceAt(t, i));
+        out.push_back(TraceAt(trace, i));
     }
     std::ranges::stable_sort(out, {}, &BusMessage::ts_ns);
     return out;
 }
 
-void TraceAppend(Trace& t, std::span<const BusMessage> msgs);
-void TraceClear(Trace& t);
+void TraceAppend(Trace& trace, std::span<const BusMessage> msgs);
+void TraceClear(Trace& trace);
 // Clears the trace and shows `file` instead (sorted by ts_ns, with its overflow payloads, both
 // kept alive by the caller until the next trace_clear / TraceOpenFile / TraceAppend). Views
 // that consume new frames as they arrive (graph, instrument panel, ...) skip a file view: it is
 // not live traffic.
-void TraceOpenFile(Trace& t, std::span<const FrameCacheRec> file, std::span<const FrameCachePayload> overflow);
+void TraceOpenFile(Trace& trace, std::span<const FrameCacheRec> file, std::span<const FrameCachePayload> overflow);
 
 // Called on an RX thread for every frame before it is queued, e.g. the Python
 // RX hook, the recorder queue (the old Qt::DirectConnection consumers). Must be cheap and
@@ -94,4 +94,4 @@ void RxDeliver(Inbox& inbox, std::span<const RxConsumer> consumers, std::span<co
 // per frame only: a frame arriving a frame late is not moved back (trace_copy sorts). batch is reused between
 // frames so the steady state does not allocate.
 void InboxTake(Inbox& inbox, std::vector<BusMessage>& batch); // appends, keeps inbox capacity
-void TraceAppendSorted(Trace& t, std::vector<BusMessage>& batch); // stable sort, append, clear
+void TraceAppendSorted(Trace& trace, std::vector<BusMessage>& batch); // stable sort, append, clear

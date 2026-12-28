@@ -13,9 +13,9 @@
 
 namespace
 {
-uint32_t Be32(const std::vector<uint8_t>& v, std::size_t i)
+uint32_t Be32(const std::vector<uint8_t>& bytes, std::size_t i)
 {
-    return (uint32_t{v[i]} << 24) | (uint32_t{v[i + 1]} << 16) | (uint32_t{v[i + 2]} << 8) | v[i + 3];
+    return (uint32_t{bytes[i]} << 24) | (uint32_t{bytes[i + 1]} << 16) | (uint32_t{bytes[i + 2]} << 8) | bytes[i + 3];
 }
 } // namespace
 

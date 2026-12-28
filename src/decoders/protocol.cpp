@@ -21,7 +21,7 @@
 
 #include "decoders/decoders.h"
 
-DecodeStatus ProtocolDecode(ProtocolDecoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus ProtocolDecode(ProtocolDecoder& decoder, const BusMessage& frame, ProtocolMessage& out)
 {
     // RX and TX traffic are decoded independently (both decoders key their
     // reassembly sessions by direction) so that a request Kraken Explorer transmits
@@ -41,11 +41,11 @@ DecodeStatus ProtocolDecode(ProtocolDecoder& d, const BusMessage& frame, Protoco
         {
             BusMessage synthetic{.flags = static_cast<uint16_t>(frame.flags & bus_flag::kTx),
                                  .iface = frame.iface, .type = BusType::kLin, .ts_ns = frame.ts_ns};
-            const int n = std::min<int>(frame.len, kBusMaxDataBytes) - 1;
-            std::copy_n(frame.data.begin() + 1, n, synthetic.data.begin());
-            SetLength(synthetic, n);
+            const int length = std::min<int>(frame.len, kBusMaxDataBytes) - 1;
+            std::copy_n(frame.data.begin() + 1, length, synthetic.data.begin());
+            SetLength(synthetic, length);
 
-            status = UdsDecode(d.uds, synthetic, out);
+            status = UdsDecode(decoder.uds, synthetic, out);
             if (status == DecodeStatus::kCompleted)
             {
                 out.raw_frames.assign(1, frame);
@@ -57,20 +57,20 @@ DecodeStatus ProtocolDecode(ProtocolDecoder& d, const BusMessage& frame, Protoco
     if (HasFlag(frame, bus_flag::kExtended))
     {
         // 29-bit ID: J1939 first, UDS only if J1939 ignored it
-        status = J1939Decode(d.j1939, frame, out);
+        status = J1939Decode(decoder.j1939, frame, out);
         if (status == DecodeStatus::kIgnored)
         {
-            status = UdsDecode(d.uds, frame, out);
+            status = UdsDecode(decoder.uds, frame, out);
         }
     }
     else
     {
-        status = UdsDecode(d.uds, frame, out);
+        status = UdsDecode(decoder.uds, frame, out);
     }
     return status;
 }
 
-void ProtocolReset(ProtocolDecoder& d) noexcept
+void ProtocolReset(ProtocolDecoder& decoder) noexcept
 {
-    d = {};
+    decoder = {};
 }

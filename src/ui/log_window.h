@@ -46,6 +46,6 @@ struct LogWindowState
 
 // Brings counts and rows up to date with log: only lines added since the last call are matched,
 // all lines only when query or show changed. Caller holds log.mutex.
-void LogWindowUpdate(LogWindowState& s, const LogState& log);
+void LogWindowUpdate(LogWindowState& log_window, const LogState& log);
 
-void DrawLogWindow(LogWindowState& s, const WorkspaceTab& tab);
+void DrawLogWindow(LogWindowState& log_window, const WorkspaceTab& tab);

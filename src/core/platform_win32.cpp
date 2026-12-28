@@ -36,8 +36,8 @@ HANDLE HandleOf(PlatformFile f) { return reinterpret_cast<HANDLE>(f); }
 
 std::filesystem::path EnvPath(const char* name)
 {
-    const char* v = std::getenv(name);
-    return v != nullptr && *v != '\0' ? std::filesystem::path(v) : std::filesystem::path{};
+    const char* value = std::getenv(name);
+    return value != nullptr && *value != '\0' ? std::filesystem::path(value) : std::filesystem::path{};
 }
 
 constexpr uint64_t kGranularity = 64 * 1024; // views start at multiples of the allocation granularity
@@ -63,64 +63,64 @@ PlatformFile FileOpen(const std::filesystem::path& p, FileMode mode)
     // Share everything, delete included: a cache is renamed into place while it is mapped.
     const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     const DWORD access = mode == FileMode::kRead ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE;
-    const HANDLE h = CreateFileW(p.c_str(), access, share, nullptr, mode == FileMode::kCreate ? CREATE_ALWAYS : OPEN_EXISTING,
+    const HANDLE handle = CreateFileW(p.c_str(), access, share, nullptr, mode == FileMode::kCreate ? CREATE_ALWAYS : OPEN_EXISTING,
                                  FILE_ATTRIBUTE_NORMAL, nullptr);
-    return h == INVALID_HANDLE_VALUE ? kPlatformNoFile : reinterpret_cast<PlatformFile>(h);
+    return handle == INVALID_HANDLE_VALUE ? kPlatformNoFile : reinterpret_cast<PlatformFile>(handle);
 }
 
-void FileClose(PlatformFile f)
+void FileClose(PlatformFile file)
 {
-    if (f != kPlatformNoFile)
+    if (file != kPlatformNoFile)
     {
-        CloseHandle(HandleOf(f));
+        CloseHandle(HandleOf(file));
     }
 }
 
-bool FileReadAt(PlatformFile f, void* data, std::size_t size, uint64_t off)
+bool FileReadAt(PlatformFile file, void* data, std::size_t size, uint64_t off)
 {
-    auto* p = static_cast<char*>(data);
+    auto* cursor = static_cast<char*>(data);
     while (size > 0)
     {
-        OVERLAPPED at{};
-        at.Offset = static_cast<DWORD>(off);
-        at.OffsetHigh = static_cast<DWORD>(off >> 32);
-        DWORD n = 0;
-        if (!ReadFile(HandleOf(f), p, static_cast<DWORD>(std::min<std::size_t>(size, 1u << 30)), &n, &at) || n == 0)
+        OVERLAPPED overlapped{};
+        overlapped.Offset = static_cast<DWORD>(off);
+        overlapped.OffsetHigh = static_cast<DWORD>(off >> 32);
+        DWORD bytes_read = 0;
+        if (!ReadFile(HandleOf(file), cursor, static_cast<DWORD>(std::min<std::size_t>(size, 1u << 30)), &bytes_read, &overlapped) || bytes_read == 0)
         {
             return false;
         }
-        p += n;
-        off += n;
-        size -= n;
+        cursor += bytes_read;
+        off += bytes_read;
+        size -= bytes_read;
     }
     return true;
 }
 
-bool FileWriteAt(PlatformFile f, const void* data, std::size_t size, uint64_t off)
+bool FileWriteAt(PlatformFile file, const void* data, std::size_t size, uint64_t off)
 {
-    const auto* p = static_cast<const char*>(data);
+    const auto* cursor = static_cast<const char*>(data);
     while (size > 0)
     {
-        OVERLAPPED at{};
-        at.Offset = static_cast<DWORD>(off);
-        at.OffsetHigh = static_cast<DWORD>(off >> 32);
-        DWORD n = 0;
-        if (!WriteFile(HandleOf(f), p, static_cast<DWORD>(std::min<std::size_t>(size, 1u << 30)), &n, &at) || n == 0)
+        OVERLAPPED overlapped{};
+        overlapped.Offset = static_cast<DWORD>(off);
+        overlapped.OffsetHigh = static_cast<DWORD>(off >> 32);
+        DWORD bytes_written = 0;
+        if (!WriteFile(HandleOf(file), cursor, static_cast<DWORD>(std::min<std::size_t>(size, 1u << 30)), &bytes_written, &overlapped) || bytes_written == 0)
         {
             return false;
         }
-        p += n;
-        off += n;
-        size -= n;
+        cursor += bytes_written;
+        off += bytes_written;
+        size -= bytes_written;
     }
     return true;
 }
 
-bool FileResize(PlatformFile f, uint64_t size)
+bool FileResize(PlatformFile file, uint64_t size)
 {
     FILE_END_OF_FILE_INFO info{};
     info.EndOfFile.QuadPart = static_cast<LONGLONG>(size);
-    return SetFileInformationByHandle(HandleOf(f), FileEndOfFileInfo, &info, sizeof info) != 0;
+    return SetFileInformationByHandle(HandleOf(file), FileEndOfFileInfo, &info, sizeof info) != 0;
 }
 
 PlatformFile FileRam()
@@ -128,15 +128,15 @@ PlatformFile FileRam()
     return kPlatformNoFile;
 }
 
-PlatformFile FileDup(PlatformFile f)
+PlatformFile FileDup(PlatformFile file)
 {
     HANDLE out = nullptr;
     const HANDLE self = GetCurrentProcess();
-    return DuplicateHandle(self, HandleOf(f), self, &out, 0, FALSE, DUPLICATE_SAME_ACCESS) ? reinterpret_cast<PlatformFile>(out)
+    return DuplicateHandle(self, HandleOf(file), self, &out, 0, FALSE, DUPLICATE_SAME_ACCESS) ? reinterpret_cast<PlatformFile>(out)
                                                                                            : kPlatformNoFile;
 }
 
-bool FileCopyTo(PlatformFile in, uint64_t size, const std::filesystem::path& out_path)
+bool FileCopyTo(PlatformFile file, uint64_t size, const std::filesystem::path& out_path)
 {
     // Only the RAM-built cache is saved this way, and FileRam() has none here: a plain copy loop.
     const PlatformFile out = FileOpen(out_path, FileMode::kCreate);
@@ -144,112 +144,112 @@ bool FileCopyTo(PlatformFile in, uint64_t size, const std::filesystem::path& out
     bool ok = out != kPlatformNoFile;
     for (uint64_t off = 0; ok && off < size; off += buf.size())
     {
-        const auto n = static_cast<std::size_t>(std::min<uint64_t>(buf.size(), size - off));
-        ok = FileReadAt(in, buf.data(), n, off) && FileWriteAt(out, buf.data(), n, off);
+        const auto chunk = static_cast<std::size_t>(std::min<uint64_t>(buf.size(), size - off));
+        ok = FileReadAt(file, buf.data(), chunk, off) && FileWriteAt(out, buf.data(), chunk, off);
     }
     FileClose(out);
     return ok;
 }
 
-void* FileMap(PlatformFile f, std::size_t size, bool write)
+void* FileMap(PlatformFile file, std::size_t size, bool write)
 {
     if (size == 0)
     {
         return nullptr;
     }
-    const HANDLE section = CreateFileMappingW(HandleOf(f), nullptr, write ? PAGE_READWRITE : PAGE_READONLY, 0, 0, nullptr);
+    const HANDLE section = CreateFileMappingW(HandleOf(file), nullptr, write ? PAGE_READWRITE : PAGE_READONLY, 0, 0, nullptr);
     if (section == nullptr)
     {
         return nullptr;
     }
-    void* p = MapViewOfFile(section, write ? FILE_MAP_READ | FILE_MAP_WRITE : FILE_MAP_READ, 0, 0, size);
+    void* address = MapViewOfFile(section, write ? FILE_MAP_READ | FILE_MAP_WRITE : FILE_MAP_READ, 0, 0, size);
     CloseHandle(section); // the view keeps the section
-    return p;
+    return address;
 }
 
-void FileUnmap(void* p, std::size_t)
+void FileUnmap(void* address, std::size_t)
 {
-    if (p != nullptr)
+    if (address != nullptr)
     {
-        UnmapViewOfFile(p);
+        UnmapViewOfFile(address);
     }
 }
 
-bool GrowMapOpen(GrowMap& m, PlatformFile f, std::size_t reserve, bool ram)
+bool GrowMapOpen(GrowMap& grow_map, PlatformFile f, std::size_t reserve, bool ram)
 {
     // A placeholder reserves the address space; every grow step replaces its next part with a
     // view of the (longer) file, so the views are contiguous.
     static const auto kVirtualAlloc2 = Kernelbase<VirtualAlloc2Fn>("VirtualAlloc2");
-    void* p = kVirtualAlloc2 != nullptr
+    void* address = kVirtualAlloc2 != nullptr
                   ? kVirtualAlloc2(nullptr, nullptr, reserve, MEM_RESERVE | kMemReservePlaceholder, PAGE_NOACCESS, nullptr, 0)
                   : nullptr;
-    if (p == nullptr)
+    if (address == nullptr)
     {
         return false;
     }
-    m = {.base = static_cast<std::byte*>(p), .reserved = reserve, .size = 0, .file = f, .ram = ram, .views = {}};
+    grow_map = {.base = static_cast<std::byte*>(address), .reserved = reserve, .size = 0, .file = f, .ram = ram, .views = {}};
     return true;
 }
 
-bool GrowMapGrow(GrowMap& m, uint64_t size)
+bool GrowMapGrow(GrowMap& grow_map, uint64_t size)
 {
     static const auto kMapView3 = Kernelbase<MapViewOfFile3Fn>("MapViewOfFile3");
     size = (size + kGranularity - 1) & ~(kGranularity - 1);
-    if (size <= m.size)
+    if (size <= grow_map.size)
     {
         return true;
     }
-    if (kMapView3 == nullptr || size >= m.reserved)
+    if (kMapView3 == nullptr || size >= grow_map.reserved)
     {
         return false;
     }
     // Creating the section extends the file (NTFS allocates the clusters: a full disk fails here).
-    const HANDLE section = CreateFileMappingW(HandleOf(m.file), nullptr, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
+    const HANDLE section = CreateFileMappingW(HandleOf(grow_map.file), nullptr, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
                                               static_cast<DWORD>(size), nullptr);
     if (section == nullptr)
     {
         return false;
     }
-    std::byte* at = m.base + m.size;
-    const std::size_t len = static_cast<std::size_t>(size - m.size);
+    std::byte* start = grow_map.base + grow_map.size;
+    const std::size_t len = static_cast<std::size_t>(size - grow_map.size);
     // Split [at, at + len) off the placeholder, then put the view there.
-    void* view = VirtualFree(at, len, MEM_RELEASE | kMemPreservePlaceholder)
-                     ? kMapView3(section, nullptr, at, m.size, len, kMemReplacePlaceholder, PAGE_READWRITE, nullptr, 0)
+    void* view = VirtualFree(start, len, MEM_RELEASE | kMemPreservePlaceholder)
+                     ? kMapView3(section, nullptr, start, grow_map.size, len, kMemReplacePlaceholder, PAGE_READWRITE, nullptr, 0)
                      : nullptr;
     CloseHandle(section);
     if (view == nullptr)
     {
         return false;
     }
-    m.views.push_back(view);
-    m.size = size;
+    grow_map.views.push_back(view);
+    grow_map.size = size;
     return true;
 }
 
-void GrowMapClose(GrowMap& m)
+void GrowMapClose(GrowMap& grow_map)
 {
-    for (void* view : m.views)
+    for (void* view : grow_map.views)
     {
         UnmapViewOfFile(view);
     }
-    if (m.base != nullptr)
+    if (grow_map.base != nullptr)
     {
-        VirtualFree(m.base + m.size, 0, MEM_RELEASE); // what is left of the placeholder
+        VirtualFree(grow_map.base + grow_map.size, 0, MEM_RELEASE); // what is left of the placeholder
     }
-    m = {};
+    grow_map = {};
 }
 
 void MemSequential(void*, std::size_t)
 {
 }
 
-void MemRelease(const void* p, std::size_t size)
+void MemRelease(const void* address, std::size_t size)
 {
     // Unlocking pages that are not locked removes them from the working set (they stay in the
     // standby list, which the system reuses first).
     constexpr uintptr_t kPage = 4096;
-    const auto from = (reinterpret_cast<uintptr_t>(p) + kPage - 1) & ~(kPage - 1);
-    const auto to = (reinterpret_cast<uintptr_t>(p) + size) & ~(kPage - 1);
+    const auto from = (reinterpret_cast<uintptr_t>(address) + kPage - 1) & ~(kPage - 1);
+    const auto to = (reinterpret_cast<uintptr_t>(address) + size) & ~(kPage - 1);
     if (to > from)
     {
         VirtualUnlock(reinterpret_cast<void*>(from), to - from);
@@ -265,9 +265,9 @@ bool MemPrefetch(PlatformFile, void* map, uint64_t off, std::size_t size)
 
 uint64_t PlatformAvailableRam()
 {
-    MEMORYSTATUSEX st{};
-    st.dwLength = sizeof st;
-    return GlobalMemoryStatusEx(&st) ? st.ullAvailPhys : 0; // free + standby (the droppable cache)
+    MEMORYSTATUSEX memory_status{};
+    memory_status.dwLength = sizeof memory_status;
+    return GlobalMemoryStatusEx(&memory_status) ? memory_status.ullAvailPhys : 0; // free + standby (the droppable cache)
 }
 
 int PlatformPid()
@@ -325,8 +325,8 @@ std::vector<std::filesystem::path> PlatformRoots()
 std::filesystem::path PlatformExePath()
 {
     std::wstring buf(32768, L'\0');
-    const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
-    buf.resize(n);
+    const DWORD length = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+    buf.resize(length);
     return buf;
 }
 
@@ -337,30 +337,30 @@ namespace
 std::wstring CommandLine(std::span<const std::string> args)
 {
     std::wstring line;
-    for (const std::string& a : args)
+    for (const std::string& arg : args)
     {
-        const std::wstring w = std::filesystem::path(std::u8string(a.begin(), a.end())).wstring();
+        const std::wstring wide = std::filesystem::path(std::u8string(arg.begin(), arg.end())).wstring();
         if (!line.empty())
         {
             line += L' ';
         }
-        if (!w.empty() && w.find_first_of(L" \t\"") == std::wstring::npos)
+        if (!wide.empty() && wide.find_first_of(L" \t\"") == std::wstring::npos)
         {
-            line += w;
+            line += wide;
             continue;
         }
         line += L'"';
         std::size_t slashes = 0;
-        for (const wchar_t c : w)
+        for (const wchar_t character : wide)
         {
-            if (c == L'\\')
+            if (character == L'\\')
             {
                 ++slashes;
                 continue;
             }
-            line.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+            line.append(character == L'"' ? slashes * 2 + 1 : slashes, L'\\');
             slashes = 0;
-            line += c;
+            line += character;
         }
         line.append(slashes * 2, L'\\');
         line += L'"';
@@ -368,43 +368,43 @@ std::wstring CommandLine(std::span<const std::string> args)
     return line;
 }
 
-bool Start(std::span<const std::string> args, DWORD flags, PROCESS_INFORMATION& pi)
+bool Start(std::span<const std::string> args, DWORD flags, PROCESS_INFORMATION& process_info)
 {
     if (args.empty())
     {
         return false;
     }
     std::wstring line = CommandLine(args);
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    return CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr, &si, &pi) != 0;
+    STARTUPINFOW startup_info{};
+    startup_info.cb = sizeof(startup_info);
+    return CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup_info, &process_info) != 0;
 }
 
 } // namespace
 
 int PlatformRun(std::span<const std::string> args)
 {
-    PROCESS_INFORMATION pi{};
-    if (!Start(args, CREATE_NO_WINDOW, pi))
+    PROCESS_INFORMATION process_info{};
+    if (!Start(args, CREATE_NO_WINDOW, process_info))
     {
         return -1;
     }
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    WaitForSingleObject(process_info.hProcess, INFINITE);
     DWORD code = 0;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    GetExitCodeProcess(process_info.hProcess, &code);
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
     return static_cast<int>(code);
 }
 
 bool PlatformSpawn(std::span<const std::string> args)
 {
-    PROCESS_INFORMATION pi{};
-    if (!Start(args, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, pi))
+    PROCESS_INFORMATION process_info{};
+    if (!Start(args, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, process_info))
     {
         return false;
     }
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
     return true;
 }

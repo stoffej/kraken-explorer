@@ -4,11 +4,11 @@
 #include <future>
 #include <utility>
 
-void TasksPost(Tasks& tasks, Task fn)
+void TasksPost(Tasks& tasks, Task task)
 {
     {
         std::scoped_lock lock(tasks.mutex);
-        tasks.queue.push_back(std::move(fn));
+        tasks.queue.push_back(std::move(task));
     }
     if (tasks.wake)
     {
@@ -16,20 +16,20 @@ void TasksPost(Tasks& tasks, Task fn)
     }
 }
 
-void TasksRunOnMainBlocking(Tasks& tasks, App& app, Task fn)
+void TasksRunOnMainBlocking(Tasks& tasks, App& app, Task task)
 {
     if (std::this_thread::get_id() == tasks.main_thread)
     {
-        fn(app);
+        task(app);
         return;
     }
     std::promise<void> done;
     auto result = done.get_future();
-    TasksPost(tasks, [&fn, done = std::move(done)](App& a) mutable
+    TasksPost(tasks, [&task, done = std::move(done)](App& a) mutable
     {
         try
         {
-            fn(a);
+            task(a);
             done.set_value();
         }
         catch (...)
@@ -47,8 +47,8 @@ void TasksDrain(Tasks& tasks, App& app)
         std::scoped_lock lock(tasks.mutex);
         batch.swap(tasks.queue);
     }
-    for (auto& fn : batch)
+    for (auto& task : batch)
     {
-        fn(app);
+        task(app);
     }
 }

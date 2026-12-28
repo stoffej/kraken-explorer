@@ -31,17 +31,17 @@ constexpr int kBonusCamel = 7;       // lower -> Upper, letter -> digit
 constexpr int kBonusConsecutive = 4; // = -(kGapStart + kGapExtension): a run never loses to a gap
 constexpr int kFirstCharMultiplier = 2;
 
-constexpr CharClass Classify(char c) noexcept
+constexpr CharClass Classify(char character) noexcept
 {
-    if (c >= 'a' && c <= 'z')
+    if (character >= 'a' && character <= 'z')
     {
         return CharClass::kLower;
     }
-    if (c >= 'A' && c <= 'Z')
+    if (character >= 'A' && character <= 'Z')
     {
         return CharClass::kUpper;
     }
-    if (c >= '0' && c <= '9')
+    if (character >= '0' && character <= '9')
     {
         return CharClass::kDigit;
     }
@@ -81,17 +81,17 @@ constexpr int BonusFor(CharClass prev, CharClass cur) noexcept
         return 0;
     }
     // Forward: the earliest end of a subsequence match.
-    std::size_t pi = 0;
+    std::size_t pattern_index = 0;
     std::size_t end = 0;
     for (std::size_t i = 0; i < text.size(); ++i)
     {
-        if (AsciiLower(text[i]) == AsciiLower(pattern[pi]) && ++pi == pattern.size())
+        if (AsciiLower(text[i]) == AsciiLower(pattern[pattern_index]) && ++pattern_index == pattern.size())
         {
             end = i + 1;
             break;
         }
     }
-    if (pi < pattern.size())
+    if (pattern_index < pattern.size())
     {
         return -1;
     }
@@ -99,7 +99,7 @@ constexpr int BonusFor(CharClass prev, CharClass cur) noexcept
     std::size_t begin = end;
     for (std::size_t i = end; i-- > 0;)
     {
-        if (AsciiLower(text[i]) == AsciiLower(pattern[pi - 1]) && --pi == 0)
+        if (AsciiLower(text[i]) == AsciiLower(pattern[pattern_index - 1]) && --pattern_index == 0)
         {
             begin = i;
             break;
@@ -113,7 +113,7 @@ constexpr int BonusFor(CharClass prev, CharClass cur) noexcept
     for (std::size_t i = begin; i < end; ++i)
     {
         const CharClass cls = Classify(text[i]);
-        if (pi < pattern.size() && AsciiLower(text[i]) == AsciiLower(pattern[pi]))
+        if (pattern_index < pattern.size() && AsciiLower(text[i]) == AsciiLower(pattern[pattern_index]))
         {
             int bonus = BonusFor(prev, cls);
             if (consecutive == 0)
@@ -129,10 +129,10 @@ constexpr int BonusFor(CharClass prev, CharClass cur) noexcept
                 }
                 bonus = std::max({bonus, first_bonus, kBonusConsecutive});
             }
-            score += kScoreMatch + (pi == 0 ? bonus * kFirstCharMultiplier : bonus);
+            score += kScoreMatch + (pattern_index == 0 ? bonus * kFirstCharMultiplier : bonus);
             in_gap = false;
             ++consecutive;
-            ++pi;
+            ++pattern_index;
             if (positions != nullptr)
             {
                 positions->push_back(static_cast<int>(i));
@@ -154,7 +154,7 @@ constexpr int BonusFor(CharClass prev, CharClass cur) noexcept
 // letter. Index of the first match, npos when none; an empty pattern matches at 0.
 [[nodiscard]] inline std::size_t SmartFind(std::string_view text, std::string_view pattern) noexcept
 {
-    if (std::ranges::any_of(pattern, [](char c) { return c >= 'A' && c <= 'Z'; }))
+    if (std::ranges::any_of(pattern, [](char character) { return character >= 'A' && character <= 'Z'; }))
     {
         return text.find(pattern);
     }

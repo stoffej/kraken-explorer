@@ -40,17 +40,17 @@ std::string ExamplesDir()
 namespace
 {
 
-void ReloadIfModified(ScriptWindowState& s)
+void ReloadIfModified(ScriptWindowState& script_window)
 {
-    if (s.file_path.empty())
+    if (script_window.file_path.empty())
     {
         return;
     }
     std::error_code ec;
-    const auto modified = std::filesystem::last_write_time(s.file_path, ec);
-    if (!ec && modified > s.loaded_time)
+    const auto modified = std::filesystem::last_write_time(script_window.file_path, ec);
+    if (!ec && modified > script_window.loaded_time)
     {
-        ScriptWindowLoadFile(s, s.file_path);
+        ScriptWindowLoadFile(script_window, script_window.file_path);
     }
 }
 
@@ -59,7 +59,7 @@ std::vector<FileFilter> ScriptFilters()
     return {{"Python Files (*.py)", "*.py"}, {"All Files", "*"}};
 }
 
-void SaveAs(ScriptWindowState& s, const std::string& path)
+void SaveAs(ScriptWindowState& script_window, const std::string& path)
 {
     std::ofstream out(path, std::ios::binary);
     if (!out)
@@ -67,32 +67,32 @@ void SaveAs(ScriptWindowState& s, const std::string& path)
         LogError(std::format("Cannot write {}", path));
         return;
     }
-    out << s.code;
-    s.file_path = path;
+    out << script_window.code;
+    script_window.file_path = path;
     std::error_code ec;
-    s.loaded_time = std::filesystem::last_write_time(path, ec);
+    script_window.loaded_time = std::filesystem::last_write_time(path, ec);
 }
 
-void DrawConsole(App& app, ScriptWindowState& s, ImVec2 size)
+void DrawConsole(App& app, ScriptWindowState& script_window, ImVec2 size)
 {
     PyState& py = app.python;
     bool changed = false;
     {
         const std::lock_guard lock(py.mutex); // the script's print() waits one draw
-        if (py.console_total != s.console_seen)
+        if (py.console_total != script_window.console_seen)
         {
-            s.console_seen = py.console_total;
-            s.console_text.clear();
+            script_window.console_seen = py.console_total;
+            script_window.console_text.clear();
             for (const PyConsoleRun& run : py.console)
             {
-                s.console_text += run.text;
+                script_window.console_text += run.text;
             }
             changed = true;
         }
     }
     // ponytail: stderr loses its red in the text box; colour runs need a custom widget.
     ImGui::PushFont(app.fonts.mono, 0.0f);
-    DrawConsoleBox("##console", s.console_text, size.x, size.y, changed, s.console_follow, s.console_active);
+    DrawConsoleBox("##console", script_window.console_text, size.x, size.y, changed, script_window.console_follow, script_window.console_active);
     ImGui::PopFont();
 }
 
@@ -110,39 +110,39 @@ void DrawConsoleBox(const char* id, std::string& text, float width, float height
     ImGui::GetCurrentContext()->NextWindowData.ClearFlags(); // a clipped box never took the scroll
 }
 
-bool ScriptWindowLoadFile(ScriptWindowState& s, const std::string& path)
+bool ScriptWindowLoadFile(ScriptWindowState& script_window, const std::string& path)
 {
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
     {
         LogError(std::format("Cannot read script {}", path));
         return false;
     }
     std::ostringstream text;
-    text << in.rdbuf();
-    s.code = text.str();
-    s.file_path = path;
+    text << file.rdbuf();
+    script_window.code = text.str();
+    script_window.file_path = path;
     std::error_code ec;
-    s.loaded_time = std::filesystem::last_write_time(path, ec);
+    script_window.loaded_time = std::filesystem::last_write_time(path, ec);
     return true;
 }
 
-void ScriptWindowRun(App& app, ScriptWindowState& s)
+void ScriptWindowRun(App& app, ScriptWindowState& script_window)
 {
-    ReloadIfModified(s);
-    PythonRun(app, app.python, s.code, s.file_path.empty() ? "<script>" : std::filesystem::path(s.file_path).filename().string());
+    ReloadIfModified(script_window);
+    PythonRun(app, app.python, script_window.code, script_window.file_path.empty() ? "<script>" : std::filesystem::path(script_window.file_path).filename().string());
 }
 
-void DrawScriptWindow(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
+void DrawScriptWindow(App& app, ScriptWindowState& script_window, const WorkspaceTab& tab)
 {
     PyState& py = app.python;
     PythonPoll(py);
-    if (app.measuring != s.was_measuring)
+    if (app.measuring != script_window.was_measuring)
     {
-        s.was_measuring = app.measuring;
-        if (app.measuring && s.autorun && !py.running)
+        script_window.was_measuring = app.measuring;
+        if (app.measuring && script_window.autorun && !py.running)
         {
-            ScriptWindowRun(app, s);
+            ScriptWindowRun(app, script_window);
         }
         else if (!app.measuring && py.running)
         {
@@ -159,7 +159,7 @@ void DrawScriptWindow(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
     ImGui::BeginDisabled(running);
     if (ImGui::Button("Run"))
     {
-        ScriptWindowRun(app, s);
+        ScriptWindowRun(app, script_window);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -170,7 +170,7 @@ void DrawScriptWindow(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::Checkbox("AutoRun", &s.autorun);
+    ImGui::Checkbox("AutoRun", &script_window.autorun);
     ImGui::SetItemTooltip("Start script with measurement");
     // Load / Save / Clear right-aligned, as the old toolbar stretch.
     const float right = ImGui::CalcTextSize("Load").x + ImGui::CalcTextSize("Save").x + ImGui::CalcTextSize("Clear").x
@@ -184,23 +184,23 @@ void DrawScriptWindow(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
     }
     if (ImGui::Button("Load"))
     {
-        FileDialogOpen(s.file_dialog, FileDialogMode::kOpen, "Load Python Script",
-                         s.file_path.empty() ? ExamplesDir() : s.file_path, ScriptFilters());
+        FileDialogOpen(script_window.file_dialog, FileDialogMode::kOpen, "Load Python Script",
+                         script_window.file_path.empty() ? ExamplesDir() : script_window.file_path, ScriptFilters());
     }
     ImGui::SameLine();
     if (ImGui::Button("Save"))
     {
-        FileDialogOpen(s.file_dialog, FileDialogMode::kSave, "Save Python Script", s.file_path, ScriptFilters());
+        FileDialogOpen(script_window.file_dialog, FileDialogMode::kSave, "Save Python Script", script_window.file_path, ScriptFilters());
     }
-    for (const auto& path : FileDialogDraw(s.file_dialog))
+    for (const auto& path : FileDialogDraw(script_window.file_dialog))
     {
-        if (s.file_dialog.mode == FileDialogMode::kSave)
+        if (script_window.file_dialog.mode == FileDialogMode::kSave)
         {
-            SaveAs(s, path);
+            SaveAs(script_window, path);
         }
         else
         {
-            ScriptWindowLoadFile(s, path);
+            ScriptWindowLoadFile(script_window, path);
         }
     }
     ImGui::SameLine();
@@ -211,29 +211,29 @@ void DrawScriptWindow(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
     ImGui::SameLine();
     if (ImGui::Button("Copy output"))
     {
-        ImGui::SetClipboardText(s.console_text.c_str());
+        ImGui::SetClipboardText(script_window.console_text.c_str());
     }
     ImGui::SetItemTooltip("The whole console to the clipboard (a part: select it in the console, Ctrl+C)");
-    ImGui::TextDisabled("%s", s.file_path.empty() ? "No script loaded" : s.file_path.c_str());
+    ImGui::TextDisabled("%s", script_window.file_path.empty() ? "No script loaded" : script_window.file_path.c_str());
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float body = avail.y - ImGui::GetFrameHeightWithSpacing();
     ImGui::PushFont(app.fonts.mono, 0.0f);
-    ImGui::InputTextMultiline("##editor", &s.code, ImVec2(avail.x * 0.6f, body),
+    ImGui::InputTextMultiline("##editor", &script_window.code, ImVec2(avail.x * 0.6f, body),
                               running ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None);
     ImGui::PopFont();
     ImGui::SameLine();
-    DrawConsole(app, s, ImVec2(-FLT_MIN, body));
+    DrawConsole(app, script_window, ImVec2(-FLT_MIN, body));
 
     ImGui::BeginDisabled(!running);
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::PushFont(app.fonts.mono, 0.0f);
-    if (ImGui::InputTextWithHint("##input", "Script input (press Enter to send)...", &s.input,
+    if (ImGui::InputTextWithHint("##input", "Script input (press Enter to send)...", &script_window.input,
                                  ImGuiInputTextFlags_EnterReturnsTrue))
     {
-        PythonConsoleAppend(py, "> " + s.input + "\n", false);
-        PythonInput(py, s.input);
-        s.input.clear();
+        PythonConsoleAppend(py, "> " + script_window.input + "\n", false);
+        PythonInput(py, script_window.input);
+        script_window.input.clear();
         ImGui::SetKeyboardFocusHere(-1);
     }
     ImGui::PopFont();

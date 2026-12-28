@@ -43,26 +43,26 @@ enum class FileMode
 };
 
 [[nodiscard]] PlatformFile FileOpen(const std::filesystem::path& p, FileMode mode);
-void FileClose(PlatformFile f);
+void FileClose(PlatformFile file);
 // The whole range or false.
-[[nodiscard]] bool FileReadAt(PlatformFile f, void* data, std::size_t size, uint64_t off);
-bool FileWriteAt(PlatformFile f, const void* data, std::size_t size, uint64_t off);
+[[nodiscard]] bool FileReadAt(PlatformFile file, void* data, std::size_t size, uint64_t off);
+bool FileWriteAt(PlatformFile file, const void* data, std::size_t size, uint64_t off);
 // Sets the file's size. Windows refuses while any mapping of the file exists.
-[[nodiscard]] bool FileResize(PlatformFile f, uint64_t size);
+[[nodiscard]] bool FileResize(PlatformFile file, uint64_t size);
 
 // An anonymous file in RAM (Linux memfd), or kPlatformNoFile where there is none (Windows: a
 // pagefile section cannot grow, and mapped file writes are not throttled there anyway; macOS:
 // no memfd).
 [[nodiscard]] PlatformFile FileRam();
 // Another handle on the same file (survives FileClose of f).
-[[nodiscard]] PlatformFile FileDup(PlatformFile f);
+[[nodiscard]] PlatformFile FileDup(PlatformFile file);
 // Copies the first `size` bytes of `in` to a new file `out` (Linux: sendfile, in the kernel).
-[[nodiscard]] bool FileCopyTo(PlatformFile in, uint64_t size, const std::filesystem::path& out);
+[[nodiscard]] bool FileCopyTo(PlatformFile file, uint64_t size, const std::filesystem::path& out_path);
 
 // Maps [0, size) of f shared (writes reach the file); nullptr on failure. The mapping outlives
 // FileClose(f). On Windows a mapped file can be renamed but not deleted or replaced.
-[[nodiscard]] void* FileMap(PlatformFile f, std::size_t size, bool write);
-void FileUnmap(void* p, std::size_t size);
+[[nodiscard]] void* FileMap(PlatformFile file, std::size_t size, bool write);
+void FileUnmap(void* address, std::size_t size);
 
 // A writable mapping of a file that grows: `reserved` bytes of address space from the start, so
 // pointers into it stay valid while GrowMapGrow extends the file under it.
@@ -75,18 +75,18 @@ struct GrowMap
     bool ram = false;          // FileRam(): grown without reserving disk blocks
     std::vector<void*> views;  // Windows: one view per grow step
 };
-[[nodiscard]] bool GrowMapOpen(GrowMap& m, PlatformFile f, std::size_t reserve, bool ram);
+[[nodiscard]] bool GrowMapOpen(GrowMap& grow_map, PlatformFile f, std::size_t reserve, bool ram);
 // The file is at least `size` bytes, really allocated (a full disk fails here, not as a fault on a
 // mapped write later), and [0, size) is writable. May round size up (Windows: to 64 KB).
-[[nodiscard]] bool GrowMapGrow(GrowMap& m, uint64_t size);
-void GrowMapClose(GrowMap& m);
+[[nodiscard]] bool GrowMapGrow(GrowMap& grow_map, uint64_t size);
+void GrowMapClose(GrowMap& grow_map);
 
 // Hints on a read-only file mapping. All best effort.
-void MemSequential(void* p, std::size_t size);        // will be read front to back
-void MemRelease(const void* p, std::size_t size);     // whole pages of the range are not needed again
+void MemSequential(void* address, std::size_t size);        // will be read front to back
+void MemRelease(const void* address, std::size_t size);     // whole pages of the range are not needed again
 // Brings [off, off + size) of the file mapped at `map` into the page cache with large reads
 // (nothing is read when it is cached already). False on a read error.
-bool MemPrefetch(PlatformFile f, void* map, uint64_t off, std::size_t size);
+bool MemPrefetch(PlatformFile file, void* map, uint64_t off, std::size_t size);
 
 // RAM a new allocation can use without swapping: free plus droppable page cache.
 [[nodiscard]] uint64_t PlatformAvailableRam();

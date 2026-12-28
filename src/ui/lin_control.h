@@ -37,9 +37,9 @@ struct LinControl
 };
 
 // The "LIN Control" window of `tab` while lc.open.
-void DrawLinControl(App& app, const WorkspaceTab& tab, LinControl& lc);
+void DrawLinControl(App& app, const WorkspaceTab& tab, LinControl& lin_control);
 
 // Workspace persistence: one <DiagRequest name driver interface nad data/> per request, the
 // interface resolved by driver + name against ifaces on load (UINT16_MAX when missing).
-void LinControlSaveXml(const LinControl& lc, const std::deque<Iface>& ifaces, pugi::xml_node el);
-void LinControlLoadXml(LinControl& lc, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void LinControlSaveXml(const LinControl& lin_control, const std::deque<Iface>& ifaces, pugi::xml_node element);
+void LinControlLoadXml(LinControl& lin_control, const std::deque<Iface>& ifaces, pugi::xml_node element);

@@ -63,11 +63,11 @@ struct ConvertState
 // Converts src to dst in `format` through src's frame cache (built when missing). Progress in
 // s.read_* while parsing, s.written / s.total while writing; a stop request deletes the partial
 // output. Returns the status line. Blocking (the window runs it on s.worker).
-[[nodiscard]] std::string ConvertLog(const std::string& src, const std::string& dst, int format_index, ConvertState& s,
+[[nodiscard]] std::string ConvertLog(const std::string& src, const std::string& dst, int format_index, ConvertState& convert,
                                       const std::stop_token& stop = {});
 // Reads a .dbc / .sym / .dbf and writes it as .dbc or .dbf (by dst's extension). Returns the status line.
 [[nodiscard]] std::string ConvertDatabase(const std::string& src, const std::string& dst);
 
 // The "Convert" window, opened by the toolbar button (right of DBC Editor) or File > Convert...;
 // a conversion keeps running while it is closed.
-void DrawConvert(App& app, ConvertState& s);
+void DrawConvert(App& app, ConvertState& convert);

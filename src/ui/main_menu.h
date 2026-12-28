@@ -69,9 +69,9 @@ struct MainMenu
     // kChordDefault = the command table's.
     std::array<int, static_cast<std::size_t>(Command::kCount)> chords = []
     {
-        std::array<int, static_cast<std::size_t>(Command::kCount)> a{};
-        a.fill(kChordDefault);
-        return a;
+        std::array<int, static_cast<std::size_t>(Command::kCount)> defaults{};
+        defaults.fill(kChordDefault);
+        return defaults;
     }();
     bool capturing_shortcut = false; // the settings dialog is recording a key: global shortcuts pause
 };

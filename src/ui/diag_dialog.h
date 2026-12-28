@@ -37,7 +37,7 @@ struct DiagDialogState
 [[nodiscard]] std::string FormatHexBytes(std::span<const uint8_t> data);
 
 // Fills the fields (from `existing` for Edit, defaults for Add) and requests the popup.
-void DiagDialogOpen(DiagDialogState& d, const LinDiagRequest* existing);
+void DiagDialogOpen(DiagDialogState& diag_dialog, const LinDiagRequest* existing);
 
-// Draws the modal while d.open. Returns true once when OK validated; `out` is then filled.
-bool DrawDiagDialog(App& app, DiagDialogState& d, LinDiagRequest& out);
+// Draws the modal while diag_dialog.open. Returns true once when OK validated; `out` is then filled.
+bool DrawDiagDialog(App& app, DiagDialogState& diag_dialog, LinDiagRequest& out);

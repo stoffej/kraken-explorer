@@ -37,10 +37,10 @@ void IconUv(Icon icon, ImVec2& uv0, ImVec2& uv1)
         return;
     }
     const int i = static_cast<int>(icon);
-    const float du = 1.0f / static_cast<float>(g_atlas.cols);
-    const float dv = 1.0f / static_cast<float>(g_atlas.rows);
-    uv0 = ImVec2(static_cast<float>(i % g_atlas.cols) * du, static_cast<float>(i / g_atlas.cols) * dv);
-    uv1 = ImVec2(uv0.x + du, uv0.y + dv);
+    const float cell_u = 1.0f / static_cast<float>(g_atlas.cols);
+    const float cell_v = 1.0f / static_cast<float>(g_atlas.rows);
+    uv0 = ImVec2(static_cast<float>(i % g_atlas.cols) * cell_u, static_cast<float>(i / g_atlas.cols) * cell_v);
+    uv1 = ImVec2(uv0.x + cell_u, uv0.y + cell_v);
 }
 
 float IconSize(float size)
@@ -78,13 +78,13 @@ IconAtlasPixels IconsRasterize(int scale)
         nsvgRasterize(rast, image, 0, 0, fit, glyph.data(), atlas.cell, atlas.cell, atlas.cell * 4);
         nsvgDelete(image);
 
-        const int x0 = (i % kCols) * atlas.cell;
-        const int y0 = (i / kCols) * atlas.cell;
+        const int cell_x = (i % kCols) * atlas.cell;
+        const int cell_y = (i / kCols) * atlas.cell;
         for (int y = 0; y < atlas.cell; ++y)
         {
             for (int x = 0; x < atlas.cell; ++x)
             {
-                uint8_t* dst = &atlas.rgba[(static_cast<size_t>(y0 + y) * atlas.width + x0 + x) * 4];
+                uint8_t* dst = &atlas.rgba[(static_cast<size_t>(cell_y + y) * atlas.width + cell_x + x) * 4];
                 dst[0] = dst[1] = dst[2] = 255;
                 dst[3] = glyph[(static_cast<size_t>(y) * atlas.cell + x) * 4 + 3];
             }
@@ -96,16 +96,16 @@ IconAtlasPixels IconsRasterize(int scale)
 
 void IconsInit(float dpi_scale)
 {
-    const IconAtlasPixels px = IconsRasterize(dpi_scale > 1.0f ? 2 : 1);
-    g_atlas.cols = px.width / px.cell;
-    g_atlas.rows = px.height / px.cell;
+    const IconAtlasPixels icon_atlas_pixels = IconsRasterize(dpi_scale > 1.0f ? 2 : 1);
+    g_atlas.cols = icon_atlas_pixels.width / icon_atlas_pixels.cell;
+    g_atlas.rows = icon_atlas_pixels.height / icon_atlas_pixels.cell;
 
     glGenTextures(1, &g_atlas.texture);
     glBindTexture(GL_TEXTURE_2D, g_atlas.texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, px.width, px.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.rgba.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, icon_atlas_pixels.width, icon_atlas_pixels.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, icon_atlas_pixels.rgba.data());
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -120,17 +120,17 @@ void IconImage(Icon icon, float size)
     ImVec2 uv0;
     ImVec2 uv1;
     IconUv(icon, uv0, uv1);
-    const float s = IconSize(size);
-    ImGui::ImageWithBg(static_cast<ImTextureID>(g_atlas.texture), ImVec2(s, s), uv0, uv1, ImVec4(0, 0, 0, 0),
+    const float side = IconSize(size);
+    ImGui::ImageWithBg(static_cast<ImTextureID>(g_atlas.texture), ImVec2(side, side), uv0, uv1, ImVec4(0, 0, 0, 0),
                        ImGui::GetStyleColorVec4(ImGuiCol_Text));
 }
 
-void IconDraw(ImDrawList* dl, Icon icon, const ImVec2& pos, float size, unsigned int col)
+void IconDraw(ImDrawList* draw_list, Icon icon, const ImVec2& pos, float size, unsigned int col)
 {
     ImVec2 uv0;
     ImVec2 uv1;
     IconUv(icon, uv0, uv1);
-    dl->AddImage(static_cast<ImTextureID>(g_atlas.texture), pos, ImVec2(pos.x + size, pos.y + size), uv0, uv1, col);
+    draw_list->AddImage(static_cast<ImTextureID>(g_atlas.texture), pos, ImVec2(pos.x + size, pos.y + size), uv0, uv1, col);
 }
 
 bool IconButton(const char* id, Icon icon, float size)
@@ -138,8 +138,8 @@ bool IconButton(const char* id, Icon icon, float size)
     ImVec2 uv0;
     ImVec2 uv1;
     IconUv(icon, uv0, uv1);
-    const float s = IconSize(size);
-    return ImGui::ImageButton(id, static_cast<ImTextureID>(g_atlas.texture), ImVec2(s, s), uv0, uv1,
+    const float side = IconSize(size);
+    return ImGui::ImageButton(id, static_cast<ImTextureID>(g_atlas.texture), ImVec2(side, side), uv0, uv1,
                               ImVec4(0, 0, 0, 0), ImGui::GetStyleColorVec4(ImGuiCol_Text));
 }
 
@@ -149,16 +149,16 @@ bool IconTextButton(const char* label, Icon icon)
     ImVec2 uv1;
     IconUv(icon, uv0, uv1);
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float s = IconSize(0.0f);
+    const float side = IconSize(0.0f);
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::PushID(label);
     const bool pressed = ImGui::Button("##icon_text", ImVec2(IconTextButtonWidth(label), 0.0f));
     ImGui::PopID();
     const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
-    const ImVec2 icon_pos(pos.x + style.FramePadding.x, pos.y + (ImGui::GetFrameHeight() - s) * 0.5f);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddImage(static_cast<ImTextureID>(g_atlas.texture), icon_pos, ImVec2(icon_pos.x + s, icon_pos.y + s), uv0, uv1, col);
-    dl->AddText(ImVec2(icon_pos.x + s + style.ItemInnerSpacing.x, pos.y + style.FramePadding.y), col, label);
+    const ImVec2 icon_pos(pos.x + style.FramePadding.x, pos.y + (ImGui::GetFrameHeight() - side) * 0.5f);
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    draw_list->AddImage(static_cast<ImTextureID>(g_atlas.texture), icon_pos, ImVec2(icon_pos.x + side, icon_pos.y + side), uv0, uv1, col);
+    draw_list->AddText(ImVec2(icon_pos.x + side + style.ItemInnerSpacing.x, pos.y + style.FramePadding.y), col, label);
     return pressed;
 }
 

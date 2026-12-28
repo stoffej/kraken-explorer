@@ -224,47 +224,47 @@ struct Reader
     [[nodiscard]] bool Has(std::size_t n) const { return at + n <= p.size(); }
     uint64_t Raw(std::size_t n)
     {
-        uint64_t v = 0;
+        uint64_t value = 0;
         for (std::size_t i = 0; i < n && at + i < p.size(); ++i)
         {
-            v |= static_cast<uint64_t>(p[at + i]) << (8 * i);
+            value |= static_cast<uint64_t>(p[at + i]) << (8 * i);
         }
         at += n;
-        return v;
+        return value;
     }
     // Unsigned n bytes times scale; NaN when not available.
     double ReadUnsigned(std::size_t n, double scale)
     {
-        const uint64_t v = Raw(n);
-        const uint64_t na = n >= 8 ? ~0ull : (1ull << (8 * n)) - 1;
-        return v == na ? NAN : static_cast<double>(v) * scale;
+        const uint64_t raw = Raw(n);
+        const uint64_t not_available = n >= 8 ? ~0ull : (1ull << (8 * n)) - 1;
+        return raw == not_available ? NAN : static_cast<double>(raw) * scale;
     }
     // Signed n bytes times scale; NaN when not available.
-    double ReadSigned(std::size_t n, double scale)
+    double ReadSigned(std::size_t byte_count, double scale)
     {
-        const uint64_t v = Raw(n);
-        const int bits = static_cast<int>(8 * n);
+        const uint64_t raw = Raw(byte_count);
+        const int bits = static_cast<int>(8 * byte_count);
         const uint64_t max = bits >= 64 ? 0x7FFFFFFFFFFFFFFFull : (1ull << (bits - 1)) - 1;
-        if (v == max)
+        if (raw == max)
         {
             return NAN;
         }
-        const int64_t sv = bits >= 64 ? static_cast<int64_t>(v) : static_cast<int64_t>(v << (64 - bits)) >> (64 - bits);
-        return static_cast<double>(sv) * scale;
+        const int64_t signed_value = bits >= 64 ? static_cast<int64_t>(raw) : static_cast<int64_t>(raw << (64 - bits)) >> (64 - bits);
+        return static_cast<double>(signed_value) * scale;
     }
 };
 
 constexpr double kRad2deg = 180.0 / std::numbers::pi;
 
-std::string Num(double v, const char* unit, int decimals = 2)
+std::string Num(double value, const char* unit, int decimals = 2)
 {
-    return std::isnan(v) ? std::string("n/a") : std::format("{:.{}f}{}", v, decimals, unit);
+    return std::isnan(value) ? std::string("n/a") : std::format("{:.{}f}{}", value, decimals, unit);
 }
 std::string Deg(double rad, int decimals = 2) { return Num(rad * kRad2deg, "°", decimals); }
 
-const char* HeadingRef(uint8_t r)
+const char* HeadingRef(uint8_t reference)
 {
-    switch (r & 0x03)
+    switch (reference & 0x03)
     {
     case 0: return "True";
     case 1: return "Magnetic";
@@ -275,109 +275,109 @@ const char* HeadingRef(uint8_t r)
 
 std::string DecodeFields(uint32_t pgn, const std::vector<uint8_t>& payload)
 {
-    Reader r{payload};
+    Reader reader{payload};
     switch (pgn)
     {
     case 126992:
     {
-        if (!r.Has(8)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const uint8_t source = static_cast<uint8_t>(r.Raw(1) & 0x0F);
-        const double days = r.ReadUnsigned(2, 1.0);
-        const double secs = r.ReadUnsigned(4, 0.0001);
+        if (!reader.Has(8)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const uint8_t source = static_cast<uint8_t>(reader.Raw(1) & 0x0F);
+        const double days = reader.ReadUnsigned(2, 1.0);
+        const double secs = reader.ReadUnsigned(4, 0.0001);
         return std::format("SID {}  source {}  days since 1970 {}  time {}", sid, source, Num(days, "", 0), Num(secs, " s", 1));
     }
     case 127250:
     {
-        if (!r.Has(8)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const double heading = r.ReadUnsigned(2, 0.0001);
-        const double deviation = r.ReadSigned(2, 0.0001);
-        const double variation = r.ReadSigned(2, 0.0001);
+        if (!reader.Has(8)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const double heading = reader.ReadUnsigned(2, 0.0001);
+        const double deviation = reader.ReadSigned(2, 0.0001);
+        const double variation = reader.ReadSigned(2, 0.0001);
         return std::format("SID {}  heading {}  deviation {}  variation {}  ref {}", sid, Deg(heading), Deg(deviation),
-                           Deg(variation), HeadingRef(static_cast<uint8_t>(r.Raw(1))));
+                           Deg(variation), HeadingRef(static_cast<uint8_t>(reader.Raw(1))));
     }
     case 127251:
     {
-        if (!r.Has(5)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        return std::format("SID {}  rate of turn {}/s", sid, Deg(r.ReadSigned(4, 3.125e-8), 3));
+        if (!reader.Has(5)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        return std::format("SID {}  rate of turn {}/s", sid, Deg(reader.ReadSigned(4, 3.125e-8), 3));
     }
     case 127257:
     {
-        if (!r.Has(7)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const double yaw = r.ReadSigned(2, 0.0001);
-        const double pitch = r.ReadSigned(2, 0.0001);
-        const double roll = r.ReadSigned(2, 0.0001);
+        if (!reader.Has(7)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const double yaw = reader.ReadSigned(2, 0.0001);
+        const double pitch = reader.ReadSigned(2, 0.0001);
+        const double roll = reader.ReadSigned(2, 0.0001);
         return std::format("SID {}  yaw {}  pitch {}  roll {}", sid, Deg(yaw), Deg(pitch), Deg(roll));
     }
     case 129025:
     {
-        if (!r.Has(8)) return "";
-        const double lat = r.ReadSigned(4, 1e-7);
-        const double lon = r.ReadSigned(4, 1e-7);
+        if (!reader.Has(8)) return "";
+        const double lat = reader.ReadSigned(4, 1e-7);
+        const double lon = reader.ReadSigned(4, 1e-7);
         return std::format("lat {}  lon {}", Num(lat, "°", 7), Num(lon, "°", 7));
     }
     case 129026:
     {
-        if (!r.Has(6)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const uint8_t ref = static_cast<uint8_t>(r.Raw(1));
-        const double cog = r.ReadUnsigned(2, 0.0001);
-        const double sog = r.ReadUnsigned(2, 0.01);
+        if (!reader.Has(6)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const uint8_t ref = static_cast<uint8_t>(reader.Raw(1));
+        const double cog = reader.ReadUnsigned(2, 0.0001);
+        const double sog = reader.ReadUnsigned(2, 0.01);
         return std::format("SID {}  ref {}  COG {}  SOG {}", sid, HeadingRef(ref), Deg(cog), Num(sog, " m/s"));
     }
     case 129027:
     {
-        if (!r.Has(8)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const double dt = r.ReadUnsigned(1, 0.005);
-        const double dlat = r.ReadSigned(3, 1.0 / 3600.0 * 1e-5);
-        const double dlon = r.ReadSigned(3, 1.0 / 3600.0 * 1e-5);
-        return std::format("SID {}  time delta {}  lat delta {}  lon delta {}", sid, Num(dt, " s", 3), Num(dlat, "°", 9),
+        if (!reader.Has(8)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const double time_delta = reader.ReadUnsigned(1, 0.005);
+        const double dlat = reader.ReadSigned(3, 1.0 / 3600.0 * 1e-5);
+        const double dlon = reader.ReadSigned(3, 1.0 / 3600.0 * 1e-5);
+        return std::format("SID {}  time delta {}  lat delta {}  lon delta {}", sid, Num(time_delta, " s", 3), Num(dlat, "°", 9),
                            Num(dlon, "°", 9));
     }
     case 129028:
     {
-        if (!r.Has(8)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const double dt = r.ReadUnsigned(1, 0.005);
-        const uint8_t b = static_cast<uint8_t>(r.Raw(1)); // GNSS quality bits 0..3, direction ref bits 4..5
-        const double cog = r.ReadUnsigned(2, 0.0001);
-        const double dalt = r.ReadSigned(3, 0.001);
-        return std::format("SID {}  time delta {}  GNSS quality {}  ref {}  COG {}  altitude delta {}", sid, Num(dt, " s", 3),
-                           b & 0x0F, HeadingRef(static_cast<uint8_t>(b >> 4)), Deg(cog), Num(dalt, " m", 3));
+        if (!reader.Has(8)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const double time_delta = reader.ReadUnsigned(1, 0.005);
+        const uint8_t gnss_bits = static_cast<uint8_t>(reader.Raw(1)); // GNSS quality bits 0..3, direction ref bits 4..5
+        const double cog = reader.ReadUnsigned(2, 0.0001);
+        const double dalt = reader.ReadSigned(3, 0.001);
+        return std::format("SID {}  time delta {}  GNSS quality {}  ref {}  COG {}  altitude delta {}", sid, Num(time_delta, " s", 3),
+                           gnss_bits & 0x0F, HeadingRef(static_cast<uint8_t>(gnss_bits >> 4)), Deg(cog), Num(dalt, " m", 3));
     }
     case 129029:
     {
-        if (!r.Has(43)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const double days = r.ReadUnsigned(2, 1.0);
-        const double secs = r.ReadUnsigned(4, 0.0001);
-        const double lat = r.ReadSigned(8, 1e-16);
-        const double lon = r.ReadSigned(8, 1e-16);
-        const double alt = r.ReadSigned(8, 1e-6);
-        const uint8_t type = static_cast<uint8_t>(r.Raw(1));
-        r.Raw(1); // integrity
-        const double sats = r.ReadUnsigned(1, 1.0);
-        const double hdop = r.ReadSigned(2, 0.01);
-        const double pdop = r.ReadSigned(2, 0.01);
+        if (!reader.Has(43)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const double days = reader.ReadUnsigned(2, 1.0);
+        const double secs = reader.ReadUnsigned(4, 0.0001);
+        const double lat = reader.ReadSigned(8, 1e-16);
+        const double lon = reader.ReadSigned(8, 1e-16);
+        const double alt = reader.ReadSigned(8, 1e-6);
+        const uint8_t type = static_cast<uint8_t>(reader.Raw(1));
+        reader.Raw(1); // integrity
+        const double sats = reader.ReadUnsigned(1, 1.0);
+        const double hdop = reader.ReadSigned(2, 0.01);
+        const double pdop = reader.ReadSigned(2, 0.01);
         return std::format("SID {}  days {}  time {}  lat {}  lon {}  alt {}  type {} method {}  sats {}  HDOP {}  PDOP {}", sid,
                            Num(days, "", 0), Num(secs, " s", 1), Num(lat, "°", 7), Num(lon, "°", 7), Num(alt, " m"), type & 0x0F,
                            type >> 4, Num(sats, "", 0), Num(hdop, ""), Num(pdop, ""));
     }
     case 129542:
     {
-        if (!r.Has(15)) return "";
-        const uint8_t sid = static_cast<uint8_t>(r.Raw(1));
-        const double rms = r.ReadUnsigned(2, 0.01);
-        const double major = r.ReadUnsigned(2, 0.01);
-        const double minor = r.ReadUnsigned(2, 0.01);
-        const double orient = r.ReadUnsigned(2, 0.0001);
-        const double slat = r.ReadUnsigned(2, 0.01);
-        const double slon = r.ReadUnsigned(2, 0.01);
-        const double salt = r.ReadUnsigned(2, 0.01);
+        if (!reader.Has(15)) return "";
+        const uint8_t sid = static_cast<uint8_t>(reader.Raw(1));
+        const double rms = reader.ReadUnsigned(2, 0.01);
+        const double major = reader.ReadUnsigned(2, 0.01);
+        const double minor = reader.ReadUnsigned(2, 0.01);
+        const double orient = reader.ReadUnsigned(2, 0.0001);
+        const double slat = reader.ReadUnsigned(2, 0.01);
+        const double slon = reader.ReadUnsigned(2, 0.01);
+        const double salt = reader.ReadUnsigned(2, 0.01);
         return std::format("SID {}  RMS {}  std major {}  minor {}  orientation {}  std lat {}  lon {}  alt {}", sid, Num(rms, " m"),
                            Num(major, " m"), Num(minor, " m"), Deg(orient), Num(slat, " m"), Num(slon, " m"), Num(salt, " m"));
     }
@@ -416,7 +416,7 @@ bool IsFastPacket(uint32_t pgn)
 
 } // namespace
 
-DecodeStatus N2kDecode(N2kDecoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus N2kDecode(N2kDecoder& n2k_decoder, const BusMessage& frame, ProtocolMessage& out)
 {
     if (IsErrorFrame(frame) || HasFlag(frame, bus_flag::kRtr) || !HasFlag(frame, bus_flag::kExtended))
     {
@@ -430,11 +430,11 @@ DecodeStatus N2kDecode(N2kDecoder& d, const BusMessage& frame, ProtocolMessage& 
         return DecodeStatus::kIgnored;
     }
     const int len = std::min<int>(frame.len, kBusMaxDataBytes);
-    const auto& b = frame.data;
+    const auto& bytes = frame.data;
 
     if (!IsFastPacket(pgn))
     {
-        out.payload.assign(b.begin(), b.begin() + len);
+        out.payload.assign(bytes.begin(), bytes.begin() + len);
         out.raw_frames.assign(1, frame);
         Fill(out, frame, pgn);
         return DecodeStatus::kCompleted;
@@ -448,40 +448,40 @@ DecodeStatus N2kDecode(N2kDecoder& d, const BusMessage& frame, ProtocolMessage& 
     // the total length in byte 1 and 6 data bytes, every next frame 7 data bytes.
     const uint64_t key = static_cast<uint64_t>(frame.iface) << 40 | static_cast<uint64_t>(HasFlag(frame, bus_flag::kTx)) << 32
                          | static_cast<uint64_t>(pgn) << 8 | (frame.id & 0xFF);
-    auto it = d.sessions.find(key);
-    if ((b[0] & 0x1F) == 0) // first frame
+    auto it = n2k_decoder.sessions.find(key);
+    if ((bytes[0] & 0x1F) == 0) // first frame
     {
         if (len < 2)
         {
             return DecodeStatus::kIgnored;
         }
-        it = d.sessions.insert_or_assign(key, N2kSession{.frames = {frame}, .data = {b.begin() + 2, b.begin() + len},
-                                                         .expected_size = b[1], .last_frame = b[0]}).first;
+        it = n2k_decoder.sessions.insert_or_assign(key, N2kSession{.frames = {frame}, .data = {bytes.begin() + 2, bytes.begin() + len},
+                                                         .expected_size = bytes[1], .last_frame = bytes[0]}).first;
     }
-    else if (it == d.sessions.end())
+    else if (it == n2k_decoder.sessions.end())
     {
         return DecodeStatus::kIgnored; // orphan frame
     }
-    else if (static_cast<uint8_t>(it->second.last_frame + 1) != b[0])
+    else if (static_cast<uint8_t>(it->second.last_frame + 1) != bytes[0])
     {
-        d.sessions.erase(it); // lost a frame
+        n2k_decoder.sessions.erase(it); // lost a frame
         return DecodeStatus::kIgnored;
     }
     else
     {
-        it->second.last_frame = b[0];
+        it->second.last_frame = bytes[0];
         it->second.frames.push_back(frame);
-        it->second.data.insert(it->second.data.end(), b.begin() + 1, b.begin() + len);
+        it->second.data.insert(it->second.data.end(), bytes.begin() + 1, bytes.begin() + len);
     }
-    N2kSession& s = it->second;
-    if (static_cast<int>(s.data.size()) < s.expected_size)
+    N2kSession& n2k_session = it->second;
+    if (static_cast<int>(n2k_session.data.size()) < n2k_session.expected_size)
     {
         return DecodeStatus::kConsumed;
     }
-    s.data.resize(static_cast<std::size_t>(s.expected_size));
-    out.payload = std::move(s.data);
-    out.raw_frames = std::move(s.frames);
+    n2k_session.data.resize(static_cast<std::size_t>(n2k_session.expected_size));
+    out.payload = std::move(n2k_session.data);
+    out.raw_frames = std::move(n2k_session.frames);
     Fill(out, out.raw_frames.front(), pgn);
-    d.sessions.erase(it);
+    n2k_decoder.sessions.erase(it);
     return DecodeStatus::kCompleted;
 }

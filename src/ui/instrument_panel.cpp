@@ -27,7 +27,7 @@
 namespace
 {
 
-constexpr std::array<const char*, static_cast<std::size_t>(InstrumentKind::kCount)> kIndNames = {
+constexpr std::array<const char*, static_cast<std::size_t>(InstrumentKind::kCount)> kKindNames = {
     "Gauge", "Bar", "LED", "Numeric", "Text", "Trend", "Button", "Slider", "Checkbox", "Knob", "Lever"};
 constexpr std::array<const char*, 3> kLedNames = {"nonzero", "above", "below"};
 // The icons a widget can show, by their saved name.
@@ -51,7 +51,7 @@ const char* PanelIconName(Icon icon)
 
 Icon PanelIconFromName(std::string_view name)
 {
-    const auto it = std::ranges::find(kPanelIcons, name, [](const PanelIcon& i) { return std::string_view(i.name); });
+    const auto it = std::ranges::find(kPanelIcons, name, [](const PanelIcon& panel_icon) { return std::string_view(panel_icon.name); });
     return it != kPanelIcons.end() ? it->icon : Icon::kCount;
 }
 
@@ -64,9 +64,9 @@ constexpr ImU32 kPlateText = IM_COL32(0xe6, 0xf4, 0xf1, 255);
 constexpr ImU32 kPlateTextDim = IM_COL32(0x8f, 0xb5, 0xb0, 255);
 
 
-float Fraction(const Instrument& inst, double v)
+float Fraction(const Instrument& inst, double value)
 {
-    return inst.max > inst.min ? static_cast<float>(std::clamp((v - inst.min) / (inst.max - inst.min), 0.0, 1.0)) : 0.0f;
+    return inst.max > inst.min ? static_cast<float>(std::clamp((value - inst.min) / (inst.max - inst.min), 0.0, 1.0)) : 0.0f;
 }
 
 const std::string& Title(const Instrument& inst)
@@ -88,14 +88,14 @@ std::string ValueText(const Instrument& inst)
         }
     }
     const std::string_view unit = inst.sig != nullptr ? std::string_view(inst.sig->unit) : std::string_view{};
-    std::string v = inst.decimals >= 0 ? std::format("{:.{}f}", inst.value, inst.decimals)
+    std::string text = inst.decimals >= 0 ? std::format("{:.{}f}", inst.value, inst.decimals)
                     : inst.sig != nullptr ? CanSignalFormat(*inst.sig, inst.value)
                                           : std::format("{:.6g}", inst.value);
-    if (v.starts_with('-') && v.find_first_not_of("-0.") == std::string::npos)
+    if (text.starts_with('-') && text.find_first_not_of("-0.") == std::string::npos)
     {
-        v.erase(0, 1); // no "-0.0"
+        text.erase(0, 1); // no "-0.0"
     }
-    return unit.empty() ? v : std::format("{} {}", v, unit);
+    return unit.empty() ? text : std::format("{} {}", text, unit);
 }
 
 bool LedLit(const Instrument& inst)
@@ -111,59 +111,59 @@ bool LedLit(const Instrument& inst)
     }
 }
 
-void PushTrend(Instrument& inst, double v)
+void PushTrend(Instrument& inst, double value)
 {
     const auto len = static_cast<std::size_t>(std::max(inst.trend_len, 2));
     if (inst.trend.size() < len)
     {
-        inst.trend.push_back(static_cast<float>(v));
+        inst.trend.push_back(static_cast<float>(value));
         return;
     }
     inst.trend.resize(len); // trend_len may have shrunk
     inst.trend_head %= len;
-    inst.trend[inst.trend_head] = static_cast<float>(v);
+    inst.trend[inst.trend_head] = static_cast<float>(value);
     inst.trend_head = (inst.trend_head + 1) % len;
 }
 
 // Round gauge: thin dark rim, 270 degree scale min..max with a red zone, needle, value below the centre.
-void DrawGauge(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
+void DrawGauge(ImDrawList* draw_list, ImVec2 top_left, ImVec2 size, const Instrument& inst)
 {
-    const float fs = ImGui::GetFontSize();
+    const float font_size = ImGui::GetFontSize();
     // Without numbers: empty texts, so the dial takes the room of the labels.
     // ponytail: a dial too small for a value inside still keeps the value's line under it free.
-    const std::string v = inst.numbers ? ValueText(inst) : "";
-    const std::string lo = inst.numbers ? std::format("{:g}", inst.min) : "";
-    const std::string hi = inst.numbers ? std::format("{:g}", inst.max) : "";
-    const GaugeLayout g = InstrumentGaugeLayout(size.x, size.y, fs, ImGui::CalcTextSize(v.c_str()).x,
-                                                  ImGui::CalcTextSize(lo.c_str()).x, ImGui::CalcTextSize(hi.c_str()).x);
-    const float r = g.r;
-    const ImVec2 c{p0.x + g.cx, p0.y + g.cy};
+    const std::string value_text = inst.numbers ? ValueText(inst) : "";
+    const std::string min_text = inst.numbers ? std::format("{:g}", inst.min) : "";
+    const std::string max_text = inst.numbers ? std::format("{:g}", inst.max) : "";
+    const GaugeLayout gauge_layout = InstrumentGaugeLayout(size.x, size.y, font_size, ImGui::CalcTextSize(value_text.c_str()).x,
+                                                  ImGui::CalcTextSize(min_text.c_str()).x, ImGui::CalcTextSize(max_text.c_str()).x);
+    const float radius = gauge_layout.r;
+    const ImVec2 center{top_left.x + gauge_layout.cx, top_left.y + gauge_layout.cy};
     const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
     const ImU32 text = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    DialFace(dl, c, r);
+    DialFace(draw_list, center, radius);
     if (inst.red_from < inst.max)
     {
-        dl->PathArcTo(c, r * 0.86f, kDialStart + kDialSpan * Fraction(inst, inst.red_from), kDialStart + kDialSpan, 24);
-        dl->PathStroke(kRedZone, 0, r * 0.08f);
+        draw_list->PathArcTo(center, radius * 0.86f, kDialStart + kDialSpan * Fraction(inst, inst.red_from), kDialStart + kDialSpan, 24);
+        draw_list->PathStroke(kRedZone, 0, radius * 0.08f);
     }
-    DialTicks(dl, c, r, 0.90f);
-    if (g.scale_labels) // outside the dial: the theme's text colour
+    DialTicks(draw_list, center, radius, 0.90f);
+    if (gauge_layout.scale_labels) // outside the dial: the theme's text colour
     {
-        dl->AddText({p0.x + g.lo.x0, p0.y + g.lo.y0}, text, lo.c_str());
-        dl->AddText({p0.x + g.hi.x0, p0.y + g.hi.y0}, text, hi.c_str());
+        draw_list->AddText({top_left.x + gauge_layout.lo.x0, top_left.y + gauge_layout.lo.y0}, text, min_text.c_str());
+        draw_list->AddText({top_left.x + gauge_layout.hi.x0, top_left.y + gauge_layout.hi.y0}, text, max_text.c_str());
     }
     if (inst.has_value)
     {
-        const float a = kDialStart + kDialSpan * Fraction(inst, inst.value);
+        const float angle = kDialStart + kDialSpan * Fraction(inst, inst.value);
         const bool red = inst.red_from < inst.max && inst.value >= inst.red_from;
-        dl->PathArcTo(c, r * 0.62f, kDialStart, a, 32); // water line up to the needle, with a glow
-        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.12f), 0, std::max(5.0f, r * 0.11f));
-        dl->PathArcTo(c, r * 0.62f, kDialStart, a, 32);
-        dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.55f), 0, std::max(2.0f, r * 0.04f));
-        DialNeedle(dl, c, r * 0.80f, a, red ? kRedZone : accent);
+        draw_list->PathArcTo(center, radius * 0.62f, kDialStart, angle, 32); // water line up to the needle, with a glow
+        draw_list->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.12f), 0, std::max(5.0f, radius * 0.11f));
+        draw_list->PathArcTo(center, radius * 0.62f, kDialStart, angle, 32);
+        draw_list->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.55f), 0, std::max(2.0f, radius * 0.04f));
+        DialNeedle(draw_list, center, radius * 0.80f, angle, red ? kRedZone : accent);
     }
-    DialHub(dl, c, r);
-    dl->AddText(ImGui::GetFont(), fs * g.value_scale, {p0.x + g.value.x0, p0.y + g.value.y0}, IM_COL32_WHITE, v.c_str());
+    DialHub(draw_list, center, radius);
+    draw_list->AddText(ImGui::GetFont(), font_size * gauge_layout.value_scale, {top_left.x + gauge_layout.value.x0, top_left.y + gauge_layout.value.y0}, IM_COL32_WHITE, value_text.c_str());
 }
 
 // Title line with the icon (if any) left of it; an unbound widget shows the binding hint there instead.
@@ -185,26 +185,26 @@ void DrawTitle(const Instrument& inst)
 // Rotary knob (imgui-knobs): drag vertically or turn the wheel; sends the snapped position whenever it changes.
 void DrawKnob(App& app, Instrument& inst, ImVec2 size)
 {
-    const float fs = ImGui::GetFontSize();
+    const float font_size = ImGui::GetFontSize();
     DrawTitle(inst);
-    const float h = std::max(size.y - 2.0f * (fs + ImGui::GetStyle().ItemSpacing.y), 8.0f);
-    const float d = std::max(std::min(size.x, h), 8.0f);
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (size.x - d) * 0.5f);
-    float f = static_cast<float>(inst.input);
+    const float height = std::max(size.y - 2.0f * (font_size + ImGui::GetStyle().ItemSpacing.y), 8.0f);
+    const float diameter = std::max(std::min(size.x, height), 8.0f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (size.x - diameter) * 0.5f);
+    float knob_value = static_cast<float>(inst.input);
     // imgui-knobs multiplies its size by the font scale; d is already in pixels.
-    const bool dragged = ImGuiKnobs::Knob("##knob", &f, static_cast<float>(inst.min), static_cast<float>(inst.max), 0.0f, "%g",
-                                          ImGuiKnobVariant_WiperDot, d / ImGui::GetStyle().FontScaleMain,
+    const bool dragged = ImGuiKnobs::Knob("##knob", &knob_value, static_cast<float>(inst.min), static_cast<float>(inst.max), 0.0f, "%g",
+                                          ImGuiKnobVariant_WiperDot, diameter / ImGui::GetStyle().FontScaleMain,
                                           ImGuiKnobFlags_NoTitle | ImGuiKnobFlags_NoInput | ImGuiKnobFlags_DragVertical | ImGuiKnobFlags_AlwaysClamp);
-    double v = dragged ? InstrumentSnap(inst, f) : inst.input;
+    double value = dragged ? InstrumentSnap(inst, knob_value) : inst.input;
     if (!dragged && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && ImGui::GetIO().MouseWheel != 0.0f) // imgui-knobs has no wheel
     {
         const double res = inst.sig != nullptr && inst.sig->value_type == SignalValueType::kInteger ? std::abs(inst.sig->factor) : 0.0;
-        v = InstrumentSnap(inst, inst.input + ImGui::GetIO().MouseWheel * std::max((inst.max - inst.min) / 100.0, res));
+        value = InstrumentSnap(inst, inst.input + ImGui::GetIO().MouseWheel * std::max((inst.max - inst.min) / 100.0, res));
     }
-    if (v != inst.input)
+    if (value != inst.input)
     {
-        inst.input = v;
-        InstrumentSend(app, inst, v);
+        inst.input = value;
+        InstrumentSend(app, inst, value);
     }
     ImGui::TextDisabled("%s", ValueText(inst).c_str());
 }
@@ -217,13 +217,13 @@ std::vector<double> LeverDetents(const Instrument& inst)
     {
         return out;
     }
-    const double lo = std::min(inst.min, inst.max);
-    const double hi = std::max(inst.min, inst.max);
+    const double low = std::min(inst.min, inst.max);
+    const double high = std::max(inst.min, inst.max);
     for (const auto& [raw, name] : inst.sig->value_table)
     {
-        if (const double v = CanSignalRawToPhysical(*inst.sig, raw); v >= lo && v <= hi)
+        if (const double value = CanSignalRawToPhysical(*inst.sig, raw); value >= low && value <= high)
         {
-            out.push_back(v);
+            out.push_back(value);
         }
     }
     std::ranges::sort(out);
@@ -235,130 +235,130 @@ std::vector<double> LeverDetents(const Instrument& inst)
 // it, click a position, or turn the wheel (one detent or 1 % per notch); sends whenever it changes.
 void DrawLever(App& app, Instrument& inst, ImVec2 size)
 {
-    const float fs = ImGui::GetFontSize();
+    const float font_size = ImGui::GetFontSize();
     DrawTitle(inst);
-    const float h = std::max(size.y - 2.0f * (fs + ImGui::GetStyle().ItemSpacing.y), fs * 3.0f);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##lever", {std::max(size.x, 8.0f), h});
-    const float handle_h = std::clamp(h * 0.14f, fs * 1.2f, fs * 2.2f);
-    const float top = p0.y + handle_h * 0.5f;
-    const float travel = std::max(h - handle_h, 1.0f);
+    const float height = std::max(size.y - 2.0f * (font_size + ImGui::GetStyle().ItemSpacing.y), font_size * 3.0f);
+    const ImVec2 top_left = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##lever", {std::max(size.x, 8.0f), height});
+    const float handle_h = std::clamp(height * 0.14f, font_size * 1.2f, font_size * 2.2f);
+    const float top = top_left.y + handle_h * 0.5f;
+    const float travel = std::max(height - handle_h, 1.0f);
     const std::vector<double> detents = LeverDetents(inst);
-    double v = inst.input;
+    double input_value = inst.input;
     if (ImGui::IsItemActive())
     {
-        v = InstrumentLeverValue(inst, 1.0 - static_cast<double>((ImGui::GetIO().MousePos.y - top) / travel));
+        input_value = InstrumentLeverValue(inst, 1.0 - static_cast<double>((ImGui::GetIO().MousePos.y - top) / travel));
     }
     else if (ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && ImGui::GetIO().MouseWheel != 0.0f)
     {
-        const bool up = ImGui::GetIO().MouseWheel > 0.0f;
+        const bool wheel_up = ImGui::GetIO().MouseWheel > 0.0f;
         if (!detents.empty())
         {
-            const auto it = up ? std::ranges::upper_bound(detents, inst.input) : std::ranges::lower_bound(detents, inst.input);
-            v = up ? (it != detents.end() ? *it : detents.back()) : (it != detents.begin() ? *std::prev(it) : detents.front());
+            const auto it = wheel_up ? std::ranges::upper_bound(detents, inst.input) : std::ranges::lower_bound(detents, inst.input);
+            input_value = wheel_up ? (it != detents.end() ? *it : detents.back()) : (it != detents.begin() ? *std::prev(it) : detents.front());
         }
         else
         {
-            v = InstrumentSnap(inst, inst.input + (up ? 1.0 : -1.0) * (inst.max - inst.min) / 100.0);
+            input_value = InstrumentSnap(inst, inst.input + (wheel_up ? 1.0 : -1.0) * (inst.max - inst.min) / 100.0);
         }
     }
-    if (v != inst.input)
+    if (input_value != inst.input)
     {
-        inst.input = v;
-        InstrumentSend(app, inst, v);
+        inst.input = input_value;
+        InstrumentSend(app, inst, input_value);
     }
 
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
     const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
-    const float handle_w = std::clamp(size.x * 0.45f, fs * 2.5f, fs * 6.0f);
-    const float cx = p0.x + std::min(size.x * 0.4f, handle_w * 0.5f + fs * 1.5f);
+    const float handle_w = std::clamp(size.x * 0.45f, font_size * 2.5f, font_size * 6.0f);
+    const float center_x = top_left.x + std::min(size.x * 0.4f, handle_w * 0.5f + font_size * 1.5f);
     const float slot_w = std::max(handle_w * 0.28f, 6.0f);
     const auto y_of = [&](double value) { return top + travel * (1.0f - Fraction(inst, value)); };
     const float y = y_of(inst.input);
     // Slot, filled from the bottom up to the handle.
-    dl->AddRectFilled({cx - slot_w * 0.5f, top}, {cx + slot_w * 0.5f, top + travel}, kPlateWell, slot_w * 0.5f);
-    dl->AddRectFilled({cx - slot_w * 0.3f, y}, {cx + slot_w * 0.3f, top + travel}, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.45f), slot_w * 0.3f);
+    draw_list->AddRectFilled({center_x - slot_w * 0.5f, top}, {center_x + slot_w * 0.5f, top + travel}, kPlateWell, slot_w * 0.5f);
+    draw_list->AddRectFilled({center_x - slot_w * 0.3f, y}, {center_x + slot_w * 0.3f, top + travel}, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.45f), slot_w * 0.3f);
     // Marks and their names (or values) right of the handle's reach.
     const auto mark = [&](double value, const std::string& label)
     {
-        const float my = y_of(value);
-        dl->AddLine({cx + slot_w * 0.7f, my}, {cx + handle_w * 0.5f + fs * 0.4f, my}, kPlateTextDim, 1.5f);
-        dl->AddText({cx + handle_w * 0.5f + fs * 0.6f, my - fs * 0.5f}, kPlateText, label.c_str());
+        const float mark_y = y_of(value);
+        draw_list->AddLine({center_x + slot_w * 0.7f, mark_y}, {center_x + handle_w * 0.5f + font_size * 0.4f, mark_y}, kPlateTextDim, 1.5f);
+        draw_list->AddText({center_x + handle_w * 0.5f + font_size * 0.6f, mark_y - font_size * 0.5f}, kPlateText, label.c_str());
     };
     if (!detents.empty())
     {
-        for (const double d : detents)
+        for (const double detent : detents)
         {
-            const auto raw = static_cast<uint64_t>(std::llround((d - inst.sig->offset) / (inst.sig->factor != 0.0 ? inst.sig->factor : 1.0)));
+            const auto raw = static_cast<uint64_t>(std::llround((detent - inst.sig->offset) / (inst.sig->factor != 0.0 ? inst.sig->factor : 1.0)));
             const std::string_view name = CanSignalValueName(*inst.sig, raw);
-            mark(d, name.empty() ? std::format("{:g}", d) : std::string(name));
+            mark(detent, name.empty() ? std::format("{:g}", detent) : std::string(name));
         }
     }
     else
     {
         for (int q = 0; q <= 4; ++q)
         {
-            const double d = inst.min + (inst.max - inst.min) * q / 4.0;
-            mark(d, std::format("{:g}", d));
+            const double mark_value = inst.min + (inst.max - inst.min) * q / 4.0;
+            mark(mark_value, std::format("{:g}", mark_value));
         }
     }
     // Handle: a wide block with a shadow, a brass rim and grip ridges.
-    const ImVec2 h0{cx - handle_w * 0.5f, y - handle_h * 0.5f};
-    const ImVec2 h1{cx + handle_w * 0.5f, y + handle_h * 0.5f};
+    const ImVec2 handle_min{center_x - handle_w * 0.5f, y - handle_h * 0.5f};
+    const ImVec2 handle_max{center_x + handle_w * 0.5f, y + handle_h * 0.5f};
     const float round = handle_h * 0.3f;
-    dl->AddRectFilled({h0.x + 2.0f, h0.y + 3.0f}, {h1.x + 2.0f, h1.y + 3.0f}, IM_COL32(0, 0, 0, 0x60), round);
-    dl->AddRectFilled(h0, h1, accent, round);
-    dl->AddRect(h0, h1, kDialBrass, round, 0, std::max(1.5f, fs * 0.12f));
+    draw_list->AddRectFilled({handle_min.x + 2.0f, handle_min.y + 3.0f}, {handle_max.x + 2.0f, handle_max.y + 3.0f}, IM_COL32(0, 0, 0, 0x60), round);
+    draw_list->AddRectFilled(handle_min, handle_max, accent, round);
+    draw_list->AddRect(handle_min, handle_max, kDialBrass, round, 0, std::max(1.5f, font_size * 0.12f));
     for (int k = -1; k <= 1; ++k)
     {
-        const float ry = y + static_cast<float>(k) * handle_h * 0.22f;
-        dl->AddLine({h0.x + handle_w * 0.2f, ry}, {h1.x - handle_w * 0.2f, ry}, IM_COL32(0, 0, 0, 0x60), std::max(1.5f, fs * 0.1f));
+        const float ridge_y = y + static_cast<float>(k) * handle_h * 0.22f;
+        draw_list->AddLine({handle_min.x + handle_w * 0.2f, ridge_y}, {handle_max.x - handle_w * 0.2f, ridge_y}, IM_COL32(0, 0, 0, 0x60), std::max(1.5f, font_size * 0.1f));
     }
     ImGui::TextDisabled("%s", ValueText(inst).c_str());
 }
 
 // Text as large as `fit` allows (never below the UI font, at most 8x), centred in `box`.
-void DrawFitted(ImDrawList* dl, ImVec2 p0, ImVec2 fit, ImVec2 box, ImU32 col, const std::string& text)
+void DrawFitted(ImDrawList* draw_list, ImVec2 top_left, ImVec2 fit, ImVec2 box, ImU32 col, const std::string& text)
 {
-    const float fs = ImGui::GetFontSize();
-    const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
-    const float scale = std::clamp(std::min(fit.x / std::max(ts.x, 1.0f), fit.y / std::max(ts.y, 1.0f)), 1.0f, 8.0f);
-    dl->AddText(ImGui::GetFont(), fs * scale, {p0.x + (box.x - ts.x * scale) * 0.5f, p0.y + (box.y - ts.y * scale) * 0.5f},
+    const float font_size = ImGui::GetFontSize();
+    const ImVec2 text_size = ImGui::CalcTextSize(text.c_str());
+    const float scale = std::clamp(std::min(fit.x / std::max(text_size.x, 1.0f), fit.y / std::max(text_size.y, 1.0f)), 1.0f, 8.0f);
+    draw_list->AddText(ImGui::GetFont(), font_size * scale, {top_left.x + (box.x - text_size.x * scale) * 0.5f, top_left.y + (box.y - text_size.y * scale) * 0.5f},
                 col, text.c_str());
 }
 
-void DrawBar(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
+void DrawBar(ImDrawList* draw_list, ImVec2 top_left, ImVec2 size, const Instrument& inst)
 {
-    const float f = inst.has_value ? Fraction(inst, inst.value) : 0.0f;
+    const float fraction = inst.has_value ? Fraction(inst, inst.value) : 0.0f;
     const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
-    const ImVec2 p1{p0.x + size.x, p0.y + size.y};
-    dl->AddRectFilled(p0, p1, kPlateWell, 3.0f);
+    const ImVec2 bottom_right{top_left.x + size.x, top_left.y + size.y};
+    draw_list->AddRectFilled(top_left, bottom_right, kPlateWell, 3.0f);
     if (inst.vertical)
     {
-        dl->AddRectFilled({p0.x, p1.y - size.y * f}, p1, accent, 3.0f);
+        draw_list->AddRectFilled({top_left.x, bottom_right.y - size.y * fraction}, bottom_right, accent, 3.0f);
     }
     else
     {
-        dl->AddRectFilled(p0, {p0.x + size.x * f, p1.y}, accent, 3.0f);
+        draw_list->AddRectFilled(top_left, {top_left.x + size.x * fraction, bottom_right.y}, accent, 3.0f);
     }
-    DrawFitted(dl, p0, {size.x * 0.9f, size.y * 0.8f}, size, ImGui::GetColorU32(ImGuiCol_Text), ValueText(inst));
+    DrawFitted(draw_list, top_left, {size.x * 0.9f, size.y * 0.8f}, size, ImGui::GetColorU32(ImGuiCol_Text), ValueText(inst));
 }
 
-void DrawLed(ImDrawList* dl, ImVec2 p0, ImVec2 size, const Instrument& inst)
+void DrawLed(ImDrawList* draw_list, ImVec2 top_left, ImVec2 size, const Instrument& inst)
 {
-    const float r = std::max(std::min(size.x, size.y) * 0.35f, 3.0f);
-    const ImVec2 c{p0.x + size.x * 0.5f, p0.y + size.y * 0.5f};
-    const bool on = inst.has_value && LedLit(inst);
+    const float radius = std::max(std::min(size.x, size.y) * 0.35f, 3.0f);
+    const ImVec2 center{top_left.x + size.x * 0.5f, top_left.y + size.y * 0.5f};
+    const bool lit = inst.has_value && LedLit(inst);
     const ImU32 accent = ImGui::GetColorU32(ImGuiCol_CheckMark);
-    if (on)
+    if (lit)
     {
-        dl->AddCircleFilled(c, r * 1.3f, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.25f), 32); // glow
+        draw_list->AddCircleFilled(center, radius * 1.3f, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.25f), 32); // glow
     }
-    dl->AddCircleFilled(c, r, on ? accent : kPlateWell, 32);
+    draw_list->AddCircleFilled(center, radius, lit ? accent : kPlateWell, 32);
 }
 
 // Filterable combo of every CAN signal in the setup's DBCs. Returns true when a signal was picked.
-bool DrawSignalPicker(App& app, InstrumentPanel& p, Instrument& inst)
+bool DrawSignalPicker(App& app, InstrumentPanel& panel, Instrument& inst)
 {
     const std::string preview = inst.signal.empty() ? std::string("(none)") : std::format("{}.{}", inst.msg ? inst.msg->name : "?", inst.signal);
     bool picked = false;
@@ -369,15 +369,15 @@ bool DrawSignalPicker(App& app, InstrumentPanel& p, Instrument& inst)
     const bool appearing = ImGui::IsWindowAppearing();
     if (appearing)
     {
-        p.search.clear(); // one filter for every widget's combo: a stale one would re-bind on Enter
+        panel.search.clear(); // one filter for every widget's combo: a stale one would re-bind on Enter
     }
-    const SignalEntry* hit = SignalSearchInput(p.picker, app.setup, "Filter...", p.search, appearing, &app.signal_seen);
-    for (int row = 0; row < static_cast<int>(p.picker.hits.size()); ++row)
+    const SignalEntry* hit = SignalSearchInput(panel.picker, app.setup, "Filter...", panel.search, appearing, &app.signal_seen);
+    for (int row = 0; row < static_cast<int>(panel.picker.hits.size()); ++row)
     {
-        const SignalEntry& e = p.picker.entries[static_cast<std::size_t>(p.picker.hits[static_cast<std::size_t>(row)].entry)];
+        const SignalEntry& e = panel.picker.entries[static_cast<std::size_t>(panel.picker.hits[static_cast<std::size_t>(row)].entry)];
         ImGui::PushID(row);
         const std::string label = std::format("{}  ({})", e.label, app.setup.networks[e.network].name);
-        if (ImGui::Selectable(label.c_str(), inst.sig == e.can_sig || (!p.search.empty() && row == p.picker.selected)))
+        if (ImGui::Selectable(label.c_str(), inst.sig == e.can_sig || (!panel.search.empty() && row == panel.picker.selected)))
         {
             hit = &e;
         }
@@ -408,40 +408,40 @@ bool DrawSignalPicker(App& app, InstrumentPanel& p, Instrument& inst)
 }
 
 // Right-click menu of one instrument: properties inline, Remove at the bottom. True = remove.
-bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
+bool DrawProperties(App& app, InstrumentPanel& panel, Instrument& inst)
 {
-    const float w = ImGui::GetFontSize() * 14.0f;
-    ImGui::SetNextItemWidth(w);
+    const float field_width = ImGui::GetFontSize() * 14.0f;
+    ImGui::SetNextItemWidth(field_width);
     int kind = static_cast<int>(inst.kind);
-    if (ImGui::Combo("Type", &kind, kIndNames.data(), static_cast<int>(kIndNames.size())))
+    if (ImGui::Combo("Type", &kind, kKindNames.data(), static_cast<int>(kKindNames.size())))
     {
         inst.kind = static_cast<InstrumentKind>(kind);
     }
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(field_width);
     ImGui::InputTextWithHint("Label", inst.signal.c_str(), &inst.label);
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(field_width);
     if (ImGui::BeginCombo("Icon", inst.icon < Icon::kCount ? PanelIconName(inst.icon) : "(none)"))
     {
         if (ImGui::Selectable("(none)", inst.icon == Icon::kCount))
         {
             inst.icon = Icon::kCount;
         }
-        for (const PanelIcon& pi : kPanelIcons)
+        for (const PanelIcon& panel_icon : kPanelIcons)
         {
-            ImGui::PushID(pi.name);
-            IconImage(pi.icon);
+            ImGui::PushID(panel_icon.name);
+            IconImage(panel_icon.icon);
             ImGui::SameLine();
-            if (ImGui::Selectable(pi.name, inst.icon == pi.icon))
+            if (ImGui::Selectable(panel_icon.name, inst.icon == panel_icon.icon))
             {
-                inst.icon = pi.icon;
+                inst.icon = panel_icon.icon;
             }
             ImGui::PopID();
         }
         ImGui::EndCombo();
     }
-    ImGui::SetNextItemWidth(w);
-    DrawSignalPicker(app, p, inst);
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(field_width);
+    DrawSignalPicker(app, panel, inst);
+    ImGui::SetNextItemWidth(field_width);
     if (ImGui::InputInt("Decimals", &inst.decimals))
     {
         inst.decimals = std::clamp(inst.decimals, -1, 9);
@@ -451,17 +451,17 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
     ImGui::SetItemTooltip("Show the DBC value table's text (VAL_) instead of the number when the value has one");
     if (InstrumentIsInput(inst.kind))
     {
-        ImGui::SetNextItemWidth(w);
+        ImGui::SetNextItemWidth(field_width);
         DrawIfaceCombo("Interface", app, inst.iface, BusType::kCan);
     }
-    ImGui::SetNextItemWidth(w);
+    ImGui::SetNextItemWidth(field_width);
     int grid[4] = {inst.col, inst.row, inst.col_span, inst.row_span};
     if (ImGui::InputInt4("Col Row W H", grid)) // fallback for dragging in the panel
     {
         inst.col = std::clamp(grid[0], 0, 63);
         inst.row = std::clamp(grid[1], 0, 255);
         InstrumentResize(inst, grid[2], grid[3]);
-        InstrumentPanelSettle(p, static_cast<std::size_t>(&inst - p.items.data()));
+        InstrumentPanelSettle(panel, static_cast<std::size_t>(&inst - panel.items.data()));
     }
     switch (inst.kind)
     {
@@ -471,7 +471,7 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
     case InstrumentKind::kKnob:
     case InstrumentKind::kLever:
     {
-        ImGui::SetNextItemWidth(w);
+        ImGui::SetNextItemWidth(field_width);
         double range[2] = {inst.min, inst.max};
         if (ImGui::InputScalarN("Min / Max", ImGuiDataType_Double, range, 2))
         {
@@ -480,7 +480,7 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
         }
         if (inst.kind == InstrumentKind::kGauge)
         {
-            ImGui::SetNextItemWidth(w);
+            ImGui::SetNextItemWidth(field_width);
             ImGui::InputDouble("Red zone from", &inst.red_from);
             ImGui::Checkbox("Show numbers", &inst.numbers);
         }
@@ -492,7 +492,7 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
     }
     case InstrumentKind::kLed:
     {
-        ImGui::SetNextItemWidth(w);
+        ImGui::SetNextItemWidth(field_width);
         constexpr const char* kConds[] = {"value != 0", "value > threshold", "value < threshold"};
         int led = static_cast<int>(inst.led);
         if (ImGui::Combo("On when", &led, kConds, 3))
@@ -501,13 +501,13 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
         }
         if (inst.led != LedCondition::kNonZero)
         {
-            ImGui::SetNextItemWidth(w);
+            ImGui::SetNextItemWidth(field_width);
             ImGui::InputDouble("Threshold", &inst.threshold);
         }
         break;
     }
     case InstrumentKind::kTrend:
-        ImGui::SetNextItemWidth(w);
+        ImGui::SetNextItemWidth(field_width);
         if (ImGui::InputInt("Samples", &inst.trend_len))
         {
             inst.trend_len = std::clamp(inst.trend_len, 2, 10000);
@@ -520,7 +520,7 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
         [[fallthrough]];
     case InstrumentKind::kCheckbox:
     {
-        ImGui::SetNextItemWidth(w);
+        ImGui::SetNextItemWidth(field_width);
         double vals[2] = {inst.on_value, inst.off_value};
         if (ImGui::InputScalarN("On / Off value", ImGuiDataType_Double, vals, 2))
         {
@@ -536,36 +536,36 @@ bool DrawProperties(App& app, InstrumentPanel& p, Instrument& inst)
     return ImGui::MenuItem("Remove");
 }
 
-void DrawInput(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 size)
+void DrawInput(App& app, const InstrumentPanel& panel, Instrument& inst, ImVec2 size)
 {
-    ImGui::BeginDisabled(p.edit || inst.sig == nullptr);
+    ImGui::BeginDisabled(panel.edit || inst.sig == nullptr);
     switch (inst.kind)
     {
     case InstrumentKind::kButton:
     {
-        const bool on = inst.toggle && inst.input == inst.on_value;
-        if (on)
+        const bool toggled_on = inst.toggle && inst.input == inst.on_value;
+        if (toggled_on)
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetColorU32(ImGuiCol_CheckMark));
         }
         // An icon goes above the name inside the button.
         const bool icon = inst.icon < Icon::kCount;
         const bool clicked = ImGui::Button(std::format("{}{}", icon ? "\n" : "", Title(inst)).c_str(), size);
-        if (on)
+        if (toggled_on)
         {
             ImGui::PopStyleColor();
         }
         if (icon)
         {
-            const ImVec2 r0 = ImGui::GetItemRectMin();
-            const ImVec2 r1 = ImGui::GetItemRectMax();
-            const float fs = ImGui::GetFontSize() * 1.5f;
-            IconDraw(ImGui::GetWindowDrawList(), inst.icon, {(r0.x + r1.x - fs) * 0.5f, (r0.y + r1.y) * 0.5f - fs}, fs,
+            const ImVec2 rect_min = ImGui::GetItemRectMin();
+            const ImVec2 rect_max = ImGui::GetItemRectMax();
+            const float icon_size = ImGui::GetFontSize() * 1.5f;
+            IconDraw(ImGui::GetWindowDrawList(), inst.icon, {(rect_min.x + rect_max.x - icon_size) * 0.5f, (rect_min.y + rect_max.y) * 0.5f - icon_size}, icon_size,
                       ImGui::GetColorU32(ImGuiCol_Text));
         }
         if (inst.toggle && clicked)
         {
-            inst.input = on ? inst.off_value : inst.on_value;
+            inst.input = toggled_on ? inst.off_value : inst.on_value;
             InstrumentSend(app, inst, inst.input);
         }
         else if (!inst.toggle && ImGui::IsItemActivated())
@@ -581,14 +581,14 @@ void DrawInput(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 size
     case InstrumentKind::kSlider:
     {
         DrawTitle(inst);
-        const float fs = ImGui::GetFontSize();
+        const float font_size = ImGui::GetFontSize();
         bool moved = false;
         if (inst.vertical)
         {
-            const float w = std::min(size.x, fs * 2.5f);
-            const float h = std::max(size.y - 2.0f * (fs + ImGui::GetStyle().ItemSpacing.y), fs * 2.0f);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (size.x - w) * 0.5f);
-            moved = ImGui::VSliderScalar("##v", {w, h}, ImGuiDataType_Double, &inst.input, &inst.min, &inst.max, "%g");
+            const float width = std::min(size.x, font_size * 2.5f);
+            const float height = std::max(size.y - 2.0f * (font_size + ImGui::GetStyle().ItemSpacing.y), font_size * 2.0f);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (size.x - width) * 0.5f);
+            moved = ImGui::VSliderScalar("##v", {width, height}, ImGuiDataType_Double, &inst.input, &inst.min, &inst.max, "%g");
         }
         else
         {
@@ -605,18 +605,18 @@ void DrawInput(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 size
     }
     case InstrumentKind::kCheckbox:
     {
-        bool on = inst.input == inst.on_value;
+        bool checked = inst.input == inst.on_value;
         if (inst.icon < Icon::kCount)
         {
-            const float fs = ImGui::GetFontSize();
+            const float font_size = ImGui::GetFontSize();
             const ImVec2 pos = ImGui::GetCursorScreenPos();
-            IconDraw(ImGui::GetWindowDrawList(), inst.icon, {pos.x, pos.y + ImGui::GetStyle().FramePadding.y}, fs, ImGui::GetColorU32(ImGuiCol_Text));
-            ImGui::Dummy({fs, ImGui::GetFrameHeight()});
+            IconDraw(ImGui::GetWindowDrawList(), inst.icon, {pos.x, pos.y + ImGui::GetStyle().FramePadding.y}, font_size, ImGui::GetColorU32(ImGuiCol_Text));
+            ImGui::Dummy({font_size, ImGui::GetFrameHeight()});
             ImGui::SameLine();
         }
-        if (ImGui::Checkbox(Title(inst).c_str(), &on))
+        if (ImGui::Checkbox(Title(inst).c_str(), &checked))
         {
-            inst.input = on ? inst.on_value : inst.off_value;
+            inst.input = checked ? inst.on_value : inst.off_value;
             InstrumentSend(app, inst, inst.input);
         }
         ImGui::TextDisabled("%s", ValueText(inst).c_str());
@@ -636,39 +636,39 @@ void DrawInput(App& app, const InstrumentPanel& p, Instrument& inst, ImVec2 size
 
 void DrawDisplay(Instrument& inst, ImVec2 size)
 {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float fs = ImGui::GetFontSize();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const float font_size = ImGui::GetFontSize();
     DrawTitle(inst);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    size.y = std::max(size.y - fs - ImGui::GetStyle().ItemSpacing.y, 4.0f);
+    const ImVec2 top_left = ImGui::GetCursorScreenPos();
+    size.y = std::max(size.y - font_size - ImGui::GetStyle().ItemSpacing.y, 4.0f);
     switch (inst.kind)
     {
     case InstrumentKind::kGauge:
-        DrawGauge(dl, p0, size, inst);
+        DrawGauge(draw_list, top_left, size, inst);
         break;
     case InstrumentKind::kBar:
-        DrawBar(dl, p0, inst.vertical ? size : ImVec2{size.x, std::min(size.y, fs * 4.0f)}, inst);
+        DrawBar(draw_list, top_left, inst.vertical ? size : ImVec2{size.x, std::min(size.y, font_size * 4.0f)}, inst);
         break;
     case InstrumentKind::kLed:
-        DrawLed(dl, p0, size, inst);
+        DrawLed(draw_list, top_left, size, inst);
         break;
     case InstrumentKind::kNumeric:
     {
-        DrawFitted(dl, p0, {size.x * 0.95f, size.y * 0.9f}, size, ImGui::GetColorU32(ImGuiCol_CheckMark), ValueText(inst));
+        DrawFitted(draw_list, top_left, {size.x * 0.95f, size.y * 0.9f}, size, ImGui::GetColorU32(ImGuiCol_CheckMark), ValueText(inst));
         break;
     }
     case InstrumentKind::kText:
     {
         // Always the DBC value name when there is one, even with "DBC value text" off.
         const std::string_view name = inst.has_value && inst.sig ? CanSignalValueName(*inst.sig, inst.raw) : std::string_view{};
-        const std::string v = name.empty() ? ValueText(inst) : std::string(name);
-        DrawFitted(dl, p0, {size.x * 0.95f, size.y * 0.9f}, size, ImGui::GetColorU32(ImGuiCol_Text), v);
+        const std::string text = name.empty() ? ValueText(inst) : std::string(name);
+        DrawFitted(draw_list, top_left, {size.x * 0.95f, size.y * 0.9f}, size, ImGui::GetColorU32(ImGuiCol_Text), text);
         break;
     }
     case InstrumentKind::kTrend:
     {
         ImGui::TextDisabled("%s", ValueText(inst).c_str());
-        const ImVec2 plot{size.x, std::max(size.y - fs - ImGui::GetStyle().ItemSpacing.y, 4.0f)};
+        const ImVec2 plot{size.x, std::max(size.y - font_size - ImGui::GetStyle().ItemSpacing.y, 4.0f)};
         if (ImPlot::BeginPlot("##trend", plot, ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame))
         {
             ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_AutoFit,
@@ -697,12 +697,12 @@ std::string InstrumentValueText(const Instrument& inst)
 
 const char* InstrumentKindName(InstrumentKind kind) noexcept
 {
-    return kind < InstrumentKind::kCount ? kIndNames[static_cast<std::size_t>(kind)] : "";
+    return kind < InstrumentKind::kCount ? kKindNames[static_cast<std::size_t>(kind)] : "";
 }
 
-void InstrumentPanelResolve(InstrumentPanel& p, const Setup& setup)
+void InstrumentPanelResolve(InstrumentPanel& panel, const Setup& setup)
 {
-    for (Instrument& inst : p.items)
+    for (Instrument& inst : panel.items)
     {
         inst.msg = nullptr;
         inst.sig = nullptr;
@@ -727,50 +727,50 @@ void InstrumentPanelResolve(InstrumentPanel& p, const Setup& setup)
     }
 }
 
-void InstrumentPanelIngest(InstrumentPanel& p, const Setup& setup, const Trace& trace)
+void InstrumentPanelIngest(InstrumentPanel& panel, const Setup& setup, const Trace& trace)
 {
-    if (p.trace_clears != trace.clears)
+    if (panel.trace_clears != trace.clears)
     {
-        p.trace_clears = trace.clears;
-        for (Instrument& inst : p.items)
+        panel.trace_clears = trace.clears;
+        for (Instrument& inst : panel.items)
         {
             inst.has_value = false;
             inst.trend.clear();
             inst.trend_head = 0;
         }
     }
-    if (p.setup_generation != setup.generation)
+    if (panel.setup_generation != setup.generation)
     {
-        p.setup_generation = setup.generation;
-        InstrumentPanelResolve(p, setup);
+        panel.setup_generation = setup.generation;
+        InstrumentPanelResolve(panel, setup);
     }
-    const uint64_t first = trace.file.empty() ? std::max(p.next_index, trace.begin) : trace.end; // a file view is not live
-    p.next_index = trace.end;
-    if (p.items.empty())
+    const uint64_t first = trace.file.empty() ? std::max(panel.next_index, trace.begin) : trace.end; // a file view is not live
+    panel.next_index = trace.end;
+    if (panel.items.empty())
     {
         return;
     }
     for (uint64_t i = first; i < trace.end; ++i)
     {
-        const BusMessage& m = TraceAt(trace, i);
-        const CanDbMessage* msg = m.type == BusType::kCan && m.errors == 0 ? SetupFindCanMessage(setup, m) : nullptr;
+        const BusMessage& message = TraceAt(trace, i);
+        const CanDbMessage* msg = message.type == BusType::kCan && message.errors == 0 ? SetupFindCanMessage(setup, message) : nullptr;
         if (msg == nullptr)
         {
             continue;
         }
-        for (Instrument& inst : p.items)
+        for (Instrument& inst : panel.items)
         {
             if (inst.msg != msg)
             {
                 continue;
             }
-            inst.frame = m;
+            inst.frame = message;
             inst.has_frame = true;
-            if (!CanSignalPresent(*msg, *inst.sig, m))
+            if (!CanSignalPresent(*msg, *inst.sig, message))
             {
                 continue;
             }
-            inst.raw = CanSignalExtractRaw(*inst.sig, m);
+            inst.raw = CanSignalExtractRaw(*inst.sig, message);
             inst.value = CanSignalRawToPhysical(*inst.sig, inst.raw);
             inst.has_value = true;
             if (InstrumentIsInput(inst.kind))
@@ -787,77 +787,77 @@ void InstrumentPanelIngest(InstrumentPanel& p, const Setup& setup, const Trace& 
 
 BusMessage InstrumentEncode(const Instrument& inst, double physical)
 {
-    BusMessage m{};
+    BusMessage message{};
     if (inst.has_frame)
     {
-        m = inst.frame;
+        message = inst.frame;
     }
     else
     {
-        m.id = inst.msg->raw_id & kCanIdMaskExtended;
-        m.flags = (inst.msg->raw_id & 0x80000000u) != 0 ? bus_flag::kExtended : 0;
-        SetLength(m, inst.msg->dlc);
-        if (m.len > 8)
+        message.id = inst.msg->raw_id & kCanIdMaskExtended;
+        message.flags = (inst.msg->raw_id & 0x80000000u) != 0 ? bus_flag::kExtended : 0;
+        SetLength(message, inst.msg->dlc);
+        if (message.len > 8)
         {
-            m.flags |= bus_flag::kFd;
+            message.flags |= bus_flag::kFd;
         }
     }
-    m.flags &= static_cast<uint16_t>(~bus_flag::kTx);
-    m.iface = inst.iface;
-    m.ts_ns = 0;
+    message.flags &= static_cast<uint16_t>(~bus_flag::kTx);
+    message.iface = inst.iface;
+    message.ts_ns = 0;
     // ponytail: a muxed signal is sent in the last seen frame's mux slot; set the muxer too if panels need it.
-    CanSignalInjectPhysical(*inst.sig, m, physical);
-    return m;
+    CanSignalInjectPhysical(*inst.sig, message, physical);
+    return message;
 }
 
 double InstrumentLeverValue(const Instrument& inst, double frac)
 {
-    const double v = inst.min + std::clamp(frac, 0.0, 1.0) * (inst.max - inst.min);
+    const double value = inst.min + std::clamp(frac, 0.0, 1.0) * (inst.max - inst.min);
     const std::vector<double> detents = LeverDetents(inst);
     if (detents.empty())
     {
-        return InstrumentSnap(inst, v);
+        return InstrumentSnap(inst, value);
     }
-    return *std::ranges::min_element(detents, {}, [v](double d) { return std::abs(d - v); });
+    return *std::ranges::min_element(detents, {}, [value](double detent) { return std::abs(detent - value); });
 }
 
 double InstrumentSnap(const Instrument& inst, double physical)
 {
-    double v = std::clamp(physical, std::min(inst.min, inst.max), std::max(inst.min, inst.max));
+    double snapped = std::clamp(physical, std::min(inst.min, inst.max), std::max(inst.min, inst.max));
     if (inst.sig != nullptr && inst.sig->value_type == SignalValueType::kInteger && inst.sig->factor != 0.0)
     {
-        v = inst.sig->offset + std::round((v - inst.sig->offset) / inst.sig->factor) * inst.sig->factor;
+        snapped = inst.sig->offset + std::round((snapped - inst.sig->offset) / inst.sig->factor) * inst.sig->factor;
     }
-    return v;
+    return snapped;
 }
 
-void InstrumentPanelMove(InstrumentPanel& p, std::size_t i, int col, int row)
+void InstrumentPanelMove(InstrumentPanel& panel, std::size_t i, int col, int row)
 {
-    Instrument& a = p.items[i];
+    Instrument& a = panel.items[i];
     col = std::clamp(col, 0, 63);
     row = std::clamp(row, 0, 255);
-    for (std::size_t j = 0; j < p.items.size(); ++j)
+    for (std::size_t j = 0; j < panel.items.size(); ++j)
     {
-        Instrument& b = p.items[j];
-        if (j != i && col >= b.col && col < b.col + b.col_span && row >= b.row && row < b.row + b.row_span)
+        Instrument& instrument = panel.items[j];
+        if (j != i && col >= instrument.col && col < instrument.col + instrument.col_span && row >= instrument.row && row < instrument.row + instrument.row_span)
         {
-            b.col = a.col;
-            b.row = a.row;
+            instrument.col = a.col;
+            instrument.row = a.row;
             break;
         }
     }
     a.col = col;
     a.row = row;
-    InstrumentPanelSettle(p, i);
+    InstrumentPanelSettle(panel, i);
 }
 
-void InstrumentPanelSettle(InstrumentPanel& p, std::size_t keep)
+void InstrumentPanelSettle(InstrumentPanel& panel, std::size_t keep)
 {
     const auto overlap = [](const Instrument& a, const Instrument& b)
     {
         return a.col < b.col + b.col_span && b.col < a.col + a.col_span && a.row < b.row + b.row_span && b.row < a.row + a.row_span;
     };
-    std::vector<std::size_t> order(p.items.size());
+    std::vector<std::size_t> order(panel.items.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     if (keep < order.size())
     {
@@ -865,13 +865,13 @@ void InstrumentPanelSettle(InstrumentPanel& p, std::size_t keep)
     }
     for (std::size_t k = 0; k < order.size(); ++k)
     {
-        Instrument& a = p.items[order[k]];
-        a.col_span = std::min(a.col_span, p.columns);
-        a.col = std::clamp(a.col, 0, p.columns - a.col_span);
+        Instrument& instrument = panel.items[order[k]];
+        instrument.col_span = std::min(instrument.col_span, panel.columns);
+        instrument.col = std::clamp(instrument.col, 0, panel.columns - instrument.col_span);
         while (std::any_of(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k),
-                           [&](std::size_t j) { return overlap(a, p.items[j]); }))
+                           [&](std::size_t j) { return overlap(instrument, panel.items[j]); }))
         {
-            ++a.row;
+            ++instrument.row;
         }
     }
 }
@@ -882,40 +882,40 @@ void InstrumentResize(Instrument& inst, int col_span, int row_span)
     inst.row_span = std::clamp(row_span, 1, 16);
 }
 
-GaugeLayout InstrumentGaugeLayout(float w, float h, float fs, float value_w, float lo_w, float hi_w)
+GaugeLayout InstrumentGaugeLayout(float width, float height, float font_size, float value_w, float lo_w, float hi_w)
 {
     constexpr float kPad = 3.0f;
     constexpr float kD = 0.7071068f + 0.05f; // arc end at 45 degrees, plus half the bezel width
-    GaugeLayout g;
-    const float r_plain = std::max(std::min(w * 0.5f, (h - kPad) * 0.5f) - kPad, 4.0f);
+    GaugeLayout gauge_layout;
+    const float r_plain = std::max(std::min(width * 0.5f, (height - kPad) * 0.5f) - kPad, 4.0f);
     // Labels hang outside the arc ends, below-left and below-right of the dial.
-    const float r_labels = std::min({(w * 0.5f - std::max(lo_w, hi_w) - 2.0f) / kD, (h - kPad - fs - 2.0f) / (1.0f + kD), r_plain});
-    g.scale_labels = r_labels >= std::max(r_plain * 0.6f, fs);
-    g.r = g.scale_labels ? r_labels : r_plain;
-    g.cx = w * 0.5f;
-    g.cy = kPad + g.r;
-    if (g.scale_labels)
+    const float r_labels = std::min({(width * 0.5f - std::max(lo_w, hi_w) - 2.0f) / kD, (height - kPad - font_size - 2.0f) / (1.0f + kD), r_plain});
+    gauge_layout.scale_labels = r_labels >= std::max(r_plain * 0.6f, font_size);
+    gauge_layout.r = gauge_layout.scale_labels ? r_labels : r_plain;
+    gauge_layout.cx = width * 0.5f;
+    gauge_layout.cy = kPad + gauge_layout.r;
+    if (gauge_layout.scale_labels)
     {
-        const float x = g.r * kD + 2.0f;
-        const float y = g.cy + g.r * kD + 2.0f;
-        g.lo = {g.cx - x - lo_w, y, g.cx - x, y + fs};
-        g.hi = {g.cx + x, y, g.cx + x + hi_w, y + fs};
+        const float x = gauge_layout.r * kD + 2.0f;
+        const float y = gauge_layout.cy + gauge_layout.r * kD + 2.0f;
+        gauge_layout.lo = {gauge_layout.cx - x - lo_w, y, gauge_layout.cx - x, y + font_size};
+        gauge_layout.hi = {gauge_layout.cx + x, y, gauge_layout.cx + x + hi_w, y + font_size};
     }
     // In the wedge under the scale's ends, where the needle never points: top 0.45r, height <= 0.3r,
     // half width <= 0.45r. Grows with the dial.
-    g.value_scale = std::min(g.r * 0.3f / fs, g.r * 0.9f / std::max(value_w, 1.0f));
-    float vy = g.cy + g.r * 0.45f;
-    if (g.value_scale < 0.8f) // too small to read inside: under a smaller dial at the UI size
+    gauge_layout.value_scale = std::min(gauge_layout.r * 0.3f / font_size, gauge_layout.r * 0.9f / std::max(value_w, 1.0f));
+    float value_y = gauge_layout.cy + gauge_layout.r * 0.45f;
+    if (gauge_layout.value_scale < 0.8f) // too small to read inside: under a smaller dial at the UI size
     {
-        g.value_scale = std::min(1.0f, (w - 2.0f * kPad) / std::max(value_w, 1.0f));
-        g.scale_labels = false;
-        g.r = std::max(std::min(w * 0.5f - kPad, (h - 3.0f * kPad - fs * g.value_scale) * 0.5f), 2.0f);
-        g.cy = kPad + g.r;
-        vy = g.cy + g.r + kPad;
+        gauge_layout.value_scale = std::min(1.0f, (width - 2.0f * kPad) / std::max(value_w, 1.0f));
+        gauge_layout.scale_labels = false;
+        gauge_layout.r = std::max(std::min(width * 0.5f - kPad, (height - 3.0f * kPad - font_size * gauge_layout.value_scale) * 0.5f), 2.0f);
+        gauge_layout.cy = kPad + gauge_layout.r;
+        value_y = gauge_layout.cy + gauge_layout.r + kPad;
     }
-    const float vw = value_w * g.value_scale;
-    g.value = {g.cx - vw * 0.5f, vy, g.cx + vw * 0.5f, vy + fs * g.value_scale};
-    return g;
+    const float value_width = value_w * gauge_layout.value_scale;
+    gauge_layout.value = {gauge_layout.cx - value_width * 0.5f, value_y, gauge_layout.cx + value_width * 0.5f, value_y + font_size * gauge_layout.value_scale};
+    return gauge_layout;
 }
 
 bool InstrumentSend(App& app, Instrument& inst, double physical)
@@ -924,60 +924,60 @@ bool InstrumentSend(App& app, Instrument& inst, double physical)
     {
         return false;
     }
-    const BusMessage m = InstrumentEncode(inst, physical);
-    inst.frame = m; // the next press builds on this, even before the TX echo arrives
+    const BusMessage message = InstrumentEncode(inst, physical);
+    inst.frame = message; // the next press builds on this, even before the TX echo arrives
     inst.has_frame = true;
-    return IfaceSend(app.ifaces[inst.iface], m);
+    return IfaceSend(app.ifaces[inst.iface], message);
 }
 
-void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
+void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& panel)
 {
-    if (!p.open)
+    if (!panel.open)
     {
         return;
     }
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 40.0f, ImGui::GetFontSize() * 26.0f}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(WorkspaceWindowName(tab, "Instrument Panel").c_str(), &p.open))
+    if (!ImGui::Begin(WorkspaceWindowName(tab, "Instrument Panel").c_str(), &panel.open))
     {
         ImGui::End();
         return;
     }
-    const float fs = ImGui::GetFontSize();
-    if (ImGui::RadioButton("Edit", p.edit))
+    const float font_size = ImGui::GetFontSize();
+    if (ImGui::RadioButton("Edit", panel.edit))
     {
-        p.edit = true;
+        panel.edit = true;
     }
     ImGui::SameLine();
-    if (ImGui::RadioButton("Run", !p.edit))
+    if (ImGui::RadioButton("Run", !panel.edit))
     {
-        p.edit = false;
+        panel.edit = false;
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(!p.edit);
+    ImGui::BeginDisabled(!panel.edit);
     if (ImGui::Button("Add..."))
     {
         ImGui::OpenPopup("add");
     }
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(fs * 6.0f);
-    if (ImGui::InputInt("Columns", &p.columns))
+    ImGui::SetNextItemWidth(font_size * 6.0f);
+    if (ImGui::InputInt("Columns", &panel.columns))
     {
-        p.columns = std::clamp(p.columns, 1, 64);
-        InstrumentPanelSettle(p);
+        panel.columns = std::clamp(panel.columns, 1, 64);
+        InstrumentPanelSettle(panel);
     }
     ImGui::EndDisabled();
     if (ImGui::BeginPopup("add"))
     {
-        for (std::size_t k = 0; k < kIndNames.size(); ++k)
+        for (std::size_t k = 0; k < kKindNames.size(); ++k)
         {
-            if (ImGui::MenuItem(kIndNames[k]))
+            if (ImGui::MenuItem(kKindNames[k]))
             {
                 int row = 0;
-                for (const Instrument& inst : p.items)
+                for (const Instrument& inst : panel.items)
                 {
                     row = std::max(row, inst.row + inst.row_span);
                 }
-                p.items.push_back({.kind = static_cast<InstrumentKind>(k), .row = row});
+                panel.items.push_back({.kind = static_cast<InstrumentKind>(k), .row = row});
             }
         }
         ImGui::EndPopup();
@@ -985,8 +985,8 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
     ImGui::Separator();
 
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float cell_w = std::max(ImGui::GetContentRegionAvail().x / static_cast<float>(p.columns), fs * 3.0f);
-    const float cell_h = fs * 7.0f;
+    const float cell_w = std::max(ImGui::GetContentRegionAvail().x / static_cast<float>(panel.columns), font_size * 3.0f);
+    const float cell_h = font_size * 7.0f;
     const float gap = ImGui::GetStyle().ItemSpacing.x * 0.5f;
     ImVec2 extent{0.0f, 0.0f};
     int remove = -1;
@@ -999,9 +999,9 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
         int a = 0; // col / col_span
         int b = 0; // row / row_span
     } drag;
-    for (std::size_t i = 0; i < p.items.size(); ++i)
+    for (std::size_t i = 0; i < panel.items.size(); ++i)
     {
-        Instrument& inst = p.items[i];
+        Instrument& inst = panel.items[i];
         const ImVec2 pos{origin.x + static_cast<float>(inst.col) * cell_w, origin.y + static_cast<float>(inst.row) * cell_h};
         const ImVec2 size{static_cast<float>(inst.col_span) * cell_w - gap, static_cast<float>(inst.row_span) * cell_h - gap};
         extent = {std::max(extent.x, pos.x + size.x - origin.x), std::max(extent.y, pos.y + size.y - origin.y)};
@@ -1024,15 +1024,15 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
         ImGui::PushStyleColor(ImGuiCol_ChildBg, kPlateBottom);
         ImGui::PushStyleColor(ImGuiCol_Text, kPlateText);
         ImGui::PushStyleColor(ImGuiCol_TextDisabled, kPlateTextDim);
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, std::max(1.5f, fs / 10.0f));
-        if (ImGui::BeginChild("cell", size, p.edit ? ImGuiChildFlags_Borders : ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, std::max(1.5f, font_size / 10.0f));
+        if (ImGui::BeginChild("cell", size, panel.edit ? ImGuiChildFlags_Borders : ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             ImGui::GetWindowDrawList()->AddRectFilledMultiColor({pos.x + 2.0f, pos.y + 2.0f}, {pos.x + size.x - 2.0f, pos.y + size.y - 2.0f},
                                                                 kPlateTop, kPlateTop, kPlateBottom, kPlateBottom);
-            if (p.edit)
+            if (panel.edit)
             {
                 // Submitted before the content so they own the hover; the grip first, it sits on top.
-                const float grip = fs * 0.8f;
+                const float grip = font_size * 0.8f;
                 const ImVec2 corner{pos.x + size.x, pos.y + size.y};
                 for (const bool resize : {true, false})
                 {
@@ -1044,11 +1044,11 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
                     }
                     if (ImGui::IsItemActive() || ImGui::IsItemDeactivated())
                     {
-                        const ImVec2 d = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f);
-                        const int dc = static_cast<int>(std::lround(d.x / cell_w));
-                        const int dr = static_cast<int>(std::lround(d.y / cell_h));
+                        const ImVec2 delta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f);
+                        const int delta_cols = static_cast<int>(std::lround(delta.x / cell_w));
+                        const int delta_rows = static_cast<int>(std::lround(delta.y / cell_h));
                         drag = {static_cast<int>(i), resize, ImGui::IsItemDeactivated(),
-                                resize ? inst.col_span + dc : inst.col + dc, resize ? inst.row_span + dr : inst.row + dr};
+                                resize ? inst.col_span + delta_cols : inst.col + delta_cols, resize ? inst.row_span + delta_rows : inst.row + delta_rows};
                     }
                 }
                 ImGui::GetWindowDrawList()->AddTriangleFilled({corner.x - grip, corner.y - 1.0f}, {corner.x - 1.0f, corner.y - grip},
@@ -1060,7 +1060,7 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
             {
                 const bool fill = inst.kind == InstrumentKind::kButton || inst.kind == InstrumentKind::kKnob
                                   || inst.kind == InstrumentKind::kLever || (inst.kind == InstrumentKind::kSlider && inst.vertical);
-                DrawInput(app, p, inst, {avail.x, fill ? avail.y : 0.0f});
+                DrawInput(app, panel, inst, {avail.x, fill ? avail.y : 0.0f});
             }
             else
             {
@@ -1068,13 +1068,13 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
             }
             if (inst.sig == nullptr && (inst.kind == InstrumentKind::kButton || inst.kind == InstrumentKind::kCheckbox))
             {
-                ImGui::SetCursorPos({ImGui::GetStyle().WindowPadding.x, ImGui::GetStyle().WindowPadding.y + fs * 1.2f});
+                ImGui::SetCursorPos({ImGui::GetStyle().WindowPadding.x, ImGui::GetStyle().WindowPadding.y + font_size * 1.2f});
                 ImGui::TextDisabled("%s (right-click to bind)", InstrumentKindName(inst.kind));
             }
             push_theme(); // the plate's light text would vanish on a light-theme popup
             if (ImGui::BeginPopupContextWindow("props"))
             {
-                if (DrawProperties(app, p, inst))
+                if (DrawProperties(app, panel, inst))
                 {
                     remove = static_cast<int>(i);
                 }
@@ -1093,128 +1093,128 @@ void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p)
     }
     if (drag.item >= 0)
     {
-        const auto di = static_cast<std::size_t>(drag.item);
-        Instrument t = p.items[di]; // drop target, for the highlight
+        const auto drag_index = static_cast<std::size_t>(drag.item);
+        Instrument instrument = panel.items[drag_index]; // drop target, for the highlight
         if (drag.resize)
         {
-            InstrumentResize(t, drag.a, drag.b);
+            InstrumentResize(instrument, drag.a, drag.b);
         }
         else
         {
-            t.col = std::clamp(drag.a, 0, 63);
-            t.row = std::clamp(drag.b, 0, 255);
+            instrument.col = std::clamp(drag.a, 0, 63);
+            instrument.row = std::clamp(drag.b, 0, 255);
         }
-        const ImVec2 t0{origin.x + static_cast<float>(t.col) * cell_w, origin.y + static_cast<float>(t.row) * cell_h};
-        const ImVec2 t1{t0.x + static_cast<float>(t.col_span) * cell_w - gap, t0.y + static_cast<float>(t.row_span) * cell_h - gap};
-        ImDrawList* fg = ImGui::GetForegroundDrawList();
-        fg->AddRectFilled(t0, t1, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.2f), 4.0f);
-        fg->AddRect(t0, t1, ImGui::GetColorU32(ImGuiCol_CheckMark), 4.0f, 0, 2.0f);
+        const ImVec2 target_min{origin.x + static_cast<float>(instrument.col) * cell_w, origin.y + static_cast<float>(instrument.row) * cell_h};
+        const ImVec2 target_max{target_min.x + static_cast<float>(instrument.col_span) * cell_w - gap, target_min.y + static_cast<float>(instrument.row_span) * cell_h - gap};
+        ImDrawList* draw_list = ImGui::GetForegroundDrawList();
+        draw_list->AddRectFilled(target_min, target_max, ImGui::GetColorU32(ImGuiCol_CheckMark, 0.2f), 4.0f);
+        draw_list->AddRect(target_min, target_max, ImGui::GetColorU32(ImGuiCol_CheckMark), 4.0f, 0, 2.0f);
         if (drag.drop && drag.resize)
         {
-            InstrumentResize(p.items[di], drag.a, drag.b);
-            InstrumentPanelSettle(p, di);
+            InstrumentResize(panel.items[drag_index], drag.a, drag.b);
+            InstrumentPanelSettle(panel, drag_index);
         }
         else if (drag.drop)
         {
-            InstrumentPanelMove(p, di, drag.a, drag.b);
+            InstrumentPanelMove(panel, drag_index, drag.a, drag.b);
         }
     }
     if (remove >= 0)
     {
-        p.items.erase(p.items.begin() + remove);
+        panel.items.erase(panel.items.begin() + remove);
     }
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy(extent); // the window scrolls to the lowest widget
-    if (p.items.empty())
+    if (panel.items.empty())
     {
         ImGui::TextDisabled("Add a widget, then right-click it to bind a signal.");
     }
     ImGui::End();
 }
 
-void InstrumentPanelSaveXml(const InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el)
+void InstrumentPanelSaveXml(const InstrumentPanel& panel, const std::deque<Iface>& ifaces, pugi::xml_node el)
 {
-    el.append_attribute("columns") = p.columns;
-    el.append_attribute("edit") = p.edit;
-    for (const Instrument& inst : p.items)
+    el.append_attribute("columns") = panel.columns;
+    el.append_attribute("edit") = panel.edit;
+    for (const Instrument& inst : panel.items)
     {
-        pugi::xml_node n = el.append_child("instrument");
-        n.append_attribute("kind") = InstrumentKindName(inst.kind);
-        n.append_attribute("label") = inst.label.c_str();
+        pugi::xml_node element = el.append_child("instrument");
+        element.append_attribute("kind") = InstrumentKindName(inst.kind);
+        element.append_attribute("label") = inst.label.c_str();
         if (inst.icon < Icon::kCount)
         {
-            n.append_attribute("icon") = PanelIconName(inst.icon);
+            element.append_attribute("icon") = PanelIconName(inst.icon);
         }
-        n.append_attribute("col") = inst.col;
-        n.append_attribute("row") = inst.row;
-        n.append_attribute("colspan") = inst.col_span;
-        n.append_attribute("rowspan") = inst.row_span;
-        n.append_attribute("network") = inst.network.c_str();
-        n.append_attribute("id") = inst.raw_id;
-        n.append_attribute("signal") = inst.signal.c_str();
+        element.append_attribute("col") = inst.col;
+        element.append_attribute("row") = inst.row;
+        element.append_attribute("colspan") = inst.col_span;
+        element.append_attribute("rowspan") = inst.row_span;
+        element.append_attribute("network") = inst.network.c_str();
+        element.append_attribute("id") = inst.raw_id;
+        element.append_attribute("signal") = inst.signal.c_str();
         if (inst.iface < ifaces.size())
         {
-            n.append_attribute("driver") = ifaces[inst.iface].ops ? ifaces[inst.iface].ops->name : "";
-            n.append_attribute("interface") = ifaces[inst.iface].info.name.c_str();
+            element.append_attribute("driver") = ifaces[inst.iface].ops ? ifaces[inst.iface].ops->name : "";
+            element.append_attribute("interface") = ifaces[inst.iface].info.name.c_str();
         }
-        n.append_attribute("min") = inst.min;
-        n.append_attribute("max") = inst.max;
-        n.append_attribute("red") = inst.red_from;
-        n.append_attribute("vertical") = inst.vertical;
-        n.append_attribute("led") = kLedNames[static_cast<std::size_t>(inst.led)];
-        n.append_attribute("threshold") = inst.threshold;
-        n.append_attribute("toggle") = inst.toggle;
-        n.append_attribute("on") = inst.on_value;
-        n.append_attribute("off") = inst.off_value;
-        n.append_attribute("samples") = inst.trend_len;
-        n.append_attribute("decimals") = inst.decimals;
-        n.append_attribute("names") = inst.names;
-        n.append_attribute("numbers") = inst.numbers;
+        element.append_attribute("min") = inst.min;
+        element.append_attribute("max") = inst.max;
+        element.append_attribute("red") = inst.red_from;
+        element.append_attribute("vertical") = inst.vertical;
+        element.append_attribute("led") = kLedNames[static_cast<std::size_t>(inst.led)];
+        element.append_attribute("threshold") = inst.threshold;
+        element.append_attribute("toggle") = inst.toggle;
+        element.append_attribute("on") = inst.on_value;
+        element.append_attribute("off") = inst.off_value;
+        element.append_attribute("samples") = inst.trend_len;
+        element.append_attribute("decimals") = inst.decimals;
+        element.append_attribute("names") = inst.names;
+        element.append_attribute("numbers") = inst.numbers;
     }
 }
 
-void InstrumentPanelLoadXml(InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el)
+void InstrumentPanelLoadXml(InstrumentPanel& panel, const std::deque<Iface>& ifaces, pugi::xml_node el)
 {
-    p.columns = std::clamp(el.attribute("columns").as_int(4), 1, 64);
-    p.edit = el.attribute("edit").as_bool(true);
-    p.items.clear();
-    p.setup_generation = UINT64_MAX;
-    for (const pugi::xml_node n : el.children("instrument"))
+    panel.columns = std::clamp(el.attribute("columns").as_int(4), 1, 64);
+    panel.edit = el.attribute("edit").as_bool(true);
+    panel.items.clear();
+    panel.setup_generation = UINT64_MAX;
+    for (const pugi::xml_node element : el.children("instrument"))
     {
-        const std::string_view kind = n.attribute("kind").as_string();
-        const auto k = std::ranges::find(kIndNames, kind);
-        if (k == kIndNames.end())
+        const std::string_view kind = element.attribute("kind").as_string();
+        const auto kind_match = std::ranges::find(kKindNames, kind);
+        if (kind_match == kKindNames.end())
         {
             continue; // unknown widget from a newer version
         }
-        const std::string_view led = n.attribute("led").as_string();
-        const auto l = std::ranges::find(kLedNames, led);
-        const int index = IfacesFind(ifaces, n.attribute("driver").as_string(), n.attribute("interface").as_string());
-        p.items.push_back({
-            .kind = static_cast<InstrumentKind>(k - kIndNames.begin()),
-            .label = n.attribute("label").as_string(),
-            .icon = PanelIconFromName(n.attribute("icon").as_string()),
-            .col = std::clamp(n.attribute("col").as_int(), 0, 63),
-            .row = std::clamp(n.attribute("row").as_int(), 0, 255),
-            .col_span = std::clamp(n.attribute("colspan").as_int(1), 1, 16),
-            .row_span = std::clamp(n.attribute("rowspan").as_int(1), 1, 16),
-            .network = n.attribute("network").as_string(),
-            .raw_id = n.attribute("id").as_uint(),
-            .signal = n.attribute("signal").as_string(),
+        const std::string_view led = element.attribute("led").as_string();
+        const auto led_match = std::ranges::find(kLedNames, led);
+        const int index = IfacesFind(ifaces, element.attribute("driver").as_string(), element.attribute("interface").as_string());
+        panel.items.push_back({
+            .kind = static_cast<InstrumentKind>(kind_match - kKindNames.begin()),
+            .label = element.attribute("label").as_string(),
+            .icon = PanelIconFromName(element.attribute("icon").as_string()),
+            .col = std::clamp(element.attribute("col").as_int(), 0, 63),
+            .row = std::clamp(element.attribute("row").as_int(), 0, 255),
+            .col_span = std::clamp(element.attribute("colspan").as_int(1), 1, 16),
+            .row_span = std::clamp(element.attribute("rowspan").as_int(1), 1, 16),
+            .network = element.attribute("network").as_string(),
+            .raw_id = element.attribute("id").as_uint(),
+            .signal = element.attribute("signal").as_string(),
             .iface = static_cast<uint16_t>(index >= 0 ? index : UINT16_MAX),
-            .min = n.attribute("min").as_double(0.0),
-            .max = n.attribute("max").as_double(100.0),
-            .red_from = n.attribute("red").as_double(80.0),
-            .vertical = n.attribute("vertical").as_bool(),
-            .led = l != kLedNames.end() ? static_cast<LedCondition>(l - kLedNames.begin()) : LedCondition::kNonZero,
-            .threshold = n.attribute("threshold").as_double(),
-            .toggle = n.attribute("toggle").as_bool(),
-            .on_value = n.attribute("on").as_double(1.0),
-            .off_value = n.attribute("off").as_double(0.0),
-            .trend_len = std::clamp(n.attribute("samples").as_int(100), 2, 10000),
-            .decimals = std::clamp(n.attribute("decimals").as_int(-1), -1, 9),
-            .names = n.attribute("names").as_bool(true),
-            .numbers = n.attribute("numbers").as_bool(true),
+            .min = element.attribute("min").as_double(0.0),
+            .max = element.attribute("max").as_double(100.0),
+            .red_from = element.attribute("red").as_double(80.0),
+            .vertical = element.attribute("vertical").as_bool(),
+            .led = led_match != kLedNames.end() ? static_cast<LedCondition>(led_match - kLedNames.begin()) : LedCondition::kNonZero,
+            .threshold = element.attribute("threshold").as_double(),
+            .toggle = element.attribute("toggle").as_bool(),
+            .on_value = element.attribute("on").as_double(1.0),
+            .off_value = element.attribute("off").as_double(0.0),
+            .trend_len = std::clamp(element.attribute("samples").as_int(100), 2, 10000),
+            .decimals = std::clamp(element.attribute("decimals").as_int(-1), -1, 9),
+            .names = element.attribute("names").as_bool(true),
+            .numbers = element.attribute("numbers").as_bool(true),
         });
     }
 }

@@ -87,9 +87,9 @@ enum Ret : uint8_t
 [[nodiscard]] constexpr uint8_t Crc8(std::span<const uint8_t> data) noexcept
 {
     uint8_t crc = 0xFF;
-    for (uint8_t b : data)
+    for (uint8_t byte : data)
     {
-        crc ^= b;
+        crc ^= byte;
         for (int i = 0; i < 8; ++i)
         {
             crc = static_cast<uint8_t>((crc & 0x80) ? (crc << 1) ^ 0x1D : crc << 1);
@@ -129,7 +129,7 @@ struct GripParser
 
 // Appends one encoded packet to out. False (nothing appended) if payload > 256 bytes.
 bool GripEncode(std::string& out, uint8_t msg_type, uint8_t ret, std::span<const uint8_t> payload);
-void GripParse(GripParser& p, std::span<const uint8_t> bytes);
+void GripParse(GripParser& grip_parser, std::span<const uint8_t> bytes);
 
 // ---------------------------------------------------------------------------
 // Device
@@ -223,7 +223,7 @@ enum GripCanState : uint8_t
 
 // Asks for the capabilities of one channel (bus_type 0 = CAN, 1 = LIN) and waits up to
 // timeout for them. Returns the last known bits, 0 if none arrived.
-uint32_t GripRequestCaps(GripDevice& dev, uint8_t bus_type, uint8_t ch, std::chrono::milliseconds timeout);
+uint32_t GripRequestCaps(GripDevice& dev, uint8_t bus_type, uint8_t channel, std::chrono::milliseconds timeout);
 
 // The device of the running measurement (GpioControl window), null when none is open.
 [[nodiscard]] std::shared_ptr<GripDevice> GripOpenDevice();

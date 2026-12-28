@@ -71,7 +71,7 @@ std::string Normalized(std::string_view line, size_t count = SIZE_MAX)
         if (i) { out += ' '; }
         out += parts[i];
     }
-    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::ranges::transform(out, out.begin(), [](unsigned char character) { return static_cast<char>(std::toupper(character)); });
     return out;
 }
 
@@ -85,26 +85,26 @@ std::vector<uint8_t> Sequence(int count)
     return bytes;
 }
 
-std::string Repeated(std::string_view s, int n, std::string_view sep = "")
+std::string Repeated(std::string_view text, int count, std::string_view sep = "")
 {
     std::string out;
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < count; ++i)
     {
         if (i) { out += sep; }
-        out += s;
+        out += text;
     }
     return out;
 }
 
 BusMessage FdMessage(uint32_t id, bool extended, bool brs, bool rx, int64_t timestamp_us, const std::vector<uint8_t>& data)
 {
-    BusMessage m{ .id = id, .flags = bus_flag::kFd, .ts_ns = timestamp_us * 1000 };
-    if (extended) { m.flags |= bus_flag::kExtended; }
-    if (brs)      { m.flags |= bus_flag::kBrs; }
-    if (!rx)      { m.flags |= bus_flag::kTx; }
-    SetLength(m, static_cast<int>(data.size()));
-    std::ranges::copy(data, m.data.begin());
-    return m;
+    BusMessage message{ .id = id, .flags = bus_flag::kFd, .ts_ns = timestamp_us * 1000 };
+    if (extended) { message.flags |= bus_flag::kExtended; }
+    if (brs)      { message.flags |= bus_flag::kBrs; }
+    if (!rx)      { message.flags |= bus_flag::kTx; }
+    SetLength(message, static_cast<int>(data.size()));
+    std::ranges::copy(data, message.data.begin());
+    return message;
 }
 
 // python-can can.ASCWriter, verbatim, for:
@@ -131,10 +131,10 @@ TEST_CASE("CAN FD length to DLC rounds up")
     constexpr Row kRows[] = {
         { 0, 0 }, { 8, 8 }, { 12, 9 }, { 13, 10 }, { 20, 11 }, { 24, 12 }, { 25, 13 }, { 48, 14 }, { 49, 15 }, { 64, 15 },
     };
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.length);
-        CHECK(BusLengthToDlc(r.length) == r.dlc);
+        CAPTURE(row.length);
+        CHECK(BusLengthToDlc(row.length) == row.dlc);
     }
 }
 
@@ -155,16 +155,16 @@ TEST_CASE("ASC CAN FD line matches python-can")
         { "64 bytes, extended, TX", kAscFd64, 0x18DAF110, true, false, false, 1, 10000, std::vector<uint8_t>(64, 0xA5) },
         { "3 bytes", kAscFd3, 0x7E0, false, true, true, 1, 20000, { 1, 2, 3 } },
     };
-    for (const Row& r : rows)
+    for (const Row& row : rows)
     {
-        SUBCASE(r.name)
+        SUBCASE(row.name)
         {
-            const BusMessage m = FdMessage(r.id, r.extended, r.brs, r.rx, r.timestamp_us, r.data);
+            const BusMessage message = FdMessage(row.id, row.extended, row.brs, row.rx, row.timestamp_us, row.data);
             std::string line;
-            AppendAscLine(line, m, 0, r.channel);
+            AppendAscLine(line, message, 0, row.channel);
             // time CANFD channel dir id BRS ESI DLC length data...; python-can appends
             // optional duration/CRC/bit-timing fields after the data, which Kraken Explorer omits.
-            CHECK(Normalized(line) == Normalized(r.reference, 9 + r.data.size()));
+            CHECK(Normalized(line) == Normalized(row.reference, 9 + row.data.size()));
         }
     }
 }
@@ -174,11 +174,11 @@ TEST_CASE("ASC remote frame line matches python-can: DLC, no data (T87b a1 F7)")
     // python-can 4.6 can.ASCWriter for Message(timestamp=0, arbitration_id=0x124, is_remote_frame=True,
     // dlc=3, channel=0), verbatim; Kraken Explorer adds the "Length = ..." suffix after it.
     const std::string reference = " 0.000000 1  124             Rx   r 3 ";
-    BusMessage m{ .id = 0x124, .flags = bus_flag::kRtr };
-    SetLength(m, 3);
-    std::ranges::fill(m.data, 0xAA); // must not leak into the line
+    BusMessage message{ .id = 0x124, .flags = bus_flag::kRtr };
+    SetLength(message, 3);
+    std::ranges::fill(message.data, 0xAA); // must not leak into the line
     std::string line;
-    AppendAscLine(line, m, 0, 1);
+    AppendAscLine(line, message, 0, 1);
     CHECK(Normalized(line.substr(0, line.find("Length"))) == Normalized(reference));
 }
 
@@ -201,14 +201,14 @@ TEST_CASE("candump CAN FD line matches python-can")
           std::vector<uint8_t>(64, 0xA5) },
         { "3 bytes", "(0.000000) can0 7E0##1010203 R", "can0", 0x7E0, false, true, { 1, 2, 3 } },
     };
-    for (const Row& r : rows)
+    for (const Row& row : rows)
     {
-        SUBCASE(r.name)
+        SUBCASE(row.name)
         {
-            const BusMessage m = FdMessage(r.id, r.extended, r.brs, true, 0, r.data);
+            const BusMessage message = FdMessage(row.id, row.extended, row.brs, true, 0, row.data);
             std::string line;
-            AppendCandumpLine(line, m, r.iface);
-            auto reference = Tokens(r.reference);
+            AppendCandumpLine(line, message, row.iface);
+            auto reference = Tokens(row.reference);
             reference.resize(3);
             CHECK(Tokens(line) == reference);
         }
@@ -240,30 +240,30 @@ TEST_CASE("candump error frame per linux/can/error.h")
           "(0.000000) can0 200000A8#0000010000000000" },
         { "tx timeout: CAN_ERR_TX_TIMEOUT", bus_error::kTxTimeout, "(0.000000) can0 20000001#0000000000000000" },
     };
-    for (const Row& r : kRows)
+    for (const Row& row : kRows)
     {
-        CAPTURE(r.name);
-        const BusMessage m{ .errors = r.errors };
-        REQUIRE(IsErrorFrame(m));
+        CAPTURE(row.name);
+        const BusMessage message{ .errors = row.errors };
+        REQUIRE(IsErrorFrame(message));
         std::string line;
-        AppendCandumpLine(line, m, "can0");
-        CHECK(line == r.expected);
+        AppendCandumpLine(line, message, "can0");
+        CHECK(line == row.expected);
     }
 }
 
 TEST_CASE("candump timestamp is exact seconds.microseconds")
 {
-    const BusMessage m{ .id = 0x123, .ts_ns = 1700000000123456789LL };
+    const BusMessage message{ .id = 0x123, .ts_ns = 1700000000123456789LL };
     std::string line;
-    AppendCandumpLine(line, m, "vcan0");
+    AppendCandumpLine(line, message, "vcan0");
     CHECK(line == "(1700000000.123456) vcan0 123#");
 }
 
 TEST_CASE("candump interface names keep one field")
 {
-    const BusMessage m{ .id = 0x123 };
+    const BusMessage message{ .id = 0x123 };
     std::string line;
-    AppendCandumpLine(line, m, "PCAN-USB (USB1)");
+    AppendCandumpLine(line, message, "PCAN-USB (USB1)");
     CHECK(line == "(0.000000) PCAN-USB_(USB1) 123#");
 }
 
@@ -290,20 +290,20 @@ TEST_CASE("parse ASC CAN FD line")
           "   0.030000 CANFD   2 Rx             456 1 0 0 12 12 00 01 02 03 04 05 06 07 08 09 0A 0B ", 0x456, false, true,
           true, 2, Sequence(12) },
     };
-    for (const Row& r : rows)
+    for (const Row& row : rows)
     {
-        SUBCASE(r.name)
+        SUBCASE(row.name)
         {
-            BusMessage m;
-            REQUIRE(ParseAscCanfdLine(Tokens(r.line), m));
-            CHECK(HasFlag(m, bus_flag::kFd));
-            CHECK(m.id == r.id);
-            CHECK(HasFlag(m, bus_flag::kExtended) == r.extended);
-            CHECK(HasFlag(m, bus_flag::kBrs) == r.brs);
-            CHECK(!HasFlag(m, bus_flag::kTx) == r.rx);
-            CHECK(m.iface == r.channel);
-            REQUIRE(m.len == r.data.size());
-            CHECK(std::equal(r.data.begin(), r.data.end(), m.data.begin()));
+            BusMessage message;
+            REQUIRE(ParseAscCanfdLine(Tokens(row.line), message));
+            CHECK(HasFlag(message, bus_flag::kFd));
+            CHECK(message.id == row.id);
+            CHECK(HasFlag(message, bus_flag::kExtended) == row.extended);
+            CHECK(HasFlag(message, bus_flag::kBrs) == row.brs);
+            CHECK(!HasFlag(message, bus_flag::kTx) == row.rx);
+            CHECK(message.iface == row.channel);
+            REQUIRE(message.len == row.data.size());
+            CHECK(std::equal(row.data.begin(), row.data.end(), message.data.begin()));
         }
     }
 }
@@ -322,8 +322,8 @@ TEST_CASE("parse ASC CAN FD rejects malformed lines")
     for (const std::string& line : lines)
     {
         CAPTURE(line);
-        BusMessage m;
-        CHECK_FALSE(ParseAscCanfdLine(Tokens(line), m));
+        BusMessage message;
+        CHECK_FALSE(ParseAscCanfdLine(Tokens(line), message));
     }
 }
 
@@ -355,18 +355,18 @@ struct TrcRow
     std::vector<uint8_t> data;  // RTR: length only
 };
 
-void CheckTrc(const TrcLayout& layout, const TrcRow& r)
+void CheckTrc(const TrcLayout& layout, const TrcRow& trc_row)
 {
-    CAPTURE(r.line);
-    BusMessage m;
-    REQUIRE(ParseTrcLine(Tokens(r.line), layout, m));
-    CHECK(m.ts_ns == kTrcStartNs + r.offset_ns);
-    CHECK(m.id == r.id);
-    CHECK(m.flags == r.flags);
-    CHECK(m.iface == r.bus);
-    CHECK(!IsErrorFrame(m));
-    REQUIRE(m.len == r.data.size());
-    CHECK(std::equal(r.data.begin(), r.data.end(), m.data.begin()));
+    CAPTURE(trc_row.line);
+    BusMessage message;
+    REQUIRE(ParseTrcLine(Tokens(trc_row.line), layout, message));
+    CHECK(message.ts_ns == kTrcStartNs + trc_row.offset_ns);
+    CHECK(message.id == trc_row.id);
+    CHECK(message.flags == trc_row.flags);
+    CHECK(message.iface == trc_row.bus);
+    CHECK(!IsErrorFrame(message));
+    REQUIRE(message.len == trc_row.data.size());
+    CHECK(std::equal(trc_row.data.begin(), trc_row.data.end(), message.data.begin()));
 }
 
 }
@@ -382,12 +382,12 @@ TEST_CASE("parse TRC 1.1 lines")
           { 1, 2, 3, 4, 5, 6, 7, 8 } },
         { "     3)      1500.0  Rx         0400  4  RTR", 1500000000, 0x400, kRtr, 1, { 0, 0, 0, 0 } },
     };
-    for (const TrcRow& r : rows)
+    for (const TrcRow& trc_row : rows)
     {
-        CheckTrc(layout, r);
+        CheckTrc(layout, trc_row);
     }
-    BusMessage m;
-    CHECK_FALSE(ParseTrcLine(Tokens("    11)     21017.0  Warng  FFFFFFFF  4  00 00 00 08  BUSHEAVY"), layout, m));
+    BusMessage message;
+    CHECK_FALSE(ParseTrcLine(Tokens("    11)     21017.0  Warng  FFFFFFFF  4  00 00 00 08  BUSHEAVY"), layout, message));
 }
 
 TEST_CASE("parse TRC 2.0 lines")
@@ -402,9 +402,9 @@ TEST_CASE("parse TRC 2.0 lines")
           { 0xAA, 0xBB, 0xCC } },
         { "      4      1900.000 RR     0123 Rx 2", 1900000000, 0x123, kRtr, 1, { 0, 0 } },
     };
-    for (const TrcRow& r : rows)
+    for (const TrcRow& trc_row : rows)
     {
-        CheckTrc(layout, r);
+        CheckTrc(layout, trc_row);
     }
 }
 
@@ -423,21 +423,21 @@ TEST_CASE("parse TRC 2.1 lines")
           { 0xAA, 0xBB, 0xCC } },
         { "      4      1900.000 RR 2     0123 Rx -  2", 1900000000, 0x123, kRtr, 2, { 0, 0 } },
     };
-    for (const TrcRow& r : rows)
+    for (const TrcRow& trc_row : rows)
     {
-        CheckTrc(layout, r);
+        CheckTrc(layout, trc_row);
     }
 
     // Error frames: python-can skips ER lines; per the PEAK TRC spec they carry
     // error type, direction, position and the two error counters.
-    BusMessage m;
-    REQUIRE(ParseTrcLine(Tokens("      5      2000.000 ER 1     -    Rx -  5    04 00 08 00 00"), layout, m));
-    CHECK(IsErrorFrame(m));
-    CHECK(m.ts_ns == kTrcStartNs + 2000000000);
+    BusMessage message;
+    REQUIRE(ParseTrcLine(Tokens("      5      2000.000 ER 1     -    Rx -  5    04 00 08 00 00"), layout, message));
+    CHECK(IsErrorFrame(message));
+    CHECK(message.ts_ns == kTrcStartNs + 2000000000);
 
-    CHECK_FALSE(ParseTrcLine(Tokens("      6      2100.000 DT 1     0300 Rx -  3    00 01"), layout, m));   // truncated
-    CHECK_FALSE(ParseTrcLine(Tokens("      7      2200.000 ST 1     -    Rx -  4    00 00 00 04"), layout, m)); // status
-    CHECK_FALSE(ParseTrcLine(Tokens("      8      2300.000 DT 1     zz   Rx -  1    00"), layout, m));         // bad id
+    CHECK_FALSE(ParseTrcLine(Tokens("      6      2100.000 DT 1     0300 Rx -  3    00 01"), layout, message));   // truncated
+    CHECK_FALSE(ParseTrcLine(Tokens("      7      2200.000 ST 1     -    Rx -  4    00 00 00 04"), layout, message)); // status
+    CHECK_FALSE(ParseTrcLine(Tokens("      8      2300.000 DT 1     zz   Rx -  1    00"), layout, message));         // bad id
 }
 
 TEST_CASE("TRC line matches python-can")
@@ -448,15 +448,15 @@ TEST_CASE("TRC line matches python-can")
     BusMessage a{ .id = 0x123, .ts_ns = start };
     SetLength(a, 3);
     a.data = { 0x11, 0x22, 0x33 };
-    BusMessage b{ .id = 0x18DAF110, .flags = bus_flag::kExtended | bus_flag::kTx, .ts_ns = start + 10500000 };
-    SetLength(b, 3);
-    b.data = { 0xAA, 0xBB, 0xCC };
+    BusMessage message{ .id = 0x18DAF110, .flags = bus_flag::kExtended | bus_flag::kTx, .ts_ns = start + 10500000 };
+    SetLength(message, 3);
+    message.data = { 0xAA, 0xBB, 0xCC };
 
     std::string line;
     AppendTrcLine(line, a, 1, start, 1);
     CHECK(line == "      1         0.000 DT  1     0123 Rx -  3    11 22 33");
     line.clear();
-    AppendTrcLine(line, b, 2, start, 2);
+    AppendTrcLine(line, message, 2, start, 2);
     CHECK(line == "      2        10.500 DT  2 18DAF110 Tx -  3    AA BB CC");
 
     // Header: python-can writes the same three key lines for this start time.

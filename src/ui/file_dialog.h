@@ -87,9 +87,9 @@ struct FileDialog
 
 // start_path: a directory, a file (its directory, and its name for Save) or a bare name
 // ("graph.csv"); empty or missing starts in the last used directory, else $HOME.
-void FileDialogOpen(FileDialog& d, FileDialogMode mode, std::string title, const std::string& start_path,
+void FileDialogOpen(FileDialog& dialog, FileDialogMode mode, std::string title, const std::string& start_path,
                       std::vector<FileFilter> filters = {});
-[[nodiscard]] std::vector<std::string> FileDialogDraw(FileDialog& d);
+[[nodiscard]] std::vector<std::string> FileDialogDraw(FileDialog& dialog);
 
 // Logic behind the dialog (testable without ImGui).
 // Case-insensitive glob (* and ?) match of name against any of the space-separated patterns.

@@ -51,35 +51,35 @@ static_assert(sizeof(FrameCacheRec) == 32 && std::is_trivially_copyable_v<FrameC
 
 using FrameCachePayload = std::array<uint8_t, kBusMaxDataBytes>;
 
-// The caller stores m.data at overflow[overflow_index] when m.len > 8 (ignored otherwise).
-[[nodiscard]] inline FrameCacheRec FrameCacheEncode(const BusMessage& m, uint32_t overflow_index) noexcept
+// The caller stores message.data at overflow[overflow_index] when m.len > 8 (ignored otherwise).
+[[nodiscard]] inline FrameCacheRec FrameCacheEncode(const BusMessage& message, uint32_t overflow_index) noexcept
 {
-    FrameCacheRec r{.ts_ns = m.ts_ns, .id = m.id, .flags = m.flags, .errors = m.errors, .iface = m.iface,
-                    .dlc = m.dlc, .len = m.len, .type = m.type};
-    if (m.len > 8)
+    FrameCacheRec frame_cache_rec{.ts_ns = message.ts_ns, .id = message.id, .flags = message.flags, .errors = message.errors, .iface = message.iface,
+                    .dlc = message.dlc, .len = message.len, .type = message.type};
+    if (message.len > 8)
     {
-        std::memcpy(r.data, &overflow_index, sizeof overflow_index);
+        std::memcpy(frame_cache_rec.data, &overflow_index, sizeof overflow_index);
     }
     else
     {
-        std::memcpy(r.data, m.data.data(), sizeof r.data);
+        std::memcpy(frame_cache_rec.data, message.data.data(), sizeof frame_cache_rec.data);
     }
-    return r;
+    return frame_cache_rec;
 }
 
-[[nodiscard]] inline BusMessage FrameCacheDecode(const FrameCacheRec& r, std::span<const FrameCachePayload> overflow) noexcept
+[[nodiscard]] inline BusMessage FrameCacheDecode(const FrameCacheRec& frame_cache_rec, std::span<const FrameCachePayload> overflow) noexcept
 {
-    BusMessage m{.id = r.id, .flags = r.flags, .errors = r.errors, .iface = r.iface, .dlc = r.dlc, .len = r.len,
-                 .type = r.type, .ts_ns = r.ts_ns};
-    if (r.len > 8)
+    BusMessage message{.id = frame_cache_rec.id, .flags = frame_cache_rec.flags, .errors = frame_cache_rec.errors, .iface = frame_cache_rec.iface, .dlc = frame_cache_rec.dlc, .len = frame_cache_rec.len,
+                 .type = frame_cache_rec.type, .ts_ns = frame_cache_rec.ts_ns};
+    if (frame_cache_rec.len > 8)
     {
         uint32_t index = 0;
-        std::memcpy(&index, r.data, sizeof index);
-        m.data = overflow[index];
+        std::memcpy(&index, frame_cache_rec.data, sizeof index);
+        message.data = overflow[index];
     }
     else
     {
-        std::memcpy(m.data.data(), r.data, sizeof r.data);
+        std::memcpy(message.data.data(), frame_cache_rec.data, sizeof frame_cache_rec.data);
     }
-    return m;
+    return message;
 }

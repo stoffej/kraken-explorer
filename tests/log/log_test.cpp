@@ -11,21 +11,21 @@
 TEST_CASE("log ring keeps the newest entries in order")
 {
     LogClear();
-    auto& s = GetLogState();
-    const auto total_before = s.total;
+    auto& log = GetLogState();
+    const auto total_before = log.total;
 
-    const size_t n = LogState::kCapacity + 7;
-    for (size_t i = 0; i < n; ++i)
+    const size_t count = LogState::kCapacity + 7;
+    for (size_t i = 0; i < count; ++i)
     {
         LogInfo(std::format("msg {}", i));
     }
 
-    std::scoped_lock lock(s.mutex);
-    CHECK(s.total - total_before == n);
-    REQUIRE(s.entries.size() == LogState::kCapacity);
-    CHECK(LogEntryAt(s, 0).text == "msg 7");
-    CHECK(LogEntryAt(s, LogState::kCapacity - 1).text == std::format("msg {}", n - 1));
-    CHECK(LogEntryAt(s, 0).level == LogLevel::kInfo);
+    std::scoped_lock lock(log.mutex);
+    CHECK(log.total - total_before == count);
+    REQUIRE(log.entries.size() == LogState::kCapacity);
+    CHECK(LogEntryAt(log, 0).text == "msg 7");
+    CHECK(LogEntryAt(log, LogState::kCapacity - 1).text == std::format("msg {}", count - 1));
+    CHECK(LogEntryAt(log, 0).level == LogLevel::kInfo);
 }
 
 TEST_CASE("log_clear empties the ring")

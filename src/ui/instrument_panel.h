@@ -98,10 +98,10 @@ struct InstrumentPanel
 // value-table entry inside min..max when the signal has some (its detents), otherwise snapped.
 [[nodiscard]] double InstrumentLeverValue(const Instrument& inst, double frac);
 // Edit-mode layout: moves item `i` to cell (col, row); an item covering that cell takes i's old place.
-void InstrumentPanelMove(InstrumentPanel& p, std::size_t i, int col, int row);
+void InstrumentPanelMove(InstrumentPanel& panel, std::size_t i, int col, int row);
 // No widget overlaps another or sticks out past `columns`: item `keep` stays (clamped into the
 // columns), the others in order move down to the first free row. Run after every move / resize.
-void InstrumentPanelSettle(InstrumentPanel& p, std::size_t keep = SIZE_MAX);
+void InstrumentPanelSettle(InstrumentPanel& panel, std::size_t keep = SIZE_MAX);
 void InstrumentResize(Instrument& inst, int col_span, int row_span);
 
 // Gauge layout inside a w x h area (below the title line), relative to its top-left. Text widths
@@ -125,14 +125,14 @@ struct GaugeLayout
     InstrumentRect lo;
     InstrumentRect hi;
 };
-[[nodiscard]] GaugeLayout InstrumentGaugeLayout(float w, float h, float fs, float value_w, float lo_w, float hi_w);
+[[nodiscard]] GaugeLayout InstrumentGaugeLayout(float width, float height, float font_size, float value_w, float lo_w, float hi_w);
 
 // Re-resolves every binding against `setup`; unresolved instruments stay (shown unbound).
-void InstrumentPanelResolve(InstrumentPanel& p, const Setup& setup);
+void InstrumentPanelResolve(InstrumentPanel& panel, const Setup& setup);
 // Decodes the trace frames appended since the last call into the instruments' last values; an
 // input widget's position (Instrument::input) follows them too, so it shows what is on the bus.
 // O(new frames x instruments); drawing never touches the trace.
-void InstrumentPanelIngest(InstrumentPanel& p, const Setup& setup, const Trace& trace);
+void InstrumentPanelIngest(InstrumentPanel& panel, const Setup& setup, const Trace& trace);
 // Frame that sets the instrument's signal to `physical`: the last seen frame of its message,
 // otherwise a zeroed frame of the DBC length. Requires a resolved binding.
 [[nodiscard]] BusMessage InstrumentEncode(const Instrument& inst, double physical);
@@ -140,8 +140,8 @@ void InstrumentPanelIngest(InstrumentPanel& p, const Setup& setup, const Trace& 
 bool InstrumentSend(App& app, Instrument& inst, double physical);
 
 // The "Instrument Panel" window of `tab` while p.open.
-void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& p);
+void DrawInstrumentPanel(App& app, const WorkspaceTab& tab, InstrumentPanel& panel);
 
 // Workspace persistence; the interface is saved as driver + name and resolved on load.
-void InstrumentPanelSaveXml(const InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el);
-void InstrumentPanelLoadXml(InstrumentPanel& p, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void InstrumentPanelSaveXml(const InstrumentPanel& panel, const std::deque<Iface>& ifaces, pugi::xml_node el);
+void InstrumentPanelLoadXml(InstrumentPanel& panel, const std::deque<Iface>& ifaces, pugi::xml_node el);

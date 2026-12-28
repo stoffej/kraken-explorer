@@ -65,10 +65,10 @@ constexpr std::string_view kNoNode = "Vector__XXX";
 
 // Shortest text that reads back to the same double. The parser's number token only
 // accepts an upper-case exponent marker.
-void AppendNumber(std::string& out, double v)
+void AppendNumber(std::string& out, double value)
 {
     const size_t begin = out.size();
-    std::format_to(std::back_inserter(out), "{}", v);
+    std::format_to(std::back_inserter(out), "{}", value);
     std::replace(out.begin() + static_cast<std::ptrdiff_t>(begin), out.end(), 'e', 'E');
 }
 
@@ -76,21 +76,21 @@ void AppendNumber(std::string& out, double v)
 // parser (which reads the file as Latin-1 and widens every byte >= 0x80).
 // ponytail: code points above U+00FF have no Latin-1 byte and are passed through as
 // UTF-8, which the parser then reads as two Latin-1 characters; DBC has no encoding rule.
-void AppendQuoted(std::string& out, std::string_view s)
+void AppendQuoted(std::string& out, std::string_view text)
 {
     out.push_back('"');
-    for (size_t i = 0; i < s.size(); ++i)
+    for (size_t i = 0; i < text.size(); ++i)
     {
-        const auto c = static_cast<unsigned char>(s[i]);
-        const auto next = i + 1 < s.size() ? static_cast<unsigned char>(s[i + 1]) : 0u;
-        if ((c == 0xC2 || c == 0xC3) && (next & 0xC0) == 0x80)
+        const auto byte = static_cast<unsigned char>(text[i]);
+        const auto next = i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0u;
+        if ((byte == 0xC2 || byte == 0xC3) && (next & 0xC0) == 0x80)
         {
-            out.push_back(static_cast<char>(((c & 0x1Fu) << 6) | (next & 0x3Fu)));
+            out.push_back(static_cast<char>(((byte & 0x1Fu) << 6) | (next & 0x3Fu)));
             ++i;
             continue;
         }
-        if (c == '"' || c == '\\') { out.push_back('\\'); }
-        out.push_back(static_cast<char>(c));
+        if (byte == '"' || byte == '\\') { out.push_back('\\'); }
+        out.push_back(static_cast<char>(byte));
     }
     out.push_back('"');
 }

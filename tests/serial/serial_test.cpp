@@ -33,8 +33,8 @@ TEST_CASE("open, write, read and time out on a pty")
     CHECK(SerialRead(port, buf, sizeof(buf), 20ms) == 0); // nothing sent yet
 
     REQUIRE(::write(master, "t1238\r", 6) == 6);
-    const long n = SerialRead(port, buf, sizeof(buf), 500ms);
-    CHECK(std::string(buf, n > 0 ? static_cast<size_t>(n) : 0) == "t1238\r");
+    const long read_count = SerialRead(port, buf, sizeof(buf), 500ms);
+    CHECK(std::string(buf, read_count > 0 ? static_cast<size_t>(read_count) : 0) == "t1238\r");
 
     CHECK(SerialWrite(port, "O\r", 2));
     char out[8] = {};
@@ -60,12 +60,12 @@ TEST_CASE("open failures set an error")
 
 TEST_CASE("port listing does not crash and gives /dev paths")
 {
-    for (const auto &p : SerialListPorts())
+    for (const auto &serial_port_info : SerialListPorts())
     {
-        CHECK(p.name.starts_with("/dev/"));
+        CHECK(serial_port_info.name.starts_with("/dev/"));
         // No serial8250 placeholder without a UART (sysfs type 0) may be listed.
-        std::ifstream type("/sys/class/tty/" + p.name.substr(5) + "/type");
-        std::string t;
-        CHECK_FALSE((p.name.starts_with("/dev/ttyS") && std::getline(type, t) && t == "0"));
+        std::ifstream type("/sys/class/tty/" + serial_port_info.name.substr(5) + "/type");
+        std::string type_text;
+        CHECK_FALSE((serial_port_info.name.starts_with("/dev/ttyS") && std::getline(type, type_text) && type_text == "0"));
     }
 }

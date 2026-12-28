@@ -38,38 +38,38 @@
 
 // Whole-string conversion: fails on empty input or trailing characters.
 template <typename T>
-[[nodiscard]] bool ParseNumber(std::string_view s, T& value, int base = 10)
+[[nodiscard]] bool ParseNumber(std::string_view text, T& value, int base = 10)
 {
-    const char* end = s.data() + s.size();
-    std::from_chars_result r{};
+    const char* end = text.data() + text.size();
+    std::from_chars_result result{};
     if constexpr (std::is_floating_point_v<T>)
     {
-        r = FloatFromChars(s.data(), end, value);
+        result = FloatFromChars(text.data(), end, value);
     }
     else
     {
-        r = std::from_chars(s.data(), end, value, base);
+        result = std::from_chars(text.data(), end, value, base);
     }
-    return r.ec == std::errc{} && r.ptr == end;
+    return result.ec == std::errc{} && result.ptr == end;
 }
 
-[[nodiscard]] constexpr char AsciiLower(char c) noexcept
+[[nodiscard]] constexpr char AsciiLower(char character) noexcept
 {
-    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    return (character >= 'A' && character <= 'Z') ? static_cast<char>(character - 'A' + 'a') : character;
 }
 
 // ASCII case-insensitive equality.
-[[nodiscard]] constexpr bool Iequals(std::string_view a, std::string_view b) noexcept
+[[nodiscard]] constexpr bool Iequals(std::string_view lhs, std::string_view rhs) noexcept
 {
-    return std::ranges::equal(a, b, {}, AsciiLower, AsciiLower);
+    return std::ranges::equal(lhs, rhs, {}, AsciiLower, AsciiLower);
 }
 
 // Strips leading and trailing whitespace.
-[[nodiscard]] constexpr std::string_view Trim(std::string_view s) noexcept
+[[nodiscard]] constexpr std::string_view Trim(std::string_view text) noexcept
 {
     constexpr std::string_view kSpace = " \t\n\r\f\v";
-    const auto first = s.find_first_not_of(kSpace);
-    return first == std::string_view::npos ? std::string_view{} : s.substr(first, s.find_last_not_of(kSpace) - first + 1);
+    const auto first = text.find_first_not_of(kSpace);
+    return first == std::string_view::npos ? std::string_view{} : text.substr(first, text.find_last_not_of(kSpace) - first + 1);
 }
 
 // Elapsed seconds the way people read them: "12.345" below a minute, then "4:05.250",
@@ -85,22 +85,22 @@ inline void AppendDuration(std::string& out, double seconds, int decimals = 3)
     const auto ticks = static_cast<long long>(std::llround(seconds * scale)); // rounded once, so 59.9996 shows as 1:00.000
     const long long whole = ticks / static_cast<long long>(scale);
     const long long frac = ticks % static_cast<long long>(scale);
-    const long long d = whole / 86400;
-    const long long h = whole / 3600 % 24;
-    const long long m = whole / 60 % 60;
+    const long long days = whole / 86400;
+    const long long hours = whole / 3600 % 24;
+    const long long minutes = whole / 60 % 60;
     const long long sec = whole % 60;
     auto it = std::back_inserter(out);
-    if (d > 0)
+    if (days > 0)
     {
-        std::format_to(it, "{}d {:02}:{:02}:{:02}", d, h, m, sec);
+        std::format_to(it, "{}d {:02}:{:02}:{:02}", days, hours, minutes, sec);
     }
-    else if (h > 0)
+    else if (hours > 0)
     {
-        std::format_to(it, "{}:{:02}:{:02}", h, m, sec);
+        std::format_to(it, "{}:{:02}:{:02}", hours, minutes, sec);
     }
-    else if (m > 0)
+    else if (minutes > 0)
     {
-        std::format_to(it, "{}:{:02}", m, sec);
+        std::format_to(it, "{}:{:02}", minutes, sec);
     }
     else
     {
@@ -121,22 +121,22 @@ inline void AppendDuration(std::string& out, double seconds, int decimals = 3)
 
 // The inverse, for input fields: "90", "1:30", "1:02:03.5", "2d 1:02:03", "2d"; nullopt when malformed.
 // After days two fields are h:m ("1d 0:10" = 10 minutes), as days are always shown with hh:mm:ss.
-[[nodiscard]] inline std::optional<double> ParseDuration(std::string_view s)
+[[nodiscard]] inline std::optional<double> ParseDuration(std::string_view text)
 {
-    s = Trim(s);
+    text = Trim(text);
     double total = 0.0;
     bool days = false;
-    if (const auto d = s.find('d'); d != std::string_view::npos)
+    if (const auto day_pos = text.find('d'); day_pos != std::string_view::npos)
     {
         long long count = 0;
-        if (!ParseNumber(Trim(s.substr(0, d)), count) || count < 0)
+        if (!ParseNumber(Trim(text.substr(0, day_pos)), count) || count < 0)
         {
             return std::nullopt;
         }
         total = static_cast<double>(count) * 86400.0;
         days = true;
-        s = Trim(s.substr(d + 1));
-        if (s.empty())
+        text = Trim(text.substr(day_pos + 1));
+        if (text.empty())
         {
             return total;
         }
@@ -146,8 +146,8 @@ inline void AppendDuration(std::string& out, double seconds, int decimals = 3)
     int fields = 0;
     for (;;)
     {
-        const auto colon = s.find(':');
-        if (++fields > 3 || !ParseNumber(s.substr(0, colon), part) || part < 0.0 || !std::isfinite(part))
+        const auto colon = text.find(':');
+        if (++fields > 3 || !ParseNumber(text.substr(0, colon), part) || part < 0.0 || !std::isfinite(part))
         {
             return std::nullopt; // "inf" and "nan" parse as numbers but are no time
         }
@@ -156,14 +156,14 @@ inline void AppendDuration(std::string& out, double seconds, int decimals = 3)
         {
             return total + (days && fields == 2 ? clock * 60.0 : clock);
         }
-        s = s.substr(colon + 1);
+        text = text.substr(colon + 1);
     }
 }
 
 // Thousands grouped with a space for readability: 1234567 -> "1 234 567".
-inline void AppendGrouped(std::string& out, uint64_t n)
+inline void AppendGrouped(std::string& out, uint64_t value)
 {
-    const std::string digits = std::to_string(n);
+    const std::string digits = std::to_string(value);
     for (std::size_t i = 0; i < digits.size(); ++i)
     {
         if (i > 0 && (digits.size() - i) % 3 == 0)

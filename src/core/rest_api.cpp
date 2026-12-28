@@ -46,19 +46,19 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-std::string JsonString(std::string_view s)
+std::string JsonString(std::string_view text)
 {
     std::string out = "\"";
-    for (const char c : s)
+    for (const char character : text)
     {
-        switch (c)
+        switch (character)
         {
         case '"': out += "\\\""; break;
         case '\\': out += "\\\\"; break;
         case '\n': out += "\\n"; break;
         case '\r': out += "\\r"; break;
         case '\t': out += "\\t"; break;
-        default: out += c;
+        default: out += character;
         }
     }
     return out + '"';
@@ -74,12 +74,12 @@ constexpr std::size_t kMaxRequest = 1 << 20;
 std::string StatusJson(App& app)
 {
     std::string ifaces;
-    for (const Iface& i : app.ifaces)
+    for (const Iface& iface : app.ifaces)
     {
-        const SetupInterface* si = SetupOf(app.setup, i);
+        const SetupInterface* setup_interface = SetupOf(app.setup, iface);
         ifaces += std::format("{}{{\"index\":{},\"driver\":{},\"name\":{},\"open\":{},\"up\":{},\"enabled\":{}}}",
-                              ifaces.empty() ? "" : ",", i.index, JsonString(i.ops ? i.ops->name : ""),
-                              JsonString(i.info.name), i.open && !i.failed.load(), i.info.up, si != nullptr && si->enabled);
+                              ifaces.empty() ? "" : ",", iface.index, JsonString(iface.ops ? iface.ops->name : ""),
+                              JsonString(iface.info.name), iface.open && !iface.failed.load(), iface.info.up, setup_interface != nullptr && setup_interface->enabled);
     }
     return std::format("{{\"measuring\":{},\"recording\":{},\"record_armed\":{},\"trace_frames\":{},\"interfaces\":[{}]}}",
                        app.measuring, app.recorder.recording.load(), app.recorder.armed, TraceSize(app.trace), ifaces);
@@ -93,15 +93,15 @@ std::string SendJson(App& app, std::string_view body)
     {
         return "no such interface";
     }
-    BusMessage m;
+    BusMessage message;
     const std::string id = JsonGet(body, "id");
-    if (std::from_chars(id.data(), id.data() + id.size(), m.id).ec != std::errc{})
+    if (std::from_chars(id.data(), id.data() + id.size(), message.id).ec != std::errc{})
     {
         return "id missing";
     }
-    m.iface = iface->index;
-    m.flags |= JsonGet(body, "extended") == "true" ? bus_flag::kExtended : 0;
-    m.flags |= JsonGet(body, "fd") == "true" ? bus_flag::kFd : 0;
+    message.iface = iface->index;
+    message.flags |= JsonGet(body, "extended") == "true" ? bus_flag::kExtended : 0;
+    message.flags |= JsonGet(body, "fd") == "true" ? bus_flag::kFd : 0;
     int len = 0;
     const std::string hex = JsonGet(body, "data");
     for (std::size_t i = 0; i < hex.size();)
@@ -117,11 +117,11 @@ std::string SendJson(App& app, std::string_view body)
         {
             return "data: hex bytes like \"01 02 A3\"";
         }
-        m.data[static_cast<std::size_t>(len++)] = static_cast<uint8_t>(byte);
+        message.data[static_cast<std::size_t>(len++)] = static_cast<uint8_t>(byte);
         i += 2;
     }
-    SetLength(m, static_cast<uint8_t>(len));
-    return IfaceSend(*iface, m) ? "" : "interface not open";
+    SetLength(message, static_cast<uint8_t>(len));
+    return IfaceSend(*iface, message) ? "" : "interface not open";
 }
 
 // {"name":"vcan0"} (empty: the next free vcanN): creates the vcan (or brings an existing one up)
@@ -137,7 +137,7 @@ std::string VcanJson(App& app, std::string_view body, int& status)
     std::string name = JsonGet(body, "name");
     if (name.empty())
     {
-        name = NextVcanName([](const std::string& n) { return SocketcanLinkExists(n); });
+        name = NextVcanName([](const std::string& candidate) { return SocketcanLinkExists(candidate); });
     }
     // What the polkit rule allows (IFNAMSIZ - 1), and nothing ip could take as an option.
     if (name.size() > 15 || name.starts_with('-')
@@ -152,19 +152,19 @@ std::string VcanJson(App& app, std::string_view body, int& status)
         status = 409; // the interface list is not re-enumerated under open interfaces
         return "{\"error\":\"stop the measurement first\"}";
     }
-    IpResult r = IpResult::kOk;
+    IpResult ip_result = IpResult::kOk;
     if (!SocketcanLinkExists(name))
     {
-        r = SocketcanRunIp(IpLinkArgs(LinkOp::kAddVcan, name));
+        ip_result = SocketcanRunIp(IpLinkArgs(LinkOp::kAddVcan, name));
     }
     else if (!SocketcanLinkUp(name))
     {
-        r = SocketcanRunIp(IpLinkArgs(LinkOp::kUp, name));
+        ip_result = SocketcanRunIp(IpLinkArgs(LinkOp::kUp, name));
     }
-    if (r != IpResult::kOk)
+    if (ip_result != IpResult::kOk)
     {
-        status = r == IpResult::kFailed ? 500 : 403;
-        return std::format("{{\"error\":{}}}", JsonString(IpErrorText(r, name)));
+        status = ip_result == IpResult::kFailed ? 500 : 403;
+        return std::format("{{\"error\":{}}}", JsonString(IpErrorText(ip_result, name)));
     }
     std::string out;
     TasksRunOnMainBlocking(app.tasks, app, [&](App& a)
@@ -190,15 +190,15 @@ std::string InterfaceJson(App& app, std::string_view body, int& status)
         return "{\"error\":\"stop the measurement first\"}";
     }
     const std::string name = JsonGet(body, "name");
-    const auto it = std::ranges::find(app.ifaces, name, [](const Iface& i) { return i.info.name; });
+    const auto it = std::ranges::find(app.ifaces, name, [](const Iface& iface) { return iface.info.name; });
     if (it == app.ifaces.end() || it->ops == nullptr)
     {
         return std::format("{{\"error\":{}}}", JsonString(std::format("no such interface \"{}\" (see /status)", name)));
     }
     const bool enable = JsonGet(body, "enabled") != "false";
-    if (SetupInterface* si = SetupOf(app.setup, *it))
+    if (SetupInterface* setup_interface = SetupOf(app.setup, *it))
     {
-        si->enabled = enable;
+        setup_interface->enabled = enable;
     }
     else if (enable)
     {
@@ -226,9 +226,9 @@ std::string DatabaseJson(App& app, std::string_view body, int& status)
     {
         return "{\"error\":\"path missing\"}";
     }
-    const auto net = std::ranges::find_if(app.setup.networks, [&](const SetupNetwork& n)
+    const auto net = std::ranges::find_if(app.setup.networks, [&](const SetupNetwork& network)
     {
-        return std::ranges::contains(n.interfaces, name, &SetupInterface::name);
+        return std::ranges::contains(network.interfaces, name, &SetupInterface::name);
     });
     if (net == app.setup.networks.end())
     {
@@ -239,41 +239,41 @@ std::string DatabaseJson(App& app, std::string_view body, int& status)
         return std::format("{{\"error\":{}}}", JsonString("cannot load " + file));
     }
     SetupRebuildCache(app.setup);
-    const auto db = std::ranges::find(net->can_dbs, file, [](const auto& d) { return d->path; });
+    const auto db = std::ranges::find(net->can_dbs, file, [](const auto& database) { return database->path; });
     status = 200;
     return std::format("{{\"path\":{},\"network\":{},\"messages\":{}}}", JsonString(file), JsonString(net->name),
                        (*db)->messages.size());
 }
 
 // "Message.Signal", or "Signal" when only one message has it, among the setup's databases.
-std::optional<SignalEntry> FindSignal(SignalSearch& s, const Setup& setup, std::string_view name)
+std::optional<SignalEntry> FindSignal(SignalSearch& search, const Setup& setup, std::string_view name)
 {
-    SignalSearchUpdate(s, setup, std::string(name)); // also ranks s.hits for UnknownSignal
+    SignalSearchUpdate(search, setup, std::string(name)); // also ranks s.hits for UnknownSignal
     std::optional<SignalEntry> found;
-    for (const SignalEntry& e : s.entries)
+    for (const SignalEntry& entry : search.entries)
     {
-        if (e.label == name)
+        if (entry.label == name)
         {
-            return e;
+            return entry;
         }
-        if (e.label.size() > name.size() && e.label.ends_with(name) && e.label[e.label.size() - name.size() - 1] == '.')
+        if (entry.label.size() > name.size() && entry.label.ends_with(name) && entry.label[entry.label.size() - name.size() - 1] == '.')
         {
             if (found)
             {
                 return std::nullopt; // ambiguous: the error lists the candidates
             }
-            found = e;
+            found = entry;
         }
     }
     return found;
 }
 
-std::string UnknownSignal(const SignalSearch& s, std::string_view name)
+std::string UnknownSignal(const SignalSearch& search, std::string_view name)
 {
     std::string close;
-    for (std::size_t i = 0; i < std::min<std::size_t>(s.hits.size(), 10); ++i)
+    for (std::size_t i = 0; i < std::min<std::size_t>(search.hits.size(), 10); ++i)
     {
-        close += (close.empty() ? "" : ", ") + s.entries[static_cast<std::size_t>(s.hits[i].entry)].label;
+        close += (close.empty() ? "" : ", ") + search.entries[static_cast<std::size_t>(search.hits[i].entry)].label;
     }
     return std::format("{{\"error\":{}}}", JsonString(std::format("unknown signal \"{}\" (load a DBC first?){}{}", name,
                                                                    close.empty() ? "" : "; closest: ", close)));
@@ -286,8 +286,8 @@ std::string GraphJson(App& app, std::string_view body, int& status)
     status = 400;
     WorkspaceTab* tab = WorkspaceCurrent(app.workspace);
     const std::string view = JsonGet(body, "view");
-    const bool xy = view == "xy";
-    if (!view.empty() && view != "time" && !xy)
+    const bool is_xy = view == "xy";
+    if (!view.empty() && view != "time" && !is_xy)
     {
         return "{\"error\":\"view: time or xy\"}";
     }
@@ -303,18 +303,18 @@ std::string GraphJson(App& app, std::string_view body, int& status)
         {
             continue;
         }
-        const auto e = FindSignal(search, app.setup, name);
-        if (!e)
+        const auto match = FindSignal(search, app.setup, name);
+        if (!match)
         {
             return UnknownSignal(search, name);
         }
-        picked.push_back(*e);
+        picked.push_back(*match);
     }
     // "graph": add to that existing window ("Graph", "Graph 2", ...) instead of opening a new one.
     const std::string target = JsonGet(body, "graph");
-    if (picked.size() < (xy && target.empty() ? 2u : 1u))
+    if (picked.size() < (is_xy && target.empty() ? 2u : 1u))
     {
-        return xy && target.empty() ? "{\"error\":\"xy needs two signals or more: X first, then Y\"}"
+        return is_xy && target.empty() ? "{\"error\":\"xy needs two signals or more: X first, then Y\"}"
                                     : "{\"error\":\"signals missing (\\\"Message.Signal, ...\\\")\"}";
     }
     if (tab == nullptr)
@@ -335,29 +335,29 @@ std::string GraphJson(App& app, std::string_view body, int& status)
     }
     // The docked "Graph" while it is still empty, else a new graph docked beside it.
     const auto main = std::ranges::find(tab->graphs, 0u, &GraphState::id);
-    GraphState& g = target_graph != nullptr                                ? *target_graph
+    GraphState& graph = target_graph != nullptr                                ? *target_graph
                     : main != tab->graphs.end() && main->signals.empty() ? *main
                                                                            : GraphNew(*tab);
-    if (g.id != 0 && target_graph == nullptr)
+    if (graph.id != 0 && target_graph == nullptr)
     {
         // A tab beside the docked "Graph", as its "+" button makes, not a floating window.
         const ImGuiWindow* docked = ImGui::FindWindowByName(WorkspaceWindowName(*tab, "Graph").c_str());
-        g.dock_into = docked != nullptr && docked->DockNode != nullptr ? docked->DockNode->ID : 0;
+        graph.dock_into = docked != nullptr && docked->DockNode != nullptr ? docked->DockNode->ID : 0;
     }
-    ImGui::SetWindowFocus(WorkspaceWindowName(*tab, title(g).c_str()).c_str());
+    ImGui::SetWindowFocus(WorkspaceWindowName(*tab, title(graph).c_str()).c_str());
     if (target_graph == nullptr || !view.empty())
     {
-        g.view = xy ? GraphView::kXy : GraphView::kTimeSeries;
+        graph.view = is_xy ? GraphView::kXy : GraphView::kTimeSeries;
     }
     std::string labels;
-    for (const SignalEntry& e : picked)
+    for (const SignalEntry& entry : picked)
     {
-        GraphAddSignal(g, app.setup, e);
-        labels += (labels.empty() ? "" : ",") + JsonString(e.label);
+        GraphAddSignal(graph, app.setup, entry);
+        labels += (labels.empty() ? "" : ",") + JsonString(entry.label);
     }
     status = 200;
-    return std::format("{{\"graph\":{},\"view\":{},\"signals\":[{}]}}", JsonString(title(g)),
-                       JsonString(g.view == GraphView::kXy ? "xy" : "time"), labels);
+    return std::format("{{\"graph\":{},\"view\":{},\"signals\":[{}]}}", JsonString(title(graph)),
+                       JsonString(graph.view == GraphView::kXy ? "xy" : "time"), labels);
 }
 
 // {"signal":"Msg.Sig","from":10,"to":20}: the tab's Value Search, brought to the front, on that
@@ -386,27 +386,27 @@ std::string ValueSearchJson(App& app, std::string_view body, int& status)
             return std::format("{{\"error\":{}}}", JsonString(std::format("{}: a number", i == 0 ? "from" : "to")));
         }
     }
-    ValueSearch& v = app.value_searches[tab->uid];
+    ValueSearch& value_search = app.value_searches[tab->uid];
     ImGui::SetWindowFocus(WorkspaceWindowName(*tab, "Value Search").c_str());
-    v.raw = false;
+    value_search.raw = false;
     SignalSearch search;
-    const auto e = FindSignal(search, app.setup, name);
-    if (!e)
+    const auto match = FindSignal(search, app.setup, name);
+    if (!match)
     {
-        v.query = name;
+        value_search.query = name;
         return UnknownSignal(search, name);
     }
-    v.query.clear();
-    v.signal = *e;
-    v.setup_generation = app.setup.generation; // else its first draw drops the pick as stale
-    v.from = text[0];
-    v.to = text[1];
-    v.hits.clear();
-    v.status.clear();
-    ValueSearchStart(app, v, bounds[0], bounds[1], false);
+    value_search.query.clear();
+    value_search.signal = *match;
+    value_search.setup_generation = app.setup.generation; // else its first draw drops the pick as stale
+    value_search.from = text[0];
+    value_search.to = text[1];
+    value_search.hits.clear();
+    value_search.status.clear();
+    ValueSearchStart(app, value_search, bounds[0], bounds[1], false);
     status = 200;
-    return std::format("{{\"signal\":{},\"hits\":{},\"truncated\":{},\"scanning\":{},\"status\":{}}}", JsonString(e->label),
-                       v.hits.size(), v.truncated, v.job.valid(), JsonString(v.status));
+    return std::format("{{\"signal\":{},\"hits\":{},\"truncated\":{},\"scanning\":{},\"status\":{}}}", JsonString(match->label),
+                       value_search.hits.size(), value_search.truncated, value_search.job.valid(), JsonString(value_search.status));
 }
 
 // A menu command by its label for /command(s). Not Exit (the API would end its own app) and
@@ -425,10 +425,10 @@ std::string SetupJson(App& app)
     for (const SetupNetwork& n : app.setup.networks)
     {
         std::string ifs;
-        for (const SetupInterface& si : n.interfaces)
+        for (const SetupInterface& setup_interface : n.interfaces)
         {
-            ifs += std::format("{}{{\"name\":{},\"driver\":{},\"enabled\":{}}}", ifs.empty() ? "" : ",", JsonString(si.name),
-                               JsonString(si.driver), si.enabled);
+            ifs += std::format("{}{{\"name\":{},\"driver\":{},\"enabled\":{}}}", ifs.empty() ? "" : ",", JsonString(setup_interface.name),
+                               JsonString(setup_interface.driver), setup_interface.enabled);
         }
         std::string dbs;
         for (const auto& db : n.can_dbs)
@@ -445,11 +445,11 @@ std::string SetupJson(App& app)
     SignalSearch search;
     SignalSearchUpdate(search, app.setup, "");
     std::string sigs;
-    for (const SignalEntry& e : search.entries)
+    for (const SignalEntry& entry : search.entries)
     {
-        const std::string& unit = e.can_sig != nullptr ? e.can_sig->unit : e.lin_sig != nullptr ? e.lin_sig->unit : std::string{};
-        sigs += std::format("{}{{\"name\":{},\"unit\":{},\"network\":{}}}", sigs.empty() ? "" : ",", JsonString(e.label),
-                            JsonString(unit), JsonString(app.setup.networks[e.network].name));
+        const std::string& unit = entry.can_sig != nullptr ? entry.can_sig->unit : entry.lin_sig != nullptr ? entry.lin_sig->unit : std::string{};
+        sigs += std::format("{}{{\"name\":{},\"unit\":{},\"network\":{}}}", sigs.empty() ? "" : ",", JsonString(entry.label),
+                            JsonString(unit), JsonString(app.setup.networks[entry.network].name));
     }
     return std::format("{{\"networks\":[{}],\"signals\":[{}]}}", nets, sigs);
 }
@@ -460,12 +460,12 @@ std::string WindowsJson(App& app)
 {
     const WorkspaceTab* tab = WorkspaceCurrent(app.workspace);
     std::string out;
-    for (const ImGuiWindow* w : ImGui::GetCurrentContext() != nullptr ? GImGui->Windows : ImVector<ImGuiWindow*>{})
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext() != nullptr ? GImGui->Windows : ImVector<ImGuiWindow*>{})
     {
-        const std::string_view name = w->Name;
+        const std::string_view name = window->Name;
         const std::size_t sep = name.find("###");
         if (tab != nullptr && sep != std::string_view::npos && name.ends_with(std::format("@{}", tab->uid))
-            && (w->DockIsActive || (w->WasActive && (w->Flags & ImGuiWindowFlags_ChildWindow) == 0)))
+            && (window->DockIsActive || (window->WasActive && (window->Flags & ImGuiWindowFlags_ChildWindow) == 0)))
         {
             out += (out.empty() ? "" : ",") + JsonString(name.substr(0, sep));
         }
@@ -474,17 +474,17 @@ std::string WindowsJson(App& app)
 }
 
 // "0x7E0", "7E0h" is not accepted; a JSON number is decimal.
-std::optional<uint32_t> JsonId(std::string_view v)
+std::optional<uint32_t> JsonId(std::string_view text)
 {
     int base = 10;
-    if (v.starts_with("0x") || v.starts_with("0X"))
+    if (text.starts_with("0x") || text.starts_with("0X"))
     {
-        v.remove_prefix(2);
+        text.remove_prefix(2);
         base = 16;
     }
     uint32_t id = 0;
-    const auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), id, base);
-    return ec == std::errc{} && end == v.data() + v.size() && id <= kCanIdMaskExtended ? std::optional(id) : std::nullopt;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), id, base);
+    return ec == std::errc{} && end == text.data() + text.size() && id <= kCanIdMaskExtended ? std::optional(id) : std::nullopt;
 }
 
 // /uds and /uds/scan wait for ECUs, up to seconds: only the interface lookup runs on the main
@@ -506,10 +506,10 @@ std::string CodeFileJson(std::string_view path, std::string_view body, int& stat
     // is in `incoming` gets the new text, the rest of `incoming` is appended.
     std::string out;
     bool fresh = true;
-    if (std::ifstream in(file); in && JsonGet(body, "replace") != "true")
+    if (std::ifstream input(file); input && JsonGet(body, "replace") != "true")
     {
         fresh = false;
-        for (std::string line; std::getline(in, line);)
+        for (std::string line; std::getline(input, line);)
         {
             std::map<uint32_t, std::string> one;
             if (ParseCodeLines(line, one) == 1 && incoming.contains(one.begin()->first))
@@ -523,7 +523,7 @@ std::string CodeFileJson(std::string_view path, std::string_view body, int& stat
         }
     }
     std::string product = JsonGet(body, "product");
-    std::ranges::replace_if(product, [](char c) { return c == '\n' || c == '\r'; }, ' ');
+    std::ranges::replace_if(product, [](char character) { return character == '\n' || character == '\r'; }, ' ');
     if (fresh && !product.empty())
     {
         out += std::format("# {} for {}\n", dtc ? "DTC texts" : "DID names", product);
@@ -532,13 +532,13 @@ std::string CodeFileJson(std::string_view path, std::string_view body, int& stat
     {
         out += std::format("{:0{}X} {}\n", code, dtc ? 6 : 4, text);
     }
-    std::ofstream f(file, std::ios::binary);
-    if (!f)
+    std::ofstream output_file(file, std::ios::binary);
+    if (!output_file)
     {
         status = 400;
         return std::format("{{\"error\":{}}}", JsonString("cannot write " + file));
     }
-    f << out;
+    output_file << out;
     std::map<uint32_t, std::string> all;
     ParseCodeLines(out, all);
     status = 200;
@@ -571,7 +571,7 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     {
         return "{\"error\":\"no such interface\"}";
     }
-    const auto send = [&app](const BusMessage& m) { return SendUdsFrame(app, m); };
+    const auto send = [&app](const BusMessage& message) { return SendUdsFrame(app, message); };
     const bool ext = JsonGet(body, "extended") == "true";
     const auto ecu_json = [](const UdsEcu& e)
     {
@@ -584,27 +584,27 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
         std::vector<UdsEcu> ecus;
         if (JsonGet(body, "physical") == "true")
         {
-            UdsSweep s;
-            s.transport = {.iface = static_cast<uint16_t>(index), .extended = ext};
-            if (const auto f = JsonId(JsonGet(body, "first")))
+            UdsSweep uds_sweep;
+            uds_sweep.transport = {.iface = static_cast<uint16_t>(index), .extended = ext};
+            if (const auto first_id = JsonId(JsonGet(body, "first")))
             {
-                s.first = *f;
+                uds_sweep.first = *first_id;
             }
-            if (const auto l = JsonId(JsonGet(body, "last")))
+            if (const auto last_id = JsonId(JsonGet(body, "last")))
             {
-                s.last = *l;
+                uds_sweep.last = *last_id;
             }
             if (const auto te = JsonId(JsonGet(body, "tester")))
             {
-                s.tester = static_cast<uint8_t>(*te);
+                uds_sweep.tester = static_cast<uint8_t>(*te);
             }
-            ecus = RunUdsSweep(app.uds_client, send, s);
+            ecus = RunUdsSweep(app.uds_client, send, uds_sweep);
         }
         else
         {
-            const auto te = JsonId(JsonGet(body, "tester"));
+            const auto tester = JsonId(JsonGet(body, "tester"));
             ecus = UdsScan(app.uds_client, send, static_cast<uint16_t>(index), std::chrono::milliseconds(300), {},
-                            te ? static_cast<uint8_t>(*te) : uint8_t{0xF2});
+                            tester ? static_cast<uint8_t>(*tester) : uint8_t{0xF2});
         }
         std::string out;
         for (const UdsEcu& ecu : ecus)
@@ -618,8 +618,8 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     // Transport shared by /uds, /uds/services and /uds/dids.
     const auto byte_of = [&](const char* key) -> std::optional<uint8_t>
     {
-        const auto v = JsonId(JsonGet(body, key));
-        return v && *v <= 0xFF ? std::optional<uint8_t>(static_cast<uint8_t>(*v)) : std::nullopt;
+        const auto value = JsonId(JsonGet(body, key));
+        return value && *value <= 0xFF ? std::optional<uint8_t>(static_cast<uint8_t>(*value)) : std::nullopt;
     };
     const auto tx = JsonId(JsonGet(body, "tx"));
     const auto rx = JsonId(JsonGet(body, "rx"));
@@ -627,20 +627,20 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     {
         return "{\"error\":\"need tx, rx (number or \\\"0x7E0\\\")\"}";
     }
-    UdsTarget t{.iface = static_cast<uint16_t>(index), .tx_id = *tx, .rx_id = *rx, .extended = ext,
+    UdsTarget target{.iface = static_cast<uint16_t>(index), .tx_id = *tx, .rx_id = *rx, .extended = ext,
                 .fd = JsonGet(body, "fd") == "true", .brs = JsonGet(body, "brs") == "true", .tx_len = 64};
     if (const auto p = byte_of("padding"))
     {
-        t.padding = *p;
+        target.padding = *p;
     }
-    t.tx_ae = byte_of("tx_ae");
-    t.rx_ae = byte_of("rx_ae");
+    target.tx_ae = byte_of("tx_ae");
+    target.rx_ae = byte_of("rx_ae");
     UdsTiming timing;
     const auto seconds = [&](const char* key, std::chrono::milliseconds& dst)
     {
-        const std::string s = JsonGet(body, key);
+        const std::string text = JsonGet(body, key);
         double sec = 0.0;
-        if (!s.empty() && FloatFromChars(s.data(), s.data() + s.size(), sec).ec == std::errc{} && sec > 0.0)
+        if (!text.empty() && FloatFromChars(text.data(), text.data() + text.size(), sec).ec == std::errc{} && sec > 0.0)
         {
             dst = std::chrono::milliseconds(static_cast<int64_t>(sec * 1000.0));
         }
@@ -651,12 +651,12 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     if (path == "/uds/services")
     {
         std::string out;
-        for (const UdsServiceProbe& p : UdsServiceScan(app.uds_client, send, t, timing))
+        for (const UdsServiceProbe& uds_service_probe : UdsServiceScan(app.uds_client, send, target, timing))
         {
-            if (p.Supported())
+            if (uds_service_probe.Supported())
             {
-                out += std::format("{}{{\"sid\":\"0x{:02X}\",\"name\":{}}}", out.empty() ? "" : ",", p.sid,
-                                   JsonString(UdsServiceName(p.sid)));
+                out += std::format("{}{{\"sid\":\"0x{:02X}\",\"name\":{}}}", out.empty() ? "" : ",", uds_service_probe.sid,
+                                   JsonString(UdsServiceName(uds_service_probe.sid)));
             }
         }
         status = 200;
@@ -667,11 +667,11 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
         const auto first = JsonId(JsonGet(body, "first")).value_or(0xF180);
         const auto last = JsonId(JsonGet(body, "last")).value_or(0xF1FF);
         std::string out;
-        for (const UdsDidValue& v : UdsDidScan(app.uds_client, send, t, static_cast<uint16_t>(first),
+        for (const UdsDidValue& uds_did_value : UdsDidScan(app.uds_client, send, target, static_cast<uint16_t>(first),
                                                  static_cast<uint16_t>(last), timing))
         {
-            out += std::format("{}{{\"did\":\"0x{:04X}\",\"name\":{},\"data\":{}}}", out.empty() ? "" : ",", v.did,
-                               JsonString(std::string(UdsDidName(v.did))), JsonString(FormatHexBytes(v.data)));
+            out += std::format("{}{{\"did\":\"0x{:04X}\",\"name\":{},\"data\":{}}}", out.empty() ? "" : ",", uds_did_value.did,
+                               JsonString(std::string(UdsDidName(uds_did_value.did))), JsonString(FormatHexBytes(uds_did_value.data)));
         }
         status = 200;
         return std::format("{{\"dids\":[{}]}}", out);
@@ -682,21 +682,21 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     std::string bad; // a field the route could not use: 400 with its name
     const auto named = [&](const char* key, std::initializer_list<std::pair<const char*, uint8_t>> names, uint8_t fallback)
     {
-        const std::string v = JsonGet(body, key);
-        if (v.empty())
+        const std::string value = JsonGet(body, key);
+        if (value.empty())
         {
             return fallback;
         }
         for (const auto& [name, sub] : names)
         {
-            if (v == name)
+            if (value == name)
             {
                 return sub;
             }
         }
-        if (const auto b = byte_of(key))
+        if (const auto byte = byte_of(key))
         {
-            return *b;
+            return *byte;
         }
         bad = key;
         return fallback;
@@ -716,8 +716,8 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     else if (path == "/uds/security")
     {
         int level = 1;
-        const std::string lv = JsonGet(body, "level");
-        std::from_chars(lv.data(), lv.data() + lv.size(), level);
+        const std::string level_text = JsonGet(body, "level");
+        std::from_chars(level_text.data(), level_text.data() + level_text.size(), level);
         level = std::max(1, level);
         const auto key = ParseHexBytes(JsonGet(body, "key"));
         req = {0x27, static_cast<uint8_t>(key && !key->empty() ? 2 * level : 2 * level - 1)};
@@ -728,9 +728,9 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     }
     else if (path == "/uds/dtc")
     {
-        const std::string m = JsonGet(body, "status_mask");
-        const auto mask = ParseHexBytes(m); // hex, "FF" or "0x2F"
-        if (!m.empty() && (!mask || mask->size() != 1))
+        const std::string mask_text = JsonGet(body, "status_mask");
+        const auto mask = ParseHexBytes(mask_text); // hex, "FF" or "0x2F"
+        if (!mask_text.empty() && (!mask || mask->size() != 1))
         {
             bad = "status_mask";
         }
@@ -738,9 +738,9 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     }
     else if (path == "/uds/dtc/clear")
     {
-        const std::string g = JsonGet(body, "group");
-        const auto group = ParseHexBytes(g);
-        if (!g.empty() && (!group || group->size() != 3))
+        const std::string group_text = JsonGet(body, "group");
+        const auto group = ParseHexBytes(group_text);
+        if (!group_text.empty() && (!group || group->size() != 3))
         {
             bad = "group"; // never fall back to "all DTCs" on a typo
         }
@@ -762,27 +762,27 @@ std::string UdsJson(App& app, std::string_view path, std::string_view body, int&
     {
         return "{\"error\":\"need data (hex bytes like \\\"22 F1 90\\\")\"}";
     }
-    const UdsResult r = UdsRequest(app.uds_client, send, t, *req, timing);
-    if (!r.error.empty())
+    const UdsResult result = UdsRequest(app.uds_client, send, target, *req, timing);
+    if (!result.error.empty())
     {
-        status = r.error.starts_with("no response") ? 504 : 409;
-        return std::format("{{\"error\":{}}}", JsonString(r.error));
+        status = result.error.starts_with("no response") ? 504 : 409;
+        return std::format("{{\"error\":{}}}", JsonString(result.error));
     }
     status = 200;
     std::string extra;
-    if (path == "/uds/dtc" && r.response.size() >= 3 && r.response[0] == 0x59)
+    if (path == "/uds/dtc" && result.response.size() >= 3 && result.response[0] == 0x59)
     {
         // The list as the DTC text files spell the codes (6 hex digits), with the status byte.
         std::string list;
-        for (std::size_t i = 3; i + 4 <= r.response.size(); i += 4)
+        for (std::size_t i = 3; i + 4 <= result.response.size(); i += 4)
         {
             list += std::format("{}{{\"code\":\"{:02X}{:02X}{:02X}\",\"status\":\"0x{:02X}\"}}", list.empty() ? "" : ",",
-                                r.response[i], r.response[i + 1], r.response[i + 2], r.response[i + 3]);
+                                result.response[i], result.response[i + 1], result.response[i + 2], result.response[i + 3]);
         }
         extra = std::format(",\"dtcs\":[{}]", list);
     }
     return std::format("{{\"request\":{},\"response\":{},\"text\":{}{}}}", JsonString(FormatHexBytes(*req)),
-                       JsonString(FormatHexBytes(r.response)), JsonString(UdsDescribe(*req, r.response)), extra);
+                       JsonString(FormatHexBytes(result.response)), JsonString(UdsDescribe(*req, result.response)), extra);
 }
 
 void Serve(std::stop_token stop, RestApi& api, App& app)
@@ -808,10 +808,10 @@ void Serve(std::stop_token stop, RestApi& api, App& app)
                 header_end = request.find("\r\n\r\n");
                 if (header_end != std::string::npos)
                 {
-                    const std::size_t at = request.find("Content-Length:");
-                    if (at != std::string::npos && at < header_end)
+                    const std::size_t length_pos = request.find("Content-Length:");
+                    if (length_pos != std::string::npos && length_pos < header_end)
                     {
-                        content_length = std::strtoul(request.c_str() + at + 15, nullptr, 10);
+                        content_length = std::strtoul(request.c_str() + length_pos + 15, nullptr, 10);
                     }
                 }
             }
@@ -819,12 +819,12 @@ void Serve(std::stop_token stop, RestApi& api, App& app)
             {
                 break;
             }
-            const auto n = recv(client, buf, sizeof(buf), 0);
-            if (n <= 0)
+            const auto received = recv(client, buf, sizeof(buf), 0);
+            if (received <= 0)
             {
                 break;
             }
-            request.append(buf, static_cast<std::size_t>(n));
+            request.append(buf, static_cast<std::size_t>(received));
         }
         int status = 400;
         std::string body = "{\"error\":\"bad request\"}";
@@ -861,12 +861,12 @@ void Serve(std::stop_token stop, RestApi& api, App& app)
                                                  status, status == 200 ? "OK" : "Error", body.size(), body);
         for (std::size_t sent = 0; sent < response.size();)
         {
-            const auto n = send(client, response.data() + sent, static_cast<int>(response.size() - sent), 0);
-            if (n <= 0)
+            const auto written = send(client, response.data() + sent, static_cast<int>(response.size() - sent), 0);
+            if (written <= 0)
             {
                 break;
             }
-            sent += static_cast<std::size_t>(n);
+            sent += static_cast<std::size_t>(written);
         }
         NetClose(client);
     }
@@ -878,40 +878,40 @@ void Serve(std::stop_token stop, RestApi& api, App& app)
 std::string JsonGet(std::string_view body, std::string_view key)
 {
     const std::string quoted = std::format("\"{}\"", key);
-    std::size_t at = 0;
+    std::size_t pos = 0;
     for (;;) // the key, not a string value spelled like it ({"name":"path","path":"x"})
     {
-        at = body.find(quoted, at);
-        if (at == std::string_view::npos)
+        pos = body.find(quoted, pos);
+        if (pos == std::string_view::npos)
         {
             return "";
         }
-        at = body.find_first_not_of(" \t\r\n", at + quoted.size());
-        if (at != std::string_view::npos && body[at] == ':')
+        pos = body.find_first_not_of(" \t\r\n", pos + quoted.size());
+        if (pos != std::string_view::npos && body[pos] == ':')
         {
             break;
         }
     }
-    at = body.find_first_not_of(" \t\r\n", at + 1);
-    if (at == std::string_view::npos)
+    pos = body.find_first_not_of(" \t\r\n", pos + 1);
+    if (pos == std::string_view::npos)
     {
         return "";
     }
-    if (body[at] != '"')
+    if (body[pos] != '"')
     {
-        const std::size_t end = body.find_first_of(",}] \t\r\n", at);
-        return std::string(body.substr(at, end - at));
+        const std::size_t end = body.find_first_of(",}] \t\r\n", pos);
+        return std::string(body.substr(pos, end - pos));
     }
     std::string out;
-    for (++at; at < body.size() && body[at] != '"'; ++at)
+    for (++pos; pos < body.size() && body[pos] != '"'; ++pos)
     {
-        if (body[at] == '\\' && at + 1 < body.size())
+        if (body[pos] == '\\' && pos + 1 < body.size())
         {
-            const char e = body[++at];
-            out += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e;
+            const char escaped = body[++pos];
+            out += escaped == 'n' ? '\n' : escaped == 't' ? '\t' : escaped == 'r' ? '\r' : escaped;
             continue;
         }
-        out += body[at];
+        out += body[pos];
     }
     return out;
 }
@@ -1052,9 +1052,9 @@ std::string RestApiHandle(App& app, std::string_view method, std::string_view pa
     }
     for (const auto routes : {RestSetupRoutes, RestReplayRoutes, RestControlRoutes})
     {
-        if (std::optional<std::string> r = routes(app, method, path, body, status))
+        if (std::optional<std::string> response = routes(app, method, path, body, status))
         {
-            return *r;
+            return *response;
         }
     }
     status = 404;
@@ -1065,8 +1065,8 @@ bool RestApiStart(RestApi& api, App& app, uint16_t port)
 {
     api.fd = NetSocket(AF_INET, SOCK_STREAM, 0);
 #ifndef _WIN32 // Winsock's SO_REUSEADDR lets a second process bind the same port; a closed port is free at once there
-    const int on = 1;
-    NetSetsockopt(api.fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    const int reuse_addr = 1;
+    NetSetsockopt(api.fd, SOL_SOCKET, SO_REUSEADDR, &reuse_addr, sizeof(reuse_addr));
 #endif
     sockaddr_in addr{};
     addr.sin_family = AF_INET;

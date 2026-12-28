@@ -32,21 +32,21 @@
 // 0xRRGGBB -> ImVec4 with alpha
 static ImVec4 Rgb(unsigned hex, float alpha = 1.0f)
 {
-    ImVec4 c = ImGui::ColorConvertU32ToFloat4(ThemeU32(hex));
-    c.w = alpha;
-    return c;
+    ImVec4 color = ImGui::ColorConvertU32ToFloat4(ThemeU32(hex));
+    color.w = alpha;
+    return color;
 }
 
 // A font source with one glyph, U+1F991 (squid), drawn from kraken.svg's alpha so it takes the text
 // colour: no colour-emoji font here, and stb_truetype could not render one anyway.
-static bool SquidContains(ImFontAtlas*, ImFontConfig*, ImWchar c)
+static bool SquidContains(ImFontAtlas*, ImFontConfig*, ImWchar codepoint)
 {
-    return c == kThemeSquidCodepoint;
+    return codepoint == kThemeSquidCodepoint;
 }
 
-static bool SquidLoad(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void*, ImWchar c, ImFontGlyph* out_glyph, float* out_advance_x)
+static bool SquidLoad(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void*, ImWchar codepoint, ImFontGlyph* out_glyph, float* out_advance_x)
 {
-    if (c != kThemeSquidCodepoint)
+    if (codepoint != kThemeSquidCodepoint)
     {
         return false;
     }
@@ -57,29 +57,29 @@ static bool SquidLoad(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked,
         return true;
     }
     const float density = src->RasterizerDensity * baked->RasterizerDensity;
-    const int px = std::max(1, static_cast<int>(size * density + 0.5f));
+    const int pixels = std::max(1, static_cast<int>(size * density + 0.5f));
     std::vector<unsigned char> rgba;
-    const ImFontAtlasRectId id = ThemeAppIcon(rgba, px) ? ImFontAtlasPackAddRect(atlas, px, px) : ImFontAtlasRectId_Invalid;
+    const ImFontAtlasRectId id = ThemeAppIcon(rgba, pixels) ? ImFontAtlasPackAddRect(atlas, pixels, pixels) : ImFontAtlasRectId_Invalid;
     if (id == ImFontAtlasRectId_Invalid)
     {
         return false;
     }
-    std::vector<unsigned char> alpha(static_cast<std::size_t>(px) * static_cast<std::size_t>(px));
+    std::vector<unsigned char> alpha(static_cast<std::size_t>(pixels) * static_cast<std::size_t>(pixels));
     for (std::size_t i = 0; i < alpha.size(); ++i)
     {
         alpha[i] = rgba[i * 4 + 3];
     }
     const float top = static_cast<float>(IM_ROUND(baked->Ascent)) - size * 0.85f; // sits on the baseline like a capital
     *out_glyph = {};
-    out_glyph->Codepoint = c;
+    out_glyph->Codepoint = codepoint;
     out_glyph->AdvanceX = size;
     out_glyph->X0 = 0.0f;
     out_glyph->Y0 = top;
-    out_glyph->X1 = static_cast<float>(px) / density;
-    out_glyph->Y1 = top + static_cast<float>(px) / density;
+    out_glyph->X1 = static_cast<float>(pixels) / density;
+    out_glyph->Y1 = top + static_cast<float>(pixels) / density;
     out_glyph->Visible = true;
     out_glyph->PackId = id;
-    ImFontAtlasBakedSetFontGlyphBitmap(atlas, baked, src, out_glyph, ImFontAtlasPackGetRect(atlas, id), alpha.data(), ImTextureFormat_Alpha8, px);
+    ImFontAtlasBakedSetFontGlyphBitmap(atlas, baked, src, out_glyph, ImFontAtlasPackGetRect(atlas, id), alpha.data(), ImTextureFormat_Alpha8, pixels);
     return true;
 }
 
@@ -87,11 +87,11 @@ static const ImFontLoader* SquidLoader()
 {
     static const ImFontLoader kLoader = []
     {
-        ImFontLoader l;
-        l.Name = "kraken squid";
-        l.FontSrcContainsGlyph = SquidContains;
-        l.FontBakedLoadGlyph = SquidLoad;
-        return l;
+        ImFontLoader loader;
+        loader.Name = "kraken squid";
+        loader.FontSrcContainsGlyph = SquidContains;
+        loader.FontBakedLoadGlyph = SquidLoad;
+        return loader;
     }();
     return &kLoader;
 }
@@ -151,73 +151,73 @@ static constexpr Palette kShallows = {
     .text_error = 0xc0392b, .text_warn = 0x8a5a00,
 };
 
-static void ApplyPalette(ImVec4* c, bool dark, const Palette& p)
+static void ApplyPalette(ImVec4* colors, bool dark, const Palette& palette)
 {
-    c[ImGuiCol_Text] = Rgb(p.text);
-    c[ImGuiCol_TextDisabled] = Rgb(p.text_dim);
-    c[ImGuiCol_WindowBg] = Rgb(p.bg);
-    c[ImGuiCol_ChildBg] = Rgb(p.bg, 0.0f);
-    c[ImGuiCol_PopupBg] = Rgb(p.popup);
-    c[ImGuiCol_Border] = Rgb(p.border);
-    c[ImGuiCol_BorderShadow] = Rgb(0, 0.0f);
-    c[ImGuiCol_FrameBg] = Rgb(p.frame);
-    c[ImGuiCol_FrameBgHovered] = Rgb(p.frame_hov);
-    c[ImGuiCol_FrameBgActive] = Rgb(p.frame_act);
-    c[ImGuiCol_TitleBg] = Rgb(p.title);
-    c[ImGuiCol_TitleBgActive] = Rgb(p.title_act);
-    c[ImGuiCol_TitleBgCollapsed] = Rgb(p.title);
-    c[ImGuiCol_MenuBarBg] = Rgb(p.title);
-    c[ImGuiCol_ScrollbarBg] = Rgb(p.bg);
-    c[ImGuiCol_ScrollbarGrab] = Rgb(p.border);
-    c[ImGuiCol_ScrollbarGrabHovered] = Rgb(p.accent, 0.6f);
-    c[ImGuiCol_ScrollbarGrabActive] = Rgb(p.accent);
-    c[ImGuiCol_CheckMark] = Rgb(p.accent);
-    c[ImGuiCol_SliderGrab] = Rgb(p.accent);
-    c[ImGuiCol_SliderGrabActive] = Rgb(p.accent_hi);
-    c[ImGuiCol_Button] = Rgb(p.button);
-    c[ImGuiCol_ButtonHovered] = Rgb(p.frame_hov);
-    c[ImGuiCol_ButtonActive] = Rgb(p.accent, 0.7f);
+    colors[ImGuiCol_Text] = Rgb(palette.text);
+    colors[ImGuiCol_TextDisabled] = Rgb(palette.text_dim);
+    colors[ImGuiCol_WindowBg] = Rgb(palette.bg);
+    colors[ImGuiCol_ChildBg] = Rgb(palette.bg, 0.0f);
+    colors[ImGuiCol_PopupBg] = Rgb(palette.popup);
+    colors[ImGuiCol_Border] = Rgb(palette.border);
+    colors[ImGuiCol_BorderShadow] = Rgb(0, 0.0f);
+    colors[ImGuiCol_FrameBg] = Rgb(palette.frame);
+    colors[ImGuiCol_FrameBgHovered] = Rgb(palette.frame_hov);
+    colors[ImGuiCol_FrameBgActive] = Rgb(palette.frame_act);
+    colors[ImGuiCol_TitleBg] = Rgb(palette.title);
+    colors[ImGuiCol_TitleBgActive] = Rgb(palette.title_act);
+    colors[ImGuiCol_TitleBgCollapsed] = Rgb(palette.title);
+    colors[ImGuiCol_MenuBarBg] = Rgb(palette.title);
+    colors[ImGuiCol_ScrollbarBg] = Rgb(palette.bg);
+    colors[ImGuiCol_ScrollbarGrab] = Rgb(palette.border);
+    colors[ImGuiCol_ScrollbarGrabHovered] = Rgb(palette.accent, 0.6f);
+    colors[ImGuiCol_ScrollbarGrabActive] = Rgb(palette.accent);
+    colors[ImGuiCol_CheckMark] = Rgb(palette.accent);
+    colors[ImGuiCol_SliderGrab] = Rgb(palette.accent);
+    colors[ImGuiCol_SliderGrabActive] = Rgb(palette.accent_hi);
+    colors[ImGuiCol_Button] = Rgb(palette.button);
+    colors[ImGuiCol_ButtonHovered] = Rgb(palette.frame_hov);
+    colors[ImGuiCol_ButtonActive] = Rgb(palette.accent, 0.7f);
     // Selection stays translucent in light mode so dark text on it keeps its contrast.
-    c[ImGuiCol_Header] = Rgb(p.select, dark ? 1.0f : 0.45f);
-    c[ImGuiCol_HeaderHovered] = Rgb(p.select_hov, dark ? 1.0f : 0.25f);
-    c[ImGuiCol_HeaderActive] = Rgb(p.accent, dark ? 0.8f : 0.6f);
-    c[ImGuiCol_Separator] = Rgb(p.border);
-    c[ImGuiCol_SeparatorHovered] = Rgb(p.accent);
-    c[ImGuiCol_SeparatorActive] = Rgb(p.accent_hi);
-    c[ImGuiCol_ResizeGrip] = Rgb(p.border, 0.4f);
-    c[ImGuiCol_ResizeGripHovered] = Rgb(p.accent, 0.6f);
-    c[ImGuiCol_ResizeGripActive] = Rgb(p.accent);
-    c[ImGuiCol_InputTextCursor] = Rgb(p.accent_hi);
+    colors[ImGuiCol_Header] = Rgb(palette.select, dark ? 1.0f : 0.45f);
+    colors[ImGuiCol_HeaderHovered] = Rgb(palette.select_hov, dark ? 1.0f : 0.25f);
+    colors[ImGuiCol_HeaderActive] = Rgb(palette.accent, dark ? 0.8f : 0.6f);
+    colors[ImGuiCol_Separator] = Rgb(palette.border);
+    colors[ImGuiCol_SeparatorHovered] = Rgb(palette.accent);
+    colors[ImGuiCol_SeparatorActive] = Rgb(palette.accent_hi);
+    colors[ImGuiCol_ResizeGrip] = Rgb(palette.border, 0.4f);
+    colors[ImGuiCol_ResizeGripHovered] = Rgb(palette.accent, 0.6f);
+    colors[ImGuiCol_ResizeGripActive] = Rgb(palette.accent);
+    colors[ImGuiCol_InputTextCursor] = Rgb(palette.accent_hi);
     // Selected tab: the lighter field colour under a full accent overline, whether or not the
     // tab bar has focus; unselected tabs stay title-dark.
-    c[ImGuiCol_Tab] = Rgb(p.title);
-    c[ImGuiCol_TabHovered] = Rgb(p.frame_hov);
-    c[ImGuiCol_TabSelected] = Rgb(p.frame_act);
-    c[ImGuiCol_TabSelectedOverline] = Rgb(p.accent);
-    c[ImGuiCol_TabDimmed] = Rgb(p.title);
-    c[ImGuiCol_TabDimmedSelected] = Rgb(p.frame_act);
-    c[ImGuiCol_TabDimmedSelectedOverline] = Rgb(p.accent);
-    c[ImGuiCol_DockingPreview] = Rgb(p.accent, 0.5f);
-    c[ImGuiCol_DockingEmptyBg] = Rgb(p.bg);
-    c[ImGuiCol_PlotLines] = Rgb(p.accent);
-    c[ImGuiCol_PlotLinesHovered] = Rgb(p.accent_hi);
-    c[ImGuiCol_PlotHistogram] = Rgb(p.accent);
-    c[ImGuiCol_PlotHistogramHovered] = Rgb(p.accent_hi);
-    c[ImGuiCol_TableHeaderBg] = Rgb(p.title_act);
-    c[ImGuiCol_TableBorderStrong] = Rgb(p.border);
-    c[ImGuiCol_TableBorderLight] = Rgb(p.grid);
-    c[ImGuiCol_TableRowBg] = Rgb(p.deep);
-    c[ImGuiCol_TableRowBgAlt] = Rgb(p.alt);
-    c[ImGuiCol_TextLink] = Rgb(p.accent);
-    c[ImGuiCol_TextSelectedBg] = Rgb(p.accent, 0.35f);
-    c[ImGuiCol_TreeLines] = Rgb(p.border);
-    c[ImGuiCol_DragDropTarget] = Rgb(p.accent);
-    c[ImGuiCol_DragDropTargetBg] = Rgb(0, 0.0f);
-    c[ImGuiCol_UnsavedMarker] = Rgb(p.text);
-    c[ImGuiCol_NavCursor] = Rgb(p.accent);
-    c[ImGuiCol_NavWindowingHighlight] = Rgb(p.accent, 0.7f);
-    c[ImGuiCol_NavWindowingDimBg] = Rgb(0x000000, dark ? 0.3f : 0.2f);
-    c[ImGuiCol_ModalWindowDimBg] = Rgb(p.deep, dark ? 0.55f : 0.25f);
+    colors[ImGuiCol_Tab] = Rgb(palette.title);
+    colors[ImGuiCol_TabHovered] = Rgb(palette.frame_hov);
+    colors[ImGuiCol_TabSelected] = Rgb(palette.frame_act);
+    colors[ImGuiCol_TabSelectedOverline] = Rgb(palette.accent);
+    colors[ImGuiCol_TabDimmed] = Rgb(palette.title);
+    colors[ImGuiCol_TabDimmedSelected] = Rgb(palette.frame_act);
+    colors[ImGuiCol_TabDimmedSelectedOverline] = Rgb(palette.accent);
+    colors[ImGuiCol_DockingPreview] = Rgb(palette.accent, 0.5f);
+    colors[ImGuiCol_DockingEmptyBg] = Rgb(palette.bg);
+    colors[ImGuiCol_PlotLines] = Rgb(palette.accent);
+    colors[ImGuiCol_PlotLinesHovered] = Rgb(palette.accent_hi);
+    colors[ImGuiCol_PlotHistogram] = Rgb(palette.accent);
+    colors[ImGuiCol_PlotHistogramHovered] = Rgb(palette.accent_hi);
+    colors[ImGuiCol_TableHeaderBg] = Rgb(palette.title_act);
+    colors[ImGuiCol_TableBorderStrong] = Rgb(palette.border);
+    colors[ImGuiCol_TableBorderLight] = Rgb(palette.grid);
+    colors[ImGuiCol_TableRowBg] = Rgb(palette.deep);
+    colors[ImGuiCol_TableRowBgAlt] = Rgb(palette.alt);
+    colors[ImGuiCol_TextLink] = Rgb(palette.accent);
+    colors[ImGuiCol_TextSelectedBg] = Rgb(palette.accent, 0.35f);
+    colors[ImGuiCol_TreeLines] = Rgb(palette.border);
+    colors[ImGuiCol_DragDropTarget] = Rgb(palette.accent);
+    colors[ImGuiCol_DragDropTargetBg] = Rgb(0, 0.0f);
+    colors[ImGuiCol_UnsavedMarker] = Rgb(palette.text);
+    colors[ImGuiCol_NavCursor] = Rgb(palette.accent);
+    colors[ImGuiCol_NavWindowingHighlight] = Rgb(palette.accent, 0.7f);
+    colors[ImGuiCol_NavWindowingDimBg] = Rgb(0x000000, dark ? 0.3f : 0.2f);
+    colors[ImGuiCol_ModalWindowDimBg] = Rgb(palette.deep, dark ? 0.55f : 0.25f);
 }
 
 // Teal-first qualitative colormaps for graphs: teal, coral, sand gold, sky, violet, kelp, pink, ice.
@@ -248,12 +248,12 @@ static void ApplyPlotColormap(bool dark)
     ImPlot::GetStyle().Colormap = map;
     // Plot area a shade deeper than the window, grid in the palette's grid colour; the rest
     // (axis text, legend, frame) stays ImPlot's auto colours derived from the ImGui style.
-    const Palette& p = dark ? kAbyss : kShallows;
+    const Palette& palette = dark ? kAbyss : kShallows;
     // Auto-fit leaves 5 % of the Y range free above and below, so a curve at the edge reads as
     // its real peak and not as clipped.
     ImPlot::GetStyle().FitPadding = ImVec2(0.0f, 0.05f);
-    ImPlot::GetStyle().Colors[ImPlotCol_PlotBg] = Rgb(p.deep);
-    ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid] = Rgb(p.border, 0.8f);
+    ImPlot::GetStyle().Colors[ImPlotCol_PlotBg] = Rgb(palette.deep);
+    ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid] = Rgb(palette.border, 0.8f);
 }
 
 static const Palette* g_palette = &kAbyss;
@@ -268,13 +268,13 @@ ThemeButton ThemeStopButton() noexcept
     return g_palette->stop_button;
 }
 
-void ThemePushButton(const ThemeButton& c)
+void ThemePushButton(const ThemeButton& theme_button)
 {
-    ImGui::PushStyleColor(ImGuiCol_Button, ThemeU32(c.fill));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ThemeU32(c.hover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ThemeU32(c.active));
-    ImGui::PushStyleColor(ImGuiCol_Border, ThemeU32(c.border));
-    ImGui::PushStyleColor(ImGuiCol_Text, ThemeU32(c.text));
+    ImGui::PushStyleColor(ImGuiCol_Button, ThemeU32(theme_button.fill));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ThemeU32(theme_button.hover));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ThemeU32(theme_button.active));
+    ImGui::PushStyleColor(ImGuiCol_Border, ThemeU32(theme_button.border));
+    ImGui::PushStyleColor(ImGuiCol_Text, ThemeU32(theme_button.text));
 }
 
 void ThemePopButton()
@@ -282,19 +282,19 @@ void ThemePopButton()
     ImGui::PopStyleColor(5);
 }
 
-unsigned ThemeTextColor(ThemeText t) noexcept
+unsigned ThemeTextColor(ThemeText theme_text) noexcept
 {
-    const Palette& p = *g_palette;
-    switch (t)
+    const Palette& palette = *g_palette;
+    switch (theme_text)
     {
     case ThemeText::kError:
-        return ThemeU32(p.text_error);
+        return ThemeU32(palette.text_error);
     case ThemeText::kWarn:
-        return ThemeU32(p.text_warn);
+        return ThemeU32(palette.text_warn);
     case ThemeText::kRec:
         break;
     }
-    return ThemeU32(p.stop_button.text);
+    return ThemeU32(palette.stop_button.text);
 }
 
 unsigned ThemeSignalColor(unsigned i) noexcept
@@ -343,8 +343,8 @@ void ThemeApply(bool dark)
     // No window in the headless tests.
     if (GLFWwindow* window = glfwGetCurrentContext())
     {
-        const BOOL on = dark;
-        DwmSetWindowAttribute(glfwGetWin32Window(window), 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &on, sizeof on);
+        const BOOL dark_mode = dark;
+        DwmSetWindowAttribute(glfwGetWin32Window(window), 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark_mode, sizeof dark_mode);
     }
 #endif
 }
@@ -472,19 +472,19 @@ bool ThemeOsPrefersDark()
 #else
     // org.freedesktop.appearance color-scheme: 0 no preference, 1 dark, 2 light.
     // ponytail: gdbus subprocess instead of linking libdbus; one call at startup, no live updates. Portal signal via libdbus if live switching is wanted.
-    FILE* p = popen("gdbus call --session --timeout 1 --dest org.freedesktop.portal.Desktop"
+    FILE* file = popen("gdbus call --session --timeout 1 --dest org.freedesktop.portal.Desktop"
                     " --object-path /org/freedesktop/portal/desktop"
                     " --method org.freedesktop.portal.Settings.ReadOne"
                     " org.freedesktop.appearance color-scheme 2>/dev/null",
                     "r");
-    if (!p)
+    if (!file)
     {
         return false;
     }
     char out[128] = {};
-    const size_t n = std::fread(out, 1, sizeof(out) - 1, p);
-    pclose(p);
-    const char* v = std::strstr(out, "uint32 ");
-    return n > 0 && v && v[7] == '1';
+    const size_t length = std::fread(out, 1, sizeof(out) - 1, file);
+    pclose(file);
+    const char* match = std::strstr(out, "uint32 ");
+    return length > 0 && match && match[7] == '1';
 #endif
 }

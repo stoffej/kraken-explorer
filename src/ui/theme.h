@@ -36,7 +36,7 @@ struct ThemeButton
 [[nodiscard]] ThemeButton ThemeStopButton() noexcept;
 
 // Button, hovered, active, border and text colours of c for the next ImGui buttons; pop undoes it.
-void ThemePushButton(const ThemeButton& c);
+void ThemePushButton(const ThemeButton& theme_button);
 void ThemePopButton();
 
 // 0xRRGGBB -> opaque ImU32 (IM_COL32 byte order).
@@ -54,7 +54,7 @@ enum class ThemeText
 };
 
 // Status text colour (ImU32) of the theme last passed to ThemeApply(), readable on WindowBg.
-[[nodiscard]] unsigned ThemeTextColor(ThemeText t) noexcept;
+[[nodiscard]] unsigned ThemeTextColor(ThemeText theme_text) noexcept;
 
 // Categorical colour i (ImU32, cycles through 8) of the theme's teal-first graph colormap.
 [[nodiscard]] unsigned ThemeSignalColor(unsigned i) noexcept;

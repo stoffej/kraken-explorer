@@ -80,8 +80,8 @@ TEST_CASE("shortcuts of mainwindow.cpp trigger their commands")
         Press(app, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B);
         CHECK(MenuTake(app.menu, Command::kStandaloneGraph));
 
-        const BusMessage m{.id = 0x123};
-        TraceAppend(app.trace, {&m, 1});
+        const BusMessage message{.id = 0x123};
+        TraceAppend(app.trace, {&message, 1});
         Press(app, ImGuiKey_Escape);
         CHECK(TraceSize(app.trace) == 0);
         CHECK(MenuTake(app.menu, Command::kTraceClear));

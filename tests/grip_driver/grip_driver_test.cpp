@@ -29,30 +29,30 @@ namespace
 
 using namespace std::chrono_literals;
 
-std::span<const uint8_t> Bytes(std::string_view s)
+std::span<const uint8_t> Bytes(std::string_view text)
 {
-    return {reinterpret_cast<const uint8_t*>(s.data()), s.size()};
+    return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
 }
 
 std::vector<uint8_t> Sys(uint8_t cmd, std::vector<uint8_t> fields, uint8_t data = 0)
 {
-    std::vector<uint8_t> p = {1, cmd, static_cast<uint8_t>(fields.size()), data};
-    p.insert(p.end(), fields.begin(), fields.end());
-    return p;
+    std::vector<uint8_t> packet = {1, cmd, static_cast<uint8_t>(fields.size()), data};
+    packet.insert(packet.end(), fields.begin(), fields.end());
+    return packet;
 }
 
-void Le32(std::vector<uint8_t>& v, uint32_t x)
+void Le32(std::vector<uint8_t>& bytes, uint32_t x)
 {
     for (int i = 0; i < 4; ++i)
     {
-        v.push_back(static_cast<uint8_t>(x >> (8 * i)));
+        bytes.push_back(static_cast<uint8_t>(x >> (8 * i)));
     }
 }
 
-uint32_t Get32(const GripPacket& p, std::size_t at)
+uint32_t Get32(const GripPacket& grip_packet, std::size_t offset)
 {
-    return static_cast<uint32_t>(p.data[at]) | static_cast<uint32_t>(p.data[at + 1]) << 8 |
-           static_cast<uint32_t>(p.data[at + 2]) << 16 | static_cast<uint32_t>(p.data[at + 3]) << 24;
+    return static_cast<uint32_t>(grip_packet.data[offset]) | static_cast<uint32_t>(grip_packet.data[offset + 1]) << 8 |
+           static_cast<uint32_t>(grip_packet.data[offset + 2]) << 16 | static_cast<uint32_t>(grip_packet.data[offset + 3]) << 24;
 }
 
 // Fake CANIL: 1 classic CAN + 1 LIN channel, answers info, capability and send requests.
@@ -66,31 +66,31 @@ struct FakeDevice
     std::thread thread;
 };
 
-void FakeWrite(FakeDevice& d, uint8_t msg_type, std::span<const uint8_t> payload)
+void FakeWrite(FakeDevice& fake_device, uint8_t msg_type, std::span<const uint8_t> payload)
 {
     std::string wire;
     REQUIRE(GripEncode(wire, msg_type, grip::kRetOk, payload));
-    std::lock_guard lock(d.mutex);
-    REQUIRE(write(d.master, wire.data(), wire.size()) == static_cast<ssize_t>(wire.size()));
+    std::lock_guard lock(fake_device.mutex);
+    REQUIRE(write(fake_device.master, wire.data(), wire.size()) == static_cast<ssize_t>(wire.size()));
 }
 
-void FakeRun(FakeDevice& d)
+void FakeRun(FakeDevice& fake_device)
 {
     GripParser parser;
-    while (!d.stop)
+    while (!fake_device.stop)
     {
-        pollfd pfd{.fd = d.master, .events = POLLIN, .revents = 0};
+        pollfd pfd{.fd = fake_device.master, .events = POLLIN, .revents = 0};
         if (poll(&pfd, 1, 20) <= 0 || !(pfd.revents & POLLIN))
         {
             continue;
         }
         uint8_t buf[512];
-        const ssize_t n = read(d.master, buf, sizeof(buf));
-        if (n <= 0)
+        const ssize_t bytes_read = read(fake_device.master, buf, sizeof(buf));
+        if (bytes_read <= 0)
         {
             continue;
         }
-        GripParse(parser, std::span(buf, static_cast<std::size_t>(n)));
+        GripParse(parser, std::span(buf, static_cast<std::size_t>(bytes_read)));
         for (const auto& pkt : parser.packets)
         {
             if (pkt.msg_type != grip::kMsgSystemCmd)
@@ -98,19 +98,19 @@ void FakeRun(FakeDevice& d)
                 continue;
             }
             {
-                std::lock_guard lock(d.mutex);
-                d.received.push_back(pkt);
+                std::lock_guard lock(fake_device.mutex);
+                fake_device.received.push_back(pkt);
             }
             const uint8_t cmd = pkt.data[1];
             if (cmd == 0) // SYSTEM_REPORT_INFO
             {
-                auto p = Sys(0, {1, 2, 0, /*CAN*/ 1, /*CANFD*/ 0, /*LIN*/ 1, 0, 0, /*tables*/ 4, /*cyclic*/ 8});
-                for (char c : std::string_view("2026-01-01"))
+                auto reply = Sys(0, {1, 2, 0, /*CAN*/ 1, /*CANFD*/ 0, /*LIN*/ 1, 0, 0, /*tables*/ 4, /*cyclic*/ 8});
+                for (char character : std::string_view("2026-01-01"))
                 {
-                    p.push_back(static_cast<uint8_t>(c));
+                    reply.push_back(static_cast<uint8_t>(character));
                 }
-                p.push_back(0);
-                FakeWrite(d, grip::kMsgSystemCmd, p);
+                reply.push_back(0);
+                FakeWrite(fake_device, grip::kMsgSystemCmd, reply);
             }
             else if (cmd == 34) // SYSTEM_GET_CHANNEL_CAPABILITIES -> DATA_CHANNEL_CAPABILITIES
             {
@@ -118,15 +118,15 @@ void FakeRun(FakeDevice& d)
                 const uint32_t caps = bus == 0 ? (grip_cap::kCanBaud500k | grip_cap::kCanBaud1m | grip_cap::kCanListenOnly |
                                                   grip_cap::kCanAbom | grip_cap::kCanFd)
                                                : grip_cap::kLinModeMaster;
-                std::vector<uint8_t> f = {bus, pkt.data[5]};
-                Le32(f, caps);
-                FakeWrite(d, grip::kMsgData, Sys(251, f));
+                std::vector<uint8_t> fields = {bus, pkt.data[5]};
+                Le32(fields, caps);
+                FakeWrite(fake_device, grip::kMsgData, Sys(251, fields));
             }
             else if (cmd == 30) // SYSTEM_SEND_CAN_FRAME -> TX echo 209 with the hash from Time
             {
-                std::vector<uint8_t> f;
-                Le32(f, Get32(pkt, 12));
-                FakeWrite(d, grip::kMsgData, Sys(209, f));
+                std::vector<uint8_t> fields;
+                Le32(fields, Get32(pkt, 12));
+                FakeWrite(fake_device, grip::kMsgData, Sys(209, fields));
             }
         }
         parser.packets.clear();
@@ -134,28 +134,28 @@ void FakeRun(FakeDevice& d)
     }
 }
 
-void FakeStart(FakeDevice& d)
+void FakeStart(FakeDevice& fake_device)
 {
     int slave = -1;
     char name[256] = {};
-    REQUIRE(openpty(&d.master, &slave, name, nullptr, nullptr) == 0);
+    REQUIRE(openpty(&fake_device.master, &slave, name, nullptr, nullptr) == 0);
     close(slave); // the driver opens it by name
-    d.slave = name;
-    d.thread = std::thread(FakeRun, std::ref(d));
+    fake_device.slave = name;
+    fake_device.thread = std::thread(FakeRun, std::ref(fake_device));
 }
 
-void FakeStop(FakeDevice& d)
+void FakeStop(FakeDevice& fake_device)
 {
-    d.stop = true;
-    d.thread.join();
-    close(d.master);
+    fake_device.stop = true;
+    fake_device.thread.join();
+    close(fake_device.master);
 }
 
 // Last system command `cmd` the fake device received.
-std::optional<GripPacket> FindCmd(FakeDevice& d, uint8_t cmd)
+std::optional<GripPacket> FindCmd(FakeDevice& fake_device, uint8_t cmd)
 {
-    std::lock_guard lock(d.mutex);
-    for (auto it = d.received.rbegin(); it != d.received.rend(); ++it)
+    std::lock_guard lock(fake_device.mutex);
+    for (auto it = fake_device.received.rbegin(); it != fake_device.received.rend(); ++it)
     {
         if (it->data[1] == cmd)
         {
@@ -198,36 +198,36 @@ TEST_CASE("parse: round trip, acks, noise and corruption")
     {
         std::string wire = "xx\x03";
         REQUIRE(GripEncode(wire, grip::kMsgData, grip::kRetOk, payload));
-        GripParser p;
+        GripParser grip_parser;
         // byte by byte: the state machine must not depend on read boundaries
-        for (uint8_t c : Bytes(wire))
+        for (uint8_t byte : Bytes(wire))
         {
-            GripParse(p, std::span(&c, 1));
+            GripParse(grip_parser, std::span(&byte, 1));
         }
-        REQUIRE(p.packets.size() == 1);
-        CHECK(p.packets[0].msg_type == grip::kMsgData);
-        CHECK(p.packets[0].length == sizeof(payload));
-        CHECK(std::equal(std::begin(payload), std::end(payload), p.packets[0].data.begin()));
-        CHECK(p.acks == std::vector<uint8_t>{grip::kRetOk});
+        REQUIRE(grip_parser.packets.size() == 1);
+        CHECK(grip_parser.packets[0].msg_type == grip::kMsgData);
+        CHECK(grip_parser.packets[0].length == sizeof(payload));
+        CHECK(std::equal(std::begin(payload), std::end(payload), grip_parser.packets[0].data.begin()));
+        CHECK(grip_parser.acks == std::vector<uint8_t>{grip::kRetOk});
     }
     SUBCASE("no ack for MSG_DATA_NO_RESPONSE, responses are dropped")
     {
         std::string wire;
         REQUIRE(GripEncode(wire, grip::kMsgDataNoResponse, grip::kRetOk, payload));
         REQUIRE(GripEncode(wire, grip::kMsgResponse, grip::kRetOk, {}));
-        GripParser p;
-        GripParse(p, Bytes(wire));
-        CHECK(p.packets.size() == 1);
-        CHECK(p.acks.empty());
+        GripParser grip_parser;
+        GripParse(grip_parser, Bytes(wire));
+        CHECK(grip_parser.packets.size() == 1);
+        CHECK(grip_parser.acks.empty());
     }
     SUBCASE("header-only packet")
     {
         std::string wire;
         REQUIRE(GripEncode(wire, grip::kMsgSystemCmd, grip::kRetOk, {}));
-        GripParser p;
-        GripParse(p, Bytes(wire));
-        REQUIRE(p.packets.size() == 1);
-        CHECK(p.packets[0].length == 0);
+        GripParser grip_parser;
+        GripParse(grip_parser, Bytes(wire));
+        REQUIRE(grip_parser.packets.size() == 1);
+        CHECK(grip_parser.packets[0].length == 0);
     }
     SUBCASE("payload CRC mismatch drops the packet, next packet still decodes")
     {
@@ -235,53 +235,53 @@ TEST_CASE("parse: round trip, acks, noise and corruption")
         REQUIRE(GripEncode(wire, grip::kMsgData, grip::kRetOk, payload));
         wire[wire.size() - 2] = wire[wire.size() - 2] == '0' ? '1' : '0';
         REQUIRE(GripEncode(wire, grip::kMsgData, grip::kRetOk, payload));
-        GripParser p;
-        GripParse(p, Bytes(wire));
-        CHECK(p.crc_errors == 1);
-        CHECK(p.packets.size() == 1);
+        GripParser grip_parser;
+        GripParse(grip_parser, Bytes(wire));
+        CHECK(grip_parser.crc_errors == 1);
+        CHECK(grip_parser.packets.size() == 1);
     }
     SUBCASE("header CRC mismatch")
     {
         std::string wire;
         REQUIRE(GripEncode(wire, grip::kMsgData, grip::kRetOk, payload));
         wire[1] = '5';   // version 0x54
-        GripParser p;
-        GripParse(p, Bytes(wire));
-        CHECK(p.packets.empty());
+        GripParser grip_parser;
+        GripParse(grip_parser, Bytes(wire));
+        CHECK(grip_parser.packets.empty());
         wire.clear();
         REQUIRE(GripEncode(wire, grip::kMsgData, grip::kRetOk, payload));
         wire[4] = wire[4] == '0' ? '1' : '0';   // protocol byte, CRC no longer matches
-        GripParse(p, Bytes(wire));
-        CHECK(p.packets.empty());
-        CHECK(p.crc_errors == 1);
+        GripParse(grip_parser, Bytes(wire));
+        CHECK(grip_parser.packets.empty());
+        CHECK(grip_parser.crc_errors == 1);
     }
     SUBCASE("non-hex payload is answered with RET_WRONG_PARAM")
     {
         std::string wire;
         REQUIRE(GripEncode(wire, grip::kMsgData, grip::kRetOk, payload));
         wire[wire.find('\x02') + 1] = 'G';
-        GripParser p;
-        GripParse(p, Bytes(wire));
-        CHECK(p.packets.empty());
-        CHECK(p.acks == std::vector<uint8_t>{grip::kRetWrongParam});
+        GripParser grip_parser;
+        GripParse(grip_parser, Bytes(wire));
+        CHECK(grip_parser.packets.empty());
+        CHECK(grip_parser.acks == std::vector<uint8_t>{grip::kRetWrongParam});
     }
 }
 
 TEST_CASE("caps map to setup capabilities and bitrates")
 {
-    IfaceInfo i;
-    GripApplyCaps(i, false, false, grip_cap::kCanBaud500k | grip_cap::kCanListenOnly);
-    CHECK(i.capabilities == iface_cap::kListenOnly);
-    REQUIRE(i.bitrates.size() == 1);
-    CHECK(i.bitrates[0].bitrate == 500000);
+    IfaceInfo info;
+    GripApplyCaps(info, false, false, grip_cap::kCanBaud500k | grip_cap::kCanListenOnly);
+    CHECK(info.capabilities == iface_cap::kListenOnly);
+    REQUIRE(info.bitrates.size() == 1);
+    CHECK(info.bitrates[0].bitrate == 500000);
 
-    GripApplyCaps(i, false, true, 0);   // unknown caps: every rate incl. 800k, FD from the channel type
-    CHECK(i.capabilities == (iface_cap::kAutoRestart | iface_cap::kListenOnly | iface_cap::kCanfd));
-    CHECK(i.bitrates.size() == 9 * 2);
+    GripApplyCaps(info, false, true, 0);   // unknown caps: every rate incl. 800k, FD from the channel type
+    CHECK(info.capabilities == (iface_cap::kAutoRestart | iface_cap::kListenOnly | iface_cap::kCanfd));
+    CHECK(info.bitrates.size() == 9 * 2);
 
-    GripApplyCaps(i, true, false, grip_cap::kLinModeMaster | grip_cap::kLinModeSlave);
-    CHECK(i.capabilities == (iface_cap::kLinMaster | iface_cap::kLinSlave));
-    CHECK(i.bitrates.empty());
+    GripApplyCaps(info, true, false, grip_cap::kLinModeMaster | grip_cap::kLinModeSlave);
+    CHECK(info.capabilities == (iface_cap::kLinMaster | iface_cap::kLinSlave));
+    CHECK(info.bitrates.empty());
 }
 
 TEST_CASE("GrIP-CANIL driver against a fake device")
@@ -334,23 +334,23 @@ TEST_CASE("GrIP-CANIL driver against a fake device")
         CHECK(start->data[4] == 1);
 
         // RX: DATA_REPORT_CAN_MSG, extended FD frame with BRS and 12 data bytes
-        std::vector<uint8_t> f = {0};
-        Le32(f, 0x18DAF110);
-        f.insert(f.end(), {12, 0x01 | 0x02 | 0x08, 0});
-        Le32(f, 0);
+        std::vector<uint8_t> fields = {0};
+        Le32(fields, 0x18DAF110);
+        fields.insert(fields.end(), {12, 0x01 | 0x02 | 0x08, 0});
+        Le32(fields, 0);
         for (uint8_t b = 0; b < 64; ++b)
         {
-            f.push_back(b < 12 ? static_cast<uint8_t>(0xA0 + b) : 0);
+            fields.push_back(b < 12 ? static_cast<uint8_t>(0xA0 + b) : 0);
         }
-        FakeWrite(fake, grip::kMsgData, Sys(254, f));
+        FakeWrite(fake, grip::kMsgData, Sys(254, fields));
 
         BusMessage out[8];
-        int n = 0;
-        for (int i = 0; i < 20 && n == 0; ++i)
+        int count = 0;
+        for (int i = 0; i < 20 && count == 0; ++i)
         {
-            n = kGripDriver.read(iface, out, 8, 50);
+            count = kGripDriver.read(iface, out, 8, 50);
         }
-        REQUIRE(n == 1);
+        REQUIRE(count == 1);
         CHECK(out[0].id == 0x18DAF110);
         CHECK(out[0].flags == (bus_flag::kExtended | bus_flag::kFd | bus_flag::kBrs));
         CHECK(out[0].len == 12);
@@ -360,14 +360,14 @@ TEST_CASE("GrIP-CANIL driver against a fake device")
         CHECK(out[0].errors == 0);
 
         // Error flags: ACK + bit dominant
-        f[7] = 0x04 | 0x10; // ErrFlags
-        FakeWrite(fake, grip::kMsgData, Sys(254, f));
-        n = 0;
-        for (int i = 0; i < 20 && n == 0; ++i)
+        fields[7] = 0x04 | 0x10; // ErrFlags
+        FakeWrite(fake, grip::kMsgData, Sys(254, fields));
+        count = 0;
+        for (int i = 0; i < 20 && count == 0; ++i)
         {
-            n = kGripDriver.read(iface, out, 8, 50);
+            count = kGripDriver.read(iface, out, 8, 50);
         }
-        REQUIRE(n == 1);
+        REQUIRE(count == 1);
         CHECK(out[0].errors == (bus_error::kAck | bus_error::kBit));
 
         // TX: the frame comes back through the echo report
@@ -376,12 +376,12 @@ TEST_CASE("GrIP-CANIL driver against a fake device")
         tx.data[0] = 0x11;
         tx.data[1] = 0x22;
         REQUIRE(kGripDriver.send(iface, tx));
-        n = 0;
-        for (int i = 0; i < 20 && n == 0; ++i)
+        count = 0;
+        for (int i = 0; i < 20 && count == 0; ++i)
         {
-            n = kGripDriver.read(iface, out, 8, 50);
+            count = kGripDriver.read(iface, out, 8, 50);
         }
-        REQUIRE(n == 1);
+        REQUIRE(count == 1);
         CHECK(out[0].id == 0x123);
         CHECK(HasFlag(out[0], bus_flag::kTx));
         CHECK(out[0].data[1] == 0x22);
@@ -397,13 +397,13 @@ TEST_CASE("GrIP-CANIL driver against a fake device")
         CHECK(st.tx_frames == 1);
 
         // GPIO report reaches dev->gpio through the task queue
-        std::vector<uint8_t> g = {0x05, 0x80};
+        std::vector<uint8_t> gpio_fields = {0x05, 0x80};
         for (uint16_t mv = 100; mv < 900; mv += 100)
         {
-            g.push_back(static_cast<uint8_t>(mv));
-            g.push_back(static_cast<uint8_t>(mv >> 8));
+            gpio_fields.push_back(static_cast<uint8_t>(mv));
+            gpio_fields.push_back(static_cast<uint8_t>(mv >> 8));
         }
-        FakeWrite(fake, grip::kMsgData, Sys(252, g));
+        FakeWrite(fake, grip::kMsgData, Sys(252, gpio_fields));
         for (int i = 0; i < 50 && dev->gpio.reports == 0; ++i)
         {
             std::this_thread::sleep_for(10ms);

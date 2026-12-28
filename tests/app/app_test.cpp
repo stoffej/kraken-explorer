@@ -22,10 +22,10 @@ namespace
 
 void AddFake(App& app, const DriverOps& ops, const char* name, bool enabled = true)
 {
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &ops;
-    i.index = static_cast<uint16_t>(app.ifaces.size() - 1);
-    i.info.name = name;
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &ops;
+    iface.index = static_cast<uint16_t>(app.ifaces.size() - 1);
+    iface.info.name = name;
     if (app.setup.networks.empty())
     {
         app.setup.networks.push_back({.name = "Net"});
@@ -49,10 +49,10 @@ TEST_CASE("start without any network makes the default one from the interfaces t
 {
     const UiTest ui;
     App app;
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &kFakeDriver;
-    i.info.name = "fake0";
-    i.info.up = true;
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.info.name = "fake0";
+    iface.info.up = true;
     AppMeasurementStart(app);
     CHECK(app.measuring);
     CHECK(app.setup.networks.size() == 1);

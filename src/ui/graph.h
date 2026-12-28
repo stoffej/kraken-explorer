@@ -54,12 +54,12 @@ struct GraphLod
     std::vector<std::vector<double>> v;
 };
 
-// Level 0 = (t, v), then levels of kGraphLodFan while the next one would have >= top buckets.
-[[nodiscard]] GraphLod GraphLodBuild(std::vector<double> t, std::vector<double> v, std::size_t top = kGraphLodTop);
+// Level 0 = (times, values), then levels of kGraphLodFan while the next one would have >= top buckets.
+[[nodiscard]] GraphLod GraphLodBuild(std::vector<double> times, std::vector<double> values, std::size_t top = kGraphLodTop);
 // Coarsest level with at least 4 * pixels buckets (level 0: samples) inside [x0, x1], else 0.
-[[nodiscard]] std::size_t GraphLodLevel(const GraphLod& lod, double x0, double x1, int pixels);
-// Points of `level` in [x0, x1] plus one neighbour each side, into out_* (as GraphDecimate).
-void GraphLodWindow(const GraphLod& lod, std::size_t level, double x0, double x1, std::vector<double>& out_t,
+[[nodiscard]] std::size_t GraphLodLevel(const GraphLod& lod, double x_min, double x_max, int pixels);
+// Points of `level` in [start_x, end_x] plus one neighbour each side, into out_* (as GraphDecimate).
+void GraphLodWindow(const GraphLod& lod, std::size_t level, double x_min, double x_max, std::vector<double>& out_t,
                       std::vector<double>& out_v);
 
 struct FrameCache;
@@ -129,9 +129,9 @@ struct GraphPngOptions
 };
 
 // Width x height of size index i (0: the plot as on screen, w / h; last: the custom size).
-[[nodiscard]] std::pair<int, int> GraphPngSize(const GraphPngOptions& o, float screen_w, float screen_h);
+[[nodiscard]] std::pair<int, int> GraphPngSize(const GraphPngOptions& graph_png_options, float screen_w, float screen_h);
 // Text and line scale for o at height h (auto: 1x per ~900 px, 1..4).
-[[nodiscard]] float GraphPngScale(const GraphPngOptions& o, int h);
+[[nodiscard]] float GraphPngScale(const GraphPngOptions& graph_png_options, int height);
 
 struct GraphState
 {
@@ -199,47 +199,47 @@ struct GraphState
 // next free Y axis of the first plot, and once Y1..Y3 are taken the slot whose range is nearest.
 [[nodiscard]] std::vector<int> GraphAssignSlots(std::span<const GraphSignal> signals);
 
-// Points of (t, v) visible in [x0, x1], plus one neighbour on each side, into out_*.
+// Points of (t, v) visible in [start_x, end_x], plus one neighbour on each side, into out_*.
 // More than 2 * buckets points are reduced to min and max per bucket, in time order.
-void GraphDecimate(std::span<const double> t, std::span<const double> v, double x0, double x1, int buckets,
+void GraphDecimate(std::span<const double> times, std::span<const double> values, double x_min, double x_max, int buckets,
                     std::vector<double>& out_t, std::vector<double>& out_v);
 
 // XY pairing, sample-and-hold: for each Y sample with time in [t0, t1], the latest X value at
 // or before that time. Y samples before the first X sample are skipped. Both t spans sorted.
 void GraphXyPair(std::span<const double> x_t, std::span<const double> x_v, std::span<const double> y_t,
-                   std::span<const double> y_v, double t0, double t1, std::vector<double>& out_x,
+                   std::span<const double> y_v, double start_time, double end_time, std::vector<double>& out_x,
                    std::vector<double>& out_y);
 
 // Sample-and-hold value at `time`: the latest sample at or before it, NaN before the first.
-[[nodiscard]] double GraphValueAt(std::span<const double> t, std::span<const double> v, double time);
+[[nodiscard]] double GraphValueAt(std::span<const double> times, std::span<const double> values, double time);
 
 // s.at_cursor for cursors a and b, recomputed only when a cursor moved or samples were added.
-const std::array<double, 3>& GraphCursorValues(GraphSignal& s, double a, double b);
+const std::array<double, 3>& GraphCursorValues(GraphSignal& signal, double time_a, double time_b);
 
 // "Δt = 12.5 ms  (1/Δt = 80 Hz)" for cursors a and b; "-" as frequency when they coincide.
-[[nodiscard]] std::string GraphDeltaTText(double a, double b);
+[[nodiscard]] std::string GraphDeltaTText(double time_a, double time_b);
 
 // Value text: CAN signals at their resolution (CanSignalFormat), others %.6g; NaN = "-".
-[[nodiscard]] std::string GraphFormatValue(const GraphSignal& s, double v);
+[[nodiscard]] std::string GraphFormatValue(const GraphSignal& signal, double value);
 // "Message.Signal" as the signal search / REST API name it, so equal signal names of different
 // messages tell apart; Bus Load signals keep their own name.
-[[nodiscard]] std::string GraphSignalLabel(const GraphSignal& s);
+[[nodiscard]] std::string GraphSignalLabel(const GraphSignal& signal);
 // First colormap colour no signal of g uses (needs an ImPlot context).
-[[nodiscard]] uint32_t GraphNextColor(const GraphState& g);
+[[nodiscard]] uint32_t GraphNextColor(const GraphState& graph);
 // Removes signal i; the XY X signal keeps pointing at the same signal.
-void GraphRemoveSignal(GraphState& g, std::size_t i);
+void GraphRemoveSignal(GraphState& graph, std::size_t i);
 
 // Adds e (unless present) and shows [t0, t1] (absolute ns) with some margin, cursors A and B on
 // its ends: Value Search hits.
-void GraphShowRange(GraphState& g, const Setup& setup, const SignalEntry& e, int64_t t0_ns, int64_t t1_ns);
+void GraphShowRange(GraphState& graph, const Setup& setup, const SignalEntry& entry, int64_t t0_ns, int64_t t1_ns);
 // The "Export plot to *.csv" button: signal, unit, time_s, value per sample of every visible signal.
-void GraphExportCsv(const GraphState& g, const std::string& path);
+void GraphExportCsv(const GraphState& graph, const std::string& path);
 // A new graph window of the tab (the next free "Graph <id>").
 GraphState& GraphNew(WorkspaceTab& tab);
 // Adds e unless the graph already plots it (the trace window's "Add to Graph").
-void GraphAddSignal(GraphState& g, const Setup& setup, const SignalEntry& e);
-// True when the graph already plots the signal `e` points at.
-[[nodiscard]] bool GraphHasSignal(const GraphState& g, const Setup& setup, const SignalEntry& e);
+void GraphAddSignal(GraphState& graph, const Setup& setup, const SignalEntry& entry);
+// True when the graph already plots the signal `entry` points at.
+[[nodiscard]] bool GraphHasSignal(const GraphState& graph, const Setup& setup, const SignalEntry& entry);
 
 // One <graph> child of the workspace <tab> per open graph: view settings and the signals by
 // name (network + message + signal, bus load by driver + interface), not their samples.
@@ -249,7 +249,7 @@ void GraphLoadXml(std::vector<GraphState>& graphs, const Setup& setup, const std
                     pugi::xml_node tab);
 
 // Decodes the trace frames appended since the last call into the graph's signals.
-void GraphIngest(GraphState& g, const App& app);
+void GraphIngest(GraphState& graph, const App& app);
 
 // Handles New Graph View / Graph Widget / Standalone Graph, feeds every graph of every tab
 // and draws the graphs of `current`. Call after DrawWorkspace().

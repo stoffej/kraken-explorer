@@ -27,17 +27,17 @@ namespace
 
 [[nodiscard]] CanDbSignal Muxer(std::string name, uint16_t start_bit, uint16_t length)
 {
-    CanDbSignal s = Sig(std::move(name), start_bit, length);
-    s.is_muxer = true;
-    return s;
+    CanDbSignal signal = Sig(std::move(name), start_bit, length);
+    signal.is_muxer = true;
+    return signal;
 }
 
 [[nodiscard]] CanDbSignal Muxed(std::string name, uint16_t start_bit, uint16_t length, uint32_t mux_value)
 {
-    CanDbSignal s = Sig(std::move(name), start_bit, length);
-    s.is_muxed = true;
-    s.mux_value = mux_value;
-    return s;
+    CanDbSignal signal = Sig(std::move(name), start_bit, length);
+    signal.is_muxed = true;
+    signal.mux_value = mux_value;
+    return signal;
 }
 
 // Wires msg.muxer like the parser does.
@@ -45,10 +45,10 @@ namespace
                                    uint8_t dlc = 8)
 {
     CanDbMessage msg{.name = std::move(name), .raw_id = raw_id, .dlc = dlc};
-    for (const CanDbSignal& s : signals)
+    for (const CanDbSignal& signal : signals)
     {
-        msg.signals.push_back(s);
-        if (s.is_muxer) { msg.muxer = static_cast<int>(msg.signals.size() - 1); }
+        msg.signals.push_back(signal);
+        if (signal.is_muxer) { msg.muxer = static_cast<int>(msg.signals.size() - 1); }
     }
     return msg;
 }
@@ -56,16 +56,16 @@ namespace
 [[nodiscard]] CanDb DbOf(std::initializer_list<CanDbMessage> messages)
 {
     CanDb db;
-    for (const CanDbMessage& m : messages) { db.messages[m.raw_id] = m; }
+    for (const CanDbMessage& message : messages) { db.messages[message.raw_id] = message; }
     return db;
 }
 
 // A finding containing `text`; semantic findings are never tied to a line.
 [[nodiscard]] bool Has(const std::vector<DbcError>& errors, std::string_view text)
 {
-    for (const DbcError& e : errors)
+    for (const DbcError& dbc_error : errors)
     {
-        if (e.line == 0 && e.message.find(text) != std::string::npos) { return true; }
+        if (dbc_error.line == 0 && dbc_error.message.find(text) != std::string::npos) { return true; }
     }
     return false;
 }
@@ -74,7 +74,7 @@ namespace
 [[nodiscard]] std::string Joined(const std::vector<DbcError>& errors)
 {
     std::string all;
-    for (const DbcError& e : errors) { all += e.message + "\n"; }
+    for (const DbcError& dbc_error : errors) { all += dbc_error.message + "\n"; }
     return all;
 }
 
@@ -237,9 +237,9 @@ TEST_CASE("float signals of the wrong length")
 {
     CanDbSignal f = Sig("F", 0, 16);
     f.value_type = SignalValueType::kFloat32;
-    CanDbSignal d = Sig("D", 16, 32);
-    d.value_type = SignalValueType::kFloat64;
-    const auto errors = DbcCheck(DbOf({Message("M", 0x100, {f, d})}));
+    CanDbSignal signal = Sig("D", 16, 32);
+    signal.value_type = SignalValueType::kFloat64;
+    const auto errors = DbcCheck(DbOf({Message("M", 0x100, {f, signal})}));
     INFO(Joined(errors));
     CHECK(errors.size() == 2);
     CHECK(Has(errors, "M.F: float32 needs length 32, has 16"));

@@ -19,20 +19,20 @@ namespace
 constexpr const char* kPopup = "Settings";
 
 // Cancel, Esc and the title bar's X: drop the live theme / text size preview.
-void RevertPreview(App& app, const SettingsDialogState& s)
+void RevertPreview(App& app, const SettingsDialogState& settings_dialog)
 {
-    app.settings.theme = s.saved_theme;
-    app.settings.font_scale_pct = s.saved_font_scale_pct;
+    app.settings.theme = settings_dialog.saved_theme;
+    app.settings.font_scale_pct = settings_dialog.saved_font_scale_pct;
     SettingsApplyTheme(app);
 }
 
 } // namespace
 
-void DrawSettingsDialog(App& app, SettingsDialogState& s)
+void DrawSettingsDialog(App& app, SettingsDialogState& settings_dialog)
 {
     if (MenuTake(app.menu, Command::kSettings))
     {
-        s = {.canblaster = app.menu.canblaster,
+        settings_dialog = {.canblaster = app.menu.canblaster,
              .max_trace_size = static_cast<int>(std::min<uint64_t>(app.trace.max_size, 10000000)),
              .saved_theme = app.settings.theme,
              .saved_font_scale_pct = app.settings.font_scale_pct};
@@ -46,9 +46,9 @@ void DrawSettingsDialog(App& app, SettingsDialogState& s)
     {
         if (was_open && !open)
         {
-            RevertPreview(app, s);
+            RevertPreview(app, settings_dialog);
         }
-        s.capture = -1; // closed mid-capture: the shortcuts must come back
+        settings_dialog.capture = -1; // closed mid-capture: the shortcuts must come back
         app.menu.capturing_shortcut = false;
         return;
     }
@@ -78,13 +78,13 @@ void DrawSettingsDialog(App& app, SettingsDialogState& s)
 
     ImGui::SeparatorText("Trace Window");
     ImGui::SetNextItemWidth(em * 10.0f);
-    ImGui::InputInt("Max trace size (messages)", &s.max_trace_size, 10000, 100000);
-    s.max_trace_size = std::clamp(s.max_trace_size, 1000, 10000000);
+    ImGui::InputInt("Max trace size (messages)", &settings_dialog.max_trace_size, 10000, 100000);
+    settings_dialog.max_trace_size = std::clamp(settings_dialog.max_trace_size, 1000, 10000000);
     ImGui::SetItemTooltip("Maximum number of messages kept in memory. When exceeded, the oldest messages are "
                           "discarded and are missing from saved traces. Larger values use more memory.");
 
     ImGui::SeparatorText("Drivers");
-    ImGui::Checkbox("CANblaster (UDP) driver", &s.canblaster);
+    ImGui::Checkbox("CANblaster (UDP) driver", &settings_dialog.canblaster);
     ImGui::SetItemTooltip("Applies on Measurement > Reload Interfaces. Enumeration waits 2 s for servers.");
 
     ImGui::SeparatorText("Diagnostics");
@@ -132,12 +132,12 @@ void DrawSettingsDialog(App& app, SettingsDialogState& s)
             ImGui::TextUnformatted(label.data(), label.data() + std::min(label.find("##"), label.size()));
             ImGui::TableNextColumn();
             ImGui::PushID(i);
-            const std::string name = s.capture == i ? "Press keys..." : ChordName(CommandChord(app.menu, cmd));
+            const std::string name = settings_dialog.capture == i ? "Press keys..." : ChordName(CommandChord(app.menu, cmd));
             VimYankTableRow({{.label = "Command", .text = std::string(label.substr(0, std::min(label.find("##"), label.size())))},
                                 {.label = "Shortcut", .text = name}});
             if (ImGui::Button(name.c_str(), ImVec2(-FLT_MIN, 0.0f)))
             {
-                s.capture = s.capture == i ? -1 : i;
+                settings_dialog.capture = settings_dialog.capture == i ? -1 : i;
             }
             ImGui::PopID();
         }
@@ -149,18 +149,18 @@ void DrawSettingsDialog(App& app, SettingsDialogState& s)
         app.menu.chords.fill(kChordDefault);
         ImGui::MarkIniSettingsDirty();
     }
-    app.menu.capturing_shortcut = s.capture >= 0;
+    app.menu.capturing_shortcut = settings_dialog.capture >= 0;
     const bool capturing = app.menu.capturing_shortcut; // Esc then cancels the capture, not the dialog
-    if (s.capture >= 0)
+    if (settings_dialog.capture >= 0)
     {
         if (const int chord = ChordCapture(); chord != kChordCaptureWaiting)
         {
             if (chord != kChordCaptureCancelled)
             {
-                app.menu.chords[static_cast<std::size_t>(s.capture)] = chord;
+                app.menu.chords[static_cast<std::size_t>(settings_dialog.capture)] = chord;
                 ImGui::MarkIniSettingsDirty();
             }
-            s.capture = -1;
+            settings_dialog.capture = -1;
             app.menu.capturing_shortcut = false;
         }
     }
@@ -168,15 +168,15 @@ void DrawSettingsDialog(App& app, SettingsDialogState& s)
     ImGui::Separator();
     if (ImGui::Button("OK", ImVec2(em * 6.0f, 0.0f)))
     {
-        app.menu.canblaster = s.canblaster;
-        app.trace.max_size = static_cast<uint64_t>(s.max_trace_size);
+        app.menu.canblaster = settings_dialog.canblaster;
+        app.trace.max_size = static_cast<uint64_t>(settings_dialog.max_trace_size);
         ImGui::MarkIniSettingsDirty();
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel", ImVec2(em * 6.0f, 0.0f)) || (!capturing && ImGui::Shortcut(ImGuiKey_Escape)))
     {
-        RevertPreview(app, s);
+        RevertPreview(app, settings_dialog);
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

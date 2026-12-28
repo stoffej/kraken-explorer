@@ -54,11 +54,11 @@ void UiFrame(App& app, const WorkspaceTab& tab, TxGenerator& gen, std::string_vi
     ImGui::NewFrame();
     if (!focus.empty())
     {
-        for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
         {
-            if (std::string_view(w->Name).find(focus) != std::string_view::npos)
+            if (std::string_view(window->Name).find(focus) != std::string_view::npos)
             {
-                ImGui::FocusWindow(w);
+                ImGui::FocusWindow(window);
             }
         }
     }
@@ -68,9 +68,9 @@ void UiFrame(App& app, const WorkspaceTab& tab, TxGenerator& gen, std::string_vi
     ImGui::EndFrame();
 }
 
-void Type(App& app, const WorkspaceTab& tab, TxGenerator& gen, ImWchar c)
+void Type(App& app, const WorkspaceTab& tab, TxGenerator& gen, ImWchar character)
 {
-    ImGui::GetIO().AddInputCharacter(c);
+    ImGui::GetIO().AddInputCharacter(character);
     UiFrame(app, tab, gen);
 }
 
@@ -120,9 +120,9 @@ TEST_CASE("cyclic sender keeps the interval, disables rows whose send fails, sto
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         CHECK(fake_sent.load() == after_stop);
         // Destructor: request_stop wakes the condition wait, join returns.
-        const auto t0 = std::chrono::steady_clock::now();
+        const auto destroy_start = std::chrono::steady_clock::now();
         gen.sender = {};
-        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(100));
+        CHECK(std::chrono::steady_clock::now() - destroy_start < std::chrono::milliseconds(100));
     }
     IfacesStop(ifaces);
 }
@@ -136,20 +136,20 @@ TEST_CASE("workspace <frame> round trip, Qt files without driver attribute")
     i.info.name = "fake0";
 
     TxGenerator gen;
-    BusMessage m{.id = 0x18FF1234, .flags = bus_flag::kExtended | bus_flag::kFd | bus_flag::kBrs, .iface = 1};
-    SetLength(m, 12);
-    m.data[0] = 0xAB;
-    m.data[11] = 0x01;
-    gen.rows.push_back({.msg = m, .name = "Engine", .interval_ms = 250, .enabled = true});
-    gen.rows.push_back({.msg = m, .name = "Resp", .trigger = TxTrigger::kOnReceive, .rx_id = 0x7E0, .rx_iface = 1, .delay_ms = 15});
-    gen.rows.push_back({.msg = m, .name = "Btn", .trigger = TxTrigger::kManual});
+    BusMessage message{.id = 0x18FF1234, .flags = bus_flag::kExtended | bus_flag::kFd | bus_flag::kBrs, .iface = 1};
+    SetLength(message, 12);
+    message.data[0] = 0xAB;
+    message.data[11] = 0x01;
+    gen.rows.push_back({.msg = message, .name = "Engine", .interval_ms = 250, .enabled = true});
+    gen.rows.push_back({.msg = message, .name = "Resp", .trigger = TxTrigger::kOnReceive, .rx_id = 0x7E0, .rx_iface = 1, .delay_ms = 15});
+    gen.rows.push_back({.msg = message, .name = "Btn", .trigger = TxTrigger::kManual});
     pugi::xml_document doc;
     TxGeneratorSaveXml(gen, ifaces, doc.append_child("tx"));
-    const pugi::xml_node f = doc.child("tx").child("frame");
-    CHECK(std::string_view(f.attribute("id").as_string()) == "0x18FF1234");
-    CHECK(std::string_view(f.attribute("data").as_string()) == "AB 00 00 00 00 00 00 00 00 00 00 01");
+    const pugi::xml_node element = doc.child("tx").child("frame");
+    CHECK(std::string_view(element.attribute("id").as_string()) == "0x18FF1234");
+    CHECK(std::string_view(element.attribute("data").as_string()) == "AB 00 00 00 00 00 00 00 00 00 00 01");
 
-    CHECK(f.attribute("trigger").empty()); // Cyclic rows stay as before
+    CHECK(element.attribute("trigger").empty()); // Cyclic rows stay as before
 
     TxGenerator back;
     TxGeneratorLoadXml(back, ifaces, doc.child("tx"));
@@ -160,22 +160,22 @@ TEST_CASE("workspace <frame> round trip, Qt files without driver attribute")
     CHECK(back.rows[1].rx_iface == 1);
     CHECK(back.rows[1].delay_ms == 15);
     CHECK(back.rows[2].trigger == TxTrigger::kManual);
-    const TxCyclic& r = back.rows[0];
-    CHECK(r.trigger == TxTrigger::kCyclic);
-    CHECK(r.name == "Engine");
-    CHECK(r.interval_ms == 250);
-    CHECK_FALSE(r.enabled);
-    CHECK(r.msg.id == 0x18FF1234);
-    CHECK(r.msg.flags == m.flags);
-    CHECK(r.msg.len == 12);
-    CHECK(r.msg.iface == 1);
-    CHECK(r.msg.data == m.data);
+    const TxCyclic& tx_cyclic = back.rows[0];
+    CHECK(tx_cyclic.trigger == TxTrigger::kCyclic);
+    CHECK(tx_cyclic.name == "Engine");
+    CHECK(tx_cyclic.interval_ms == 250);
+    CHECK_FALSE(tx_cyclic.enabled);
+    CHECK(tx_cyclic.msg.id == 0x18FF1234);
+    CHECK(tx_cyclic.msg.flags == message.flags);
+    CHECK(tx_cyclic.msg.len == 12);
+    CHECK(tx_cyclic.msg.iface == 1);
+    CHECK(tx_cyclic.msg.data == message.data);
 
     // Qt-written frame: no driver attribute, unknown interface stays unresolved.
-    pugi::xml_document qt;
-    qt.load_string(R"(<w><frame id="0x123" name="A" dlc="2" extended="0" fd="0" brs="0" interval="50" interface="fake0" data="01 02"/>)"
+    pugi::xml_document qt_document;
+    qt_document.load_string(R"(<w><frame id="0x123" name="A" dlc="2" extended="0" fd="0" brs="0" interval="50" interface="fake0" data="01 02"/>)"
                    R"(<frame id="0x124" dlc="1" interface="gone" data="FF"/></w>)");
-    TxGeneratorLoadXml(back, ifaces, qt.child("w"));
+    TxGeneratorLoadXml(back, ifaces, qt_document.child("w"));
     REQUIRE(back.rows.size() == 2);
     CHECK(back.rows[0].msg.iface == 1);
     CHECK(back.rows[0].msg.data[1] == 0x02);
@@ -192,10 +192,10 @@ TEST_CASE("physical signal values encode like cantools, clamped to the DBC range
     REQUIRE(engine != nullptr);
     const auto encode = [&](std::string_view name, double value)
     {
-        BusMessage m{.id = 256};
-        SetLength(m, 8);
-        TxSignalSet(*CanDbFindSignal(*engine, name), m, value);
-        return std::vector<uint8_t>(m.data.begin(), m.data.begin() + 8);
+        BusMessage message{.id = 256};
+        SetLength(message, 8);
+        TxSignalSet(*CanDbFindSignal(*engine, name), message, value);
+        return std::vector<uint8_t>(message.data.begin(), message.data.begin() + 8);
     };
     using B = std::vector<uint8_t>;
     CHECK(encode("EngineSpeed", 1234) == B{0x00, 0x09, 0xA4, 0, 0, 0, 0, 0});
@@ -216,10 +216,10 @@ TEST_CASE("Motorola signals in the middle of a byte encode like cantools")
     {
         const CanDbMessage* msg = CanDbFindMessage(std::as_const(db), id);
         REQUIRE(msg != nullptr);
-        BusMessage m{.id = id};
-        SetLength(m, msg->dlc);
-        TxSignalSet(*CanDbFindSignal(*msg, name), m, value);
-        return std::vector<uint8_t>(m.data.begin(), m.data.begin() + msg->dlc);
+        BusMessage message{.id = id};
+        SetLength(message, msg->dlc);
+        TxSignalSet(*CanDbFindSignal(*msg, name), message, value);
+        return std::vector<uint8_t>(message.data.begin(), message.data.begin() + msg->dlc);
     };
     using B = std::vector<uint8_t>;
     CHECK(encode(512, "GearPos", 3) == B{0x30, 0x00, 0x00, 0x00});
@@ -248,22 +248,22 @@ BO_ 1024 Muxed: 8 X
     const CanDbMessage& msg = db.messages.at(1024);
     const CanDbSignal& mux = *CanDbFindSignal(msg, "Mux");
     const CanDbSignal& a = *CanDbFindSignal(msg, "A");
-    const CanDbSignal& b = *CanDbFindSignal(msg, "B");
-    BusMessage m{.id = 1024};
-    SetLength(m, 8);
+    const CanDbSignal& signal = *CanDbFindSignal(msg, "B");
+    BusMessage message{.id = 1024};
+    SetLength(message, 8);
 
-    CanSignalInjectRaw(mux, m, 2); // what the mux combo does
-    CHECK_FALSE(CanSignalPresent(msg, a, m));
-    REQUIRE(CanSignalPresent(msg, b, m));
-    TxSignalSet(b, m, -150);
-    CHECK(std::vector<uint8_t>(m.data.begin(), m.data.begin() + 8) == std::vector<uint8_t>{0x02, 0xCE, 0xFF, 0, 0, 0, 0, 0});
+    CanSignalInjectRaw(mux, message, 2); // what the mux combo does
+    CHECK_FALSE(CanSignalPresent(msg, a, message));
+    REQUIRE(CanSignalPresent(msg, signal, message));
+    TxSignalSet(signal, message, -150);
+    CHECK(std::vector<uint8_t>(message.data.begin(), message.data.begin() + 8) == std::vector<uint8_t>{0x02, 0xCE, 0xFF, 0, 0, 0, 0, 0});
 
-    m.data = {};
-    CanSignalInjectRaw(mux, m, 1);
-    CHECK(CanSignalPresent(msg, a, m));
-    CHECK_FALSE(CanSignalPresent(msg, b, m));
-    TxSignalSet(a, m, 12.5);
-    CHECK(std::vector<uint8_t>(m.data.begin(), m.data.begin() + 8) == std::vector<uint8_t>{0x01, 0x19, 0, 0, 0, 0, 0, 0});
+    message.data = {};
+    CanSignalInjectRaw(mux, message, 1);
+    CHECK(CanSignalPresent(msg, a, message));
+    CHECK_FALSE(CanSignalPresent(msg, signal, message));
+    TxSignalSet(a, message, 12.5);
+    CHECK(std::vector<uint8_t>(message.data.begin(), message.data.begin() + 8) == std::vector<uint8_t>{0x01, 0x19, 0, 0, 0, 0, 0, 0});
 }
 
 TEST_CASE("on-receive trigger arms matching rows with their delay")
@@ -389,25 +389,25 @@ TEST_CASE("cyclic frames come out on vcan0")
     int got = 0;
     {
         TxGenerator gen;
-        BusMessage m{.id = kTestId, .iface = 0};
-        SetLength(m, 2);
-        m.data[0] = 0xCA;
-        m.data[1] = 0xFE;
-        gen.rows.push_back({.msg = m, .interval_ms = 20});
+        BusMessage message{.id = kTestId, .iface = 0};
+        SetLength(message, 2);
+        message.data[0] = 0xCA;
+        message.data[1] = 0xFE;
+        gen.rows.push_back({.msg = message, .interval_ms = 20});
         TxGeneratorStart(gen, ifaces);
         Enable(gen, 0);
 
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
         while (std::chrono::steady_clock::now() < deadline)
         {
-            pollfd p{.fd = peer, .events = POLLIN, .revents = 0};
-            if (poll(&p, 1, 20) > 0)
+            pollfd poll_entry{.fd = peer, .events = POLLIN, .revents = 0};
+            if (poll(&poll_entry, 1, 20) > 0)
             {
-                can_frame f{};
-                if (read(peer, &f, sizeof(f)) == static_cast<ssize_t>(sizeof(f)) && f.can_id == kTestId)
+                can_frame frame{};
+                if (read(peer, &frame, sizeof(frame)) == static_cast<ssize_t>(sizeof(frame)) && frame.can_id == kTestId)
                 {
-                    CHECK(f.len == 2);
-                    CHECK(f.data[1] == 0xFE);
+                    CHECK(frame.len == 2);
+                    CHECK(frame.data[1] == 0xFE);
                     ++got;
                 }
             }
@@ -477,9 +477,9 @@ TEST_CASE("vim keys in Available Messages: j selects, Enter adds the DBC message
 {
     const UiTest ui({1600, 900});
     App app;
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &kFakeDriver;
-    i.info.name = "fake0";
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.info.name = "fake0";
     auto db = std::make_shared<CanDb>();
     REQUIRE(DbcParseFile(DEMO_DBC, *db));
     SetupNetwork net;
@@ -536,9 +536,9 @@ TEST_CASE("Available Messages lists and finds extended ids without the DBC's bit
                       *db, &errors);
     CHECK(errors.empty());
     REQUIRE(parsed);
-    Iface& i = app.ifaces.emplace_back();
-    i.ops = &kFakeDriver;
-    i.info.name = "fake0";
+    Iface& iface = app.ifaces.emplace_back();
+    iface.ops = &kFakeDriver;
+    iface.info.name = "fake0";
     SetupNetwork net;
     net.interfaces.push_back({.driver = "Fake", .name = "fake0"});
     net.can_dbs.push_back(db);
@@ -578,11 +578,11 @@ TEST_CASE("starting a selection leaves its Manual rows stopped")
 TEST_CASE("a float32 signal set from the editor stores the IEEE-754 bit pattern like cantools")
 {
     const CanDbSignal intel_f{.start_bit = 0, .length = 32, .value_type = SignalValueType::kFloat32};
-    BusMessage m{.id = 0x10};
-    SetLength(m, 8);
-    TxSignalSet(intel_f, m, 3.14159);
-    CHECK(std::vector<uint8_t>(m.data.begin(), m.data.begin() + 8) == std::vector<uint8_t>{0xd0, 0x0f, 0x49, 0x40, 0, 0, 0, 0});
-    CHECK(CanSignalExtractPhysical(intel_f, m) == 3.141590118408203);
+    BusMessage message{.id = 0x10};
+    SetLength(message, 8);
+    TxSignalSet(intel_f, message, 3.14159);
+    CHECK(std::vector<uint8_t>(message.data.begin(), message.data.begin() + 8) == std::vector<uint8_t>{0xd0, 0x0f, 0x49, 0x40, 0, 0, 0, 0});
+    CHECK(CanSignalExtractPhysical(intel_f, message) == 3.141590118408203);
 }
 
 // T87b a2: the expanded row's On-receive settings and signal table were squeezed into the Name
@@ -598,11 +598,11 @@ TEST_CASE("expanded row details span the table width, not the Name column")
     UiFrame(app, tab, gen);
     const auto window_width = [](std::string_view part)
     {
-        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
         {
-            if (std::string_view(w->Name).find(part) != std::string_view::npos)
+            if (std::string_view(window->Name).find(part) != std::string_view::npos)
             {
-                return w->Size.x;
+                return window->Size.x;
             }
         }
         return 0.0f;
@@ -684,23 +684,23 @@ TEST_CASE("mouse click on an active row selects it and sets the Message View row
     UiFrame(app, tab, gen);
     // The floating Message View defaults on top of the Generator View: park it aside, as
     // in the app where it is docked elsewhere.
-    ImGuiWindow* mv = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Message View").c_str());
-    REQUIRE(mv != nullptr);
-    ImGui::SetWindowPos(mv, ImVec2(1400.0f, 820.0f), ImGuiCond_Always);
+    ImGuiWindow* window = ImGui::FindWindowByName(WorkspaceWindowName(tab, "Message View").c_str());
+    REQUIRE(window != nullptr);
+    ImGui::SetWindowPos(window, ImVec2(1400.0f, 820.0f), ImGuiCond_Always);
     UiFrame(app, tab, gen);
     UiFrame(app, tab, gen);
 
     // The Active table: 7 columns inside the Generator View window.
-    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiContext& context = *ImGui::GetCurrentContext();
     const ImGuiTable* active = nullptr;
-    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+    for (int i = 0; i < context.Tables.GetMapSize(); ++i)
     {
-        if (const ImGuiTable* t = g.Tables.TryGetMapData(i))
+        if (const ImGuiTable* table = context.Tables.TryGetMapData(i))
         {
-            if (t->ColumnsCount == 7 && t->OuterWindow != nullptr
-                && std::string_view(t->OuterWindow->Name).find("Generator View") != std::string_view::npos)
+            if (table->ColumnsCount == 7 && table->OuterWindow != nullptr
+                && std::string_view(table->OuterWindow->Name).find("Generator View") != std::string_view::npos)
             {
-                active = t;
+                active = table;
             }
         }
     }
@@ -712,8 +712,8 @@ TEST_CASE("mouse click on an active row selects it and sets the Message View row
     io.AddMousePosEvent(cell.x, cell.y);
     UiFrame(app, tab, gen);
     UiFrame(app, tab, gen);
-    INFO("hovered window: ", std::string(g.HoveredWindow != nullptr ? g.HoveredWindow->Name : "none"),
-         " hovered id: ", g.HoveredId, " pos ", cell.x, ",", cell.y);
+    INFO("hovered window: ", std::string(context.HoveredWindow != nullptr ? context.HoveredWindow->Name : "none"),
+         " hovered id: ", context.HoveredId, " pos ", cell.x, ",", cell.y);
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     UiFrame(app, tab, gen);
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);

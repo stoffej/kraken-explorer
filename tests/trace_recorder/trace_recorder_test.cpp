@@ -60,17 +60,17 @@ std::string IfaceName(uint16_t id)
 
 BusMessage BulkFrame(int i)
 {
-    BusMessage m{
+    BusMessage message{
         .id = static_cast<uint32_t>(0x100 + i % 0x600),
         .iface = static_cast<uint16_t>(i % 2),
         .ts_ns = kBaseNs + i * 1000000LL,
     };
-    SetLength(m, 8);
+    SetLength(message, 8);
     for (uint8_t k = 0; k < 8; ++k)
     {
-        m.data[k] = static_cast<uint8_t>(i + k);
+        message.data[k] = static_cast<uint8_t>(i + k);
     }
-    return m;
+    return message;
 }
 
 // Removed again when the test ends.
@@ -79,8 +79,8 @@ struct TempDir
     fs::path path;
     TempDir()
     {
-        std::random_device rd;
-        path = fs::temp_directory_path() / std::format("kraken_rec_{:08x}{:08x}", rd(), rd());
+        std::random_device entropy;
+        path = fs::temp_directory_path() / std::format("kraken_rec_{:08x}{:08x}", entropy(), entropy());
         fs::create_directories(path);
     }
     ~TempDir()
@@ -90,10 +90,10 @@ struct TempDir
     }
 };
 
-void Configure(Recorder& r, const fs::path& folder, TraceFileFormat format, int split_mb = 0)
+void Configure(Recorder& recorder, const fs::path& folder, TraceFileFormat format, int split_mb = 0)
 {
-    r.iface_name = IfaceName;
-    r.config = RecordingConfig{
+    recorder.iface_name = IfaceName;
+    recorder.config = RecordingConfig{
         .folder = folder.string(),
         .file_name_pattern = "rec",
         .format = format,
@@ -105,11 +105,11 @@ void Configure(Recorder& r, const fs::path& folder, TraceFileFormat format, int 
 std::vector<fs::path> FilesIn(const fs::path& folder)
 {
     std::vector<fs::path> files;
-    for (const auto& e : fs::directory_iterator(folder))
+    for (const auto& entry : fs::directory_iterator(folder))
     {
-        if (e.is_regular_file())
+        if (entry.is_regular_file())
         {
-            files.push_back(e.path());
+            files.push_back(entry.path());
         }
     }
     std::ranges::sort(files);
@@ -118,15 +118,15 @@ std::vector<fs::path> FilesIn(const fs::path& folder)
 
 std::string ReadAll(const fs::path& path)
 {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
 }
 
 std::vector<std::string> LinesOf(const std::string& content)
 {
     std::vector<std::string> lines;
-    std::istringstream in(content);
-    for (std::string line; std::getline(in, line);)
+    std::istringstream stream(content);
+    for (std::string line; std::getline(stream, line);)
     {
         if (!line.empty())
         {
@@ -136,16 +136,16 @@ std::vector<std::string> LinesOf(const std::string& content)
     return lines;
 }
 
-std::string Trimmed(const std::string& s)
+std::string Trimmed(const std::string& text)
 {
-    const auto a = s.find_first_not_of(' ');
-    return a == std::string::npos ? std::string{} : s.substr(a, s.find_last_not_of(' ') - a + 1);
+    const auto first = text.find_first_not_of(' ');
+    return first == std::string::npos ? std::string{} : text.substr(first, text.find_last_not_of(' ') - first + 1);
 }
 
-uint32_t Le32(const std::string& b, size_t off)
+uint32_t Le32(const std::string& bytes, size_t off)
 {
-    return static_cast<uint32_t>(static_cast<uint8_t>(b[off])) | static_cast<uint32_t>(static_cast<uint8_t>(b[off + 1])) << 8
-         | static_cast<uint32_t>(static_cast<uint8_t>(b[off + 2])) << 16 | static_cast<uint32_t>(static_cast<uint8_t>(b[off + 3])) << 24;
+    return static_cast<uint32_t>(static_cast<uint8_t>(bytes[off])) | static_cast<uint32_t>(static_cast<uint8_t>(bytes[off + 1])) << 8
+         | static_cast<uint32_t>(static_cast<uint8_t>(bytes[off + 2])) << 16 | static_cast<uint32_t>(static_cast<uint8_t>(bytes[off + 3])) << 24;
 }
 
 // Frame count of a Vector ASC file, or -1 if header or footer are broken.
@@ -220,13 +220,13 @@ int PcapngFrames(const std::string& content)
 // file's last, holds exactly its stated records.
 int Mf4Frames(const std::string& content)
 {
-    const std::size_t dt = content.rfind("##DT");
-    if (!content.starts_with("MDF     ") || dt == std::string::npos || dt + 24 > content.size())
+    const std::size_t dt_offset = content.rfind("##DT");
+    if (!content.starts_with("MDF     ") || dt_offset == std::string::npos || dt_offset + 24 > content.size())
     {
         return -1;
     }
-    const uint64_t length = Le32(content, dt + 8) | uint64_t{Le32(content, dt + 12)} << 32;
-    return length == content.size() - dt && (length - 24) % kMdfRecordSize == 0
+    const uint64_t length = Le32(content, dt_offset + 8) | uint64_t{Le32(content, dt_offset + 12)} << 32;
+    return length == content.size() - dt_offset && (length - 24) % kMdfRecordSize == 0
         ? static_cast<int>((length - 24) / kMdfRecordSize) : -1;
 }
 
@@ -278,30 +278,30 @@ TEST_CASE("recorder_file_name")
 TEST_CASE("records only while measuring")
 {
     TempDir dir;
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kCanDump);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kCanDump);
 
-    RecorderSetArmed(r, true, false);
-    CHECK(r.armed);
-    CHECK(!r.recording);
+    RecorderSetArmed(recorder, true, false);
+    CHECK(recorder.armed);
+    CHECK(!recorder.recording);
     for (int i = 0; i < 5; ++i)
     {
-        RecorderEnqueue(r, BulkFrame(i));   // armed, but no measurement yet
+        RecorderEnqueue(recorder, BulkFrame(i));   // armed, but no measurement yet
     }
 
-    RecorderMeasurementStarting(r);
-    CHECK(r.recording);
+    RecorderMeasurementStarting(recorder);
+    CHECK(recorder.recording);
     for (int i = 5; i < 8; ++i)
     {
-        RecorderRxConsumer(&r, BulkFrame(i));
+        RecorderRxConsumer(&recorder, BulkFrame(i));
     }
-    RecorderMeasurementStopped(r);
-    CHECK(!r.recording);
+    RecorderMeasurementStopped(recorder);
+    CHECK(!recorder.recording);
 
     // Frames after stopping are ignored as well.
-    RecorderEnqueue(r, BulkFrame(8));
+    RecorderEnqueue(recorder, BulkFrame(8));
 
-    CHECK(r.frames_written == 3);
+    CHECK(recorder.frames_written == 3);
     const auto files = FilesIn(dir.path);
     REQUIRE(files.size() == 1);
     const std::string content = ReadAll(files[0]);
@@ -312,18 +312,18 @@ TEST_CASE("records only while measuring")
 TEST_CASE("arming during a measurement starts immediately")
 {
     TempDir dir;
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kCanDump);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kCanDump);
 
-    RecorderSetArmed(r, true, true);
-    CHECK(r.recording);
-    RecorderEnqueue(r, BulkFrame(0));
-    RecorderDrain(r);
+    RecorderSetArmed(recorder, true, true);
+    CHECK(recorder.recording);
+    RecorderEnqueue(recorder, BulkFrame(0));
+    RecorderDrain(recorder);
 
     // Disarming stops and finishes the file.
-    RecorderSetArmed(r, false, true);
-    CHECK(!r.recording);
-    CHECK(r.frames_written == 1);
+    RecorderSetArmed(recorder, false, true);
+    CHECK(!recorder.recording);
+    CHECK(recorder.frames_written == 1);
     const auto files = FilesIn(dir.path);
     REQUIRE(files.size() == 1);
     CHECK(CandumpFrames(ReadAll(files[0])) == 1);
@@ -335,11 +335,11 @@ TEST_CASE("empty recording is valid")
     {
         CAPTURE(TraceFormatName(fmt));
         TempDir dir;
-        Recorder r;
-        Configure(r, dir.path, fmt);
-        RecorderSetArmed(r, true, false);
-        RecorderMeasurementStarting(r);
-        RecorderMeasurementStopped(r);
+        Recorder recorder;
+        Configure(recorder, dir.path, fmt);
+        RecorderSetArmed(recorder, true, false);
+        RecorderMeasurementStarting(recorder);
+        RecorderMeasurementStopped(recorder);
 
         const auto files = FilesIn(dir.path);
         REQUIRE(files.size() == 1);
@@ -356,20 +356,20 @@ TEST_CASE("splits into valid parts")
     {
         CAPTURE(TraceFormatName(fmt));
         TempDir dir;
-        Recorder r;
-        Configure(r, dir.path, fmt, 1);
-        RecorderSetArmed(r, true, false);
-        RecorderMeasurementStarting(r);
+        Recorder recorder;
+        Configure(recorder, dir.path, fmt, 1);
+        RecorderSetArmed(recorder, true, false);
+        RecorderMeasurementStarting(recorder);
         for (int i = 0; i < kFrameCount; ++i)
         {
-            RecorderEnqueue(r, BulkFrame(i));
+            RecorderEnqueue(recorder, BulkFrame(i));
             if (i % 5000 == 4999)
             {
-                RecorderDrain(r);   // split across drain batches as well as within one
+                RecorderDrain(recorder);   // split across drain batches as well as within one
             }
         }
-        RecorderMeasurementStopped(r);
-        CHECK(r.frames_written == kFrameCount);
+        RecorderMeasurementStopped(recorder);
+        CHECK(recorder.frames_written == kFrameCount);
 
         const auto files = FilesIn(dir.path);
         REQUIRE(files.size() >= 2);
@@ -402,12 +402,12 @@ TEST_CASE("never overwrites")
     TempDir dir;
     std::ofstream(dir.path / "rec.candump", std::ios::binary) << "keep\n";
 
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kCanDump);
-    RecorderSetArmed(r, true, false);
-    RecorderMeasurementStarting(r);
-    RecorderEnqueue(r, BulkFrame(0));
-    RecorderMeasurementStopped(r);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kCanDump);
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
+    RecorderEnqueue(recorder, BulkFrame(0));
+    RecorderMeasurementStopped(recorder);
 
     CHECK(ReadAll(dir.path / "rec.candump") == "keep\n");
     CHECK(CandumpFrames(ReadAll(dir.path / "rec_2.candump")) == 1);
@@ -416,19 +416,19 @@ TEST_CASE("never overwrites")
 TEST_CASE("stay armed")
 {
     TempDir dir;
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kCanDump);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kCanDump);
 
-    RecorderSetArmed(r, true, false);
-    RecorderMeasurementStarting(r);
-    RecorderMeasurementStopped(r);
-    CHECK(r.armed);
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
+    RecorderMeasurementStopped(recorder);
+    CHECK(recorder.armed);
 
-    RecorderMeasurementStarting(r);
-    CHECK(r.recording);
-    r.config.stay_armed = false;
-    RecorderMeasurementStopped(r);
-    CHECK(!r.armed);
+    RecorderMeasurementStarting(recorder);
+    CHECK(recorder.recording);
+    recorder.config.stay_armed = false;
+    RecorderMeasurementStopped(recorder);
+    CHECK(!recorder.armed);
 
     // Each measurement produced its own file.
     CHECK(FilesIn(dir.path).size() == 2);
@@ -437,15 +437,15 @@ TEST_CASE("stay armed")
 TEST_CASE("MF4 recording is unfinalized while it runs, finalized at the end")
 {
     TempDir dir;
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kVectorMdf);
-    RecorderSetArmed(r, true, false);
-    RecorderMeasurementStarting(r);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kVectorMdf);
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
     for (int i = 0; i < 100; ++i)
     {
-        RecorderEnqueue(r, BulkFrame(i));
+        RecorderEnqueue(recorder, BulkFrame(i));
     }
-    RecorderDrain(r);
+    RecorderDrain(recorder);
 
     // What a crash now would leave: "UnFinMF ", the DT length open, the records so far after it.
     const auto files = FilesIn(dir.path);
@@ -453,13 +453,13 @@ TEST_CASE("MF4 recording is unfinalized while it runs, finalized at the end")
     std::string open = ReadAll(files[0]);
     CHECK(open.starts_with("UnFinMF "));
     CHECK(Le32(open, 60) % 0x10000 == kMdfUnfinFlags);
-    const std::size_t dt = open.rfind("##DT");
-    REQUIRE(dt != std::string::npos);
-    CHECK(Le32(open, dt + 8) == 24);
-    CHECK((open.size() - dt - 24) % kMdfRecordSize == 0);
-    CHECK(open.size() - dt - 24 > 0);
+    const std::size_t dt_offset = open.rfind("##DT");
+    REQUIRE(dt_offset != std::string::npos);
+    CHECK(Le32(open, dt_offset + 8) == 24);
+    CHECK((open.size() - dt_offset - 24) % kMdfRecordSize == 0);
+    CHECK(open.size() - dt_offset - 24 > 0);
 
-    RecorderMeasurementStopped(r);
+    RecorderMeasurementStopped(recorder);
     CHECK(Mf4Frames(ReadAll(files[0])) == 100);
 }
 
@@ -468,25 +468,25 @@ TEST_CASE("unusable folder disarms")
     TempDir dir;
     std::ofstream(dir.path / "not_a_folder") << "";
 
-    Recorder r;
-    Configure(r, dir.path / "not_a_folder" / "sub", TraceFileFormat::kCanDump);
-    RecorderSetArmed(r, true, false);
-    RecorderMeasurementStarting(r);
+    Recorder recorder;
+    Configure(recorder, dir.path / "not_a_folder" / "sub", TraceFileFormat::kCanDump);
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
 
-    CHECK(!r.recording);
-    CHECK(!r.armed);
+    CHECK(!recorder.recording);
+    CHECK(!recorder.armed);
 }
 
 TEST_CASE("unsupported format disarms")
 {
     TempDir dir;
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kBlf);
-    RecorderSetArmed(r, true, false);
-    RecorderMeasurementStarting(r);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kBlf);
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
 
-    CHECK(!r.recording);
-    CHECK(!r.armed);
+    CHECK(!recorder.recording);
+    CHECK(!recorder.armed);
     CHECK(FilesIn(dir.path).empty());
 }
 
@@ -496,19 +496,19 @@ TEST_CASE("unsupported format disarms")
 TEST_CASE("ASC recording of frames queued out of order across drains is time-ordered")
 {
     TempDir dir;
-    Recorder r;
-    Configure(r, dir.path, TraceFileFormat::kVectorAsc);
-    RecorderSetArmed(r, true, true);
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kVectorAsc);
+    RecorderSetArmed(recorder, true, true);
     for (const int i : {3, 1, 2})
     {
-        RecorderEnqueue(r, BulkFrame(i));
+        RecorderEnqueue(recorder, BulkFrame(i));
     }
-    RecorderDrain(r);                    // all within 50 ms of the newest: nothing written yet
-    RecorderEnqueue(r, BulkFrame(0));   // 1 ms older than everything queued so far
-    RecorderEnqueue(r, BulkFrame(100));
-    RecorderDrain(r);                    // 0..3 ms are older than 100 - 50 ms: written, sorted
-    CHECK(r.frames_written == 4);
-    RecorderSetArmed(r, false, true);   // the end of the recording flushes the rest
+    RecorderDrain(recorder);                    // all within 50 ms of the newest: nothing written yet
+    RecorderEnqueue(recorder, BulkFrame(0));   // 1 ms older than everything queued so far
+    RecorderEnqueue(recorder, BulkFrame(100));
+    RecorderDrain(recorder);                    // 0..3 ms are older than 100 - 50 ms: written, sorted
+    CHECK(recorder.frames_written == 4);
+    RecorderSetArmed(recorder, false, true);   // the end of the recording flushes the rest
 
     const auto files = FilesIn(dir.path);
     REQUIRE(files.size() == 1);
@@ -528,22 +528,22 @@ TEST_CASE("an aborted start (no interface opened) leaves no file and keeps the a
     {
         CAPTURE(TraceFormatName(fmt));
         TempDir dir;
-        Recorder r;
-        Configure(r, dir.path, fmt);
-        r.config.stay_armed = false; // a stop would disarm: an abort must not
-        RecorderSetArmed(r, true, false);
-        RecorderMeasurementStarting(r);
-        REQUIRE(r.recording);
+        Recorder recorder;
+        Configure(recorder, dir.path, fmt);
+        recorder.config.stay_armed = false; // a stop would disarm: an abort must not
+        RecorderSetArmed(recorder, true, false);
+        RecorderMeasurementStarting(recorder);
+        REQUIRE(recorder.recording);
         REQUIRE(FilesIn(dir.path).size() == 1);
-        RecorderMeasurementAborted(r);
-        CHECK_FALSE(r.recording);
-        CHECK(r.armed);
+        RecorderMeasurementAborted(recorder);
+        CHECK_FALSE(recorder.recording);
+        CHECK(recorder.armed);
         CHECK(FilesIn(dir.path).empty());
 
         // The next real start records as usual.
-        RecorderMeasurementStarting(r);
-        RecorderRxConsumer(&r, BulkFrame(0));
-        RecorderMeasurementStopped(r);
+        RecorderMeasurementStarting(recorder);
+        RecorderRxConsumer(&recorder, BulkFrame(0));
+        RecorderMeasurementStopped(recorder);
         REQUIRE(FilesIn(dir.path).size() == 1);
         CHECK(FramesIn(fmt, ReadAll(FilesIn(dir.path)[0])) == 1);
     }

@@ -50,21 +50,21 @@ const CanDbSignal* Signal(const Setup& setup, const char* name)
 
 BusMessage Frame(double speed, double seconds)
 {
-    BusMessage m{.id = 0x100, .ts_ns = static_cast<int64_t>(seconds * 1e9)};
-    SetLength(m, 8);
+    BusMessage message{.id = 0x100, .ts_ns = static_cast<int64_t>(seconds * 1e9)};
+    SetLength(message, 8);
     const auto raw = static_cast<uint16_t>(speed / 0.1 + 0.5);
-    m.data[0] = static_cast<uint8_t>(raw);
-    m.data[1] = static_cast<uint8_t>(raw >> 8);
-    m.data[2] = 65; // Temp = 25
-    return m;
+    message.data[0] = static_cast<uint8_t>(raw);
+    message.data[1] = static_cast<uint8_t>(raw >> 8);
+    message.data[2] = 65; // Temp = 25
+    return message;
 }
 
 std::string ReadFile(const std::filesystem::path& p)
 {
-    std::ifstream in(p);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    std::ifstream file(p);
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
 }
 
 } // namespace
@@ -85,20 +85,20 @@ TEST_CASE("condition_holds: every operator")
 TEST_CASE("state: off when disabled, armed while waiting, triggered while the conditions hold")
 {
     const Setup setup = MakeSetup();
-    ConditionalLogging cl;
-    CHECK(ConditionalLoggingState(cl) == TriggerState::kOff);
+    ConditionalLogging logging;
+    CHECK(ConditionalLoggingState(logging) == TriggerState::kOff);
     CHECK(std::string(TriggerStateLabel(TriggerState::kOff)).empty());
     ConditionalLoggingConfig cfg{.enabled = true};
     cfg.conditions.push_back({.signal = Signal(setup, "Speed"), .op = ConditionOp::kGreater, .threshold = 50.0});
-    ConditionalLoggingApply(cl, cfg);
-    CHECK(ConditionalLoggingState(cl) == TriggerState::kArmed);
+    ConditionalLoggingApply(logging, cfg);
+    CHECK(ConditionalLoggingState(logging) == TriggerState::kArmed);
     CHECK(TriggerStateLabel(TriggerState::kArmed) == std::string("Armed: waiting for trigger"));
     const auto now = std::chrono::steady_clock::now();
-    ConditionalLoggingProcess(cl, setup, Frame(60.0, 1.0), now);
-    CHECK(ConditionalLoggingState(cl) == TriggerState::kTriggered);
+    ConditionalLoggingProcess(logging, setup, Frame(60.0, 1.0), now);
+    CHECK(ConditionalLoggingState(logging) == TriggerState::kTriggered);
     CHECK(TriggerStateLabel(TriggerState::kTriggered) == std::string("Triggered: logging"));
-    ConditionalLoggingProcess(cl, setup, Frame(10.0, 2.0), now);
-    CHECK(ConditionalLoggingState(cl) == TriggerState::kArmed);
+    ConditionalLoggingProcess(logging, setup, Frame(10.0, 2.0), now);
+    CHECK(ConditionalLoggingState(logging) == TriggerState::kArmed);
 }
 
 TEST_CASE("conditions_met: AND needs every value, OR any; no conditions never")
@@ -122,30 +122,30 @@ TEST_CASE("CSV: opened on the rising edge with header + pre-buffer, closed on th
     const auto path = std::filesystem::temp_directory_path() / ("kraken_cl_" + std::to_string(getpid()) + ".csv");
     std::filesystem::remove(path);
 
-    ConditionalLogging cl;
-    ConditionalLoggingApply(cl, {.enabled = true,
+    ConditionalLogging logging;
+    ConditionalLoggingApply(logging, {.enabled = true,
                                    .conditions = {{speed, ConditionOp::kGreater, 10.0}},
                                    .log_signals = {speed},
                                    .log_file_path = path.string()});
     const auto now = std::chrono::steady_clock::now();
-    ConditionalLoggingProcess(cl, setup, Frame(5.0, 1.0), now);
-    CHECK_FALSE(cl.condition_met);
-    CHECK(cl.values.at(speed) == doctest::Approx(5.0));
-    CHECK(cl.pre_buffer.size() == 1);
+    ConditionalLoggingProcess(logging, setup, Frame(5.0, 1.0), now);
+    CHECK_FALSE(logging.condition_met);
+    CHECK(logging.values.at(speed) == doctest::Approx(5.0));
+    CHECK(logging.pre_buffer.size() == 1);
     CHECK_FALSE(std::filesystem::exists(path));
 
-    ConditionalLoggingProcess(cl, setup, Frame(20.0, 2.0), now);
-    CHECK(cl.condition_met);
-    ConditionalLoggingProcess(cl, setup, Frame(30.0, 2.5), now);
-    ConditionalLoggingProcess(cl, setup, Frame(5.0, 3.0), now); // falling edge: this row is not logged
-    CHECK_FALSE(cl.condition_met);
-    CHECK_FALSE(cl.file.is_open());
+    ConditionalLoggingProcess(logging, setup, Frame(20.0, 2.0), now);
+    CHECK(logging.condition_met);
+    ConditionalLoggingProcess(logging, setup, Frame(30.0, 2.5), now);
+    ConditionalLoggingProcess(logging, setup, Frame(5.0, 3.0), now); // falling edge: this row is not logged
+    CHECK_FALSE(logging.condition_met);
+    CHECK_FALSE(logging.file.is_open());
     CHECK(ReadFile(path) == "Timestamp,Speed [km/h]\n1.000000,5\n2.000000,20\n2.500000,30\n");
 
     // Pre-buffer keeps 5 s: the 3.0 s sample is older than 9.0 - 5 and dropped.
-    ConditionalLoggingProcess(cl, setup, Frame(40.0, 9.0), now);
-    CHECK(cl.condition_met);
-    ConditionalLoggingApply(cl, {}); // disable closes and flushes
+    ConditionalLoggingProcess(logging, setup, Frame(40.0, 9.0), now);
+    CHECK(logging.condition_met);
+    ConditionalLoggingApply(logging, {}); // disable closes and flushes
     CHECK(ReadFile(path) == "Timestamp,Speed [km/h]\n1.000000,5\n2.000000,20\n2.500000,30\n9.000000,40\n");
     std::filesystem::remove(path);
 }
@@ -154,66 +154,66 @@ TEST_CASE("stale values drop after 1.5 s and re-evaluate; unknown frames are ign
 {
     const Setup setup = MakeSetup();
     const CanDbSignal* speed = Signal(setup, "Speed");
-    ConditionalLogging cl;
-    ConditionalLoggingApply(cl, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0}}});
-    const auto t0 = std::chrono::steady_clock::now();
-    ConditionalLoggingProcess(cl, setup, BusMessage{.id = 0x7FF}, t0); // not in the DBC
-    CHECK(cl.values.empty());
-    ConditionalLoggingProcess(cl, setup, Frame(20.0, 1.0), t0);
-    CHECK(cl.condition_met);
-    CHECK_FALSE(ConditionalLoggingTimeout(cl, t0 + std::chrono::milliseconds(1000)));
-    CHECK(cl.condition_met);
-    CHECK(ConditionalLoggingTimeout(cl, t0 + std::chrono::milliseconds(1600)));
-    CHECK_FALSE(cl.condition_met);
-    CHECK(cl.values.empty());
+    ConditionalLogging logging;
+    ConditionalLoggingApply(logging, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0}}});
+    const auto start_time = std::chrono::steady_clock::now();
+    ConditionalLoggingProcess(logging, setup, BusMessage{.id = 0x7FF}, start_time); // not in the DBC
+    CHECK(logging.values.empty());
+    ConditionalLoggingProcess(logging, setup, Frame(20.0, 1.0), start_time);
+    CHECK(logging.condition_met);
+    CHECK_FALSE(ConditionalLoggingTimeout(logging, start_time + std::chrono::milliseconds(1000)));
+    CHECK(logging.condition_met);
+    CHECK(ConditionalLoggingTimeout(logging, start_time + std::chrono::milliseconds(1600)));
+    CHECK_FALSE(logging.condition_met);
+    CHECK(logging.values.empty());
 }
 
 TEST_CASE("prune drops conditions and columns whose signals left the setup")
 {
     const Setup setup = MakeSetup();
     const CanDbSignal* speed = Signal(setup, "Speed");
-    ConditionalLogging cl;
-    ConditionalLoggingApply(cl, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0}}, .log_signals = {speed}});
-    ConditionalLoggingProcess(cl, setup, Frame(20.0, 1.0), std::chrono::steady_clock::now());
-    CHECK(cl.condition_met);
-    ConditionalLoggingPrune(cl, setup); // same setup: nothing changes
-    CHECK(cl.config.conditions.size() == 1);
-    CHECK(cl.condition_met);
-    ConditionalLoggingPrune(cl, Setup{}); // new workspace: everything gone
-    CHECK(cl.config.conditions.empty());
-    CHECK(cl.config.log_signals.empty());
-    CHECK(cl.values.empty());
-    CHECK_FALSE(cl.condition_met);
+    ConditionalLogging logging;
+    ConditionalLoggingApply(logging, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0}}, .log_signals = {speed}});
+    ConditionalLoggingProcess(logging, setup, Frame(20.0, 1.0), std::chrono::steady_clock::now());
+    CHECK(logging.condition_met);
+    ConditionalLoggingPrune(logging, setup); // same setup: nothing changes
+    CHECK(logging.config.conditions.size() == 1);
+    CHECK(logging.condition_met);
+    ConditionalLoggingPrune(logging, Setup{}); // new workspace: everything gone
+    CHECK(logging.config.conditions.empty());
+    CHECK(logging.config.log_signals.empty());
+    CHECK(logging.values.empty());
+    CHECK_FALSE(logging.condition_met);
 }
 
 TEST_CASE("a condition bound to an interface only triggers on frames from it")
 {
     const Setup setup = MakeSetup();
     const CanDbSignal* speed = Signal(setup, "Speed");
-    ConditionalLogging cl;
-    ConditionalLoggingApply(cl, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0, 2}}});
+    ConditionalLogging logging;
+    ConditionalLoggingApply(logging, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0, 2}}});
     const auto now = std::chrono::steady_clock::now();
-    BusMessage m = Frame(20.0, 1.0);
-    m.iface = 1;
-    ConditionalLoggingProcess(cl, setup, m, now);
-    CHECK_FALSE(cl.condition_met); // same message, other interface
-    m.iface = 2;
-    ConditionalLoggingProcess(cl, setup, m, now);
-    CHECK(cl.condition_met);
-    m = Frame(5.0, 2.0);
-    m.iface = 1;
-    ConditionalLoggingProcess(cl, setup, m, now);
-    CHECK(cl.condition_met); // iface 2 still holds 20
-    CHECK(cl.values.at(speed) == doctest::Approx(5.0));
+    BusMessage message = Frame(20.0, 1.0);
+    message.iface = 1;
+    ConditionalLoggingProcess(logging, setup, message, now);
+    CHECK_FALSE(logging.condition_met); // same message, other interface
+    message.iface = 2;
+    ConditionalLoggingProcess(logging, setup, message, now);
+    CHECK(logging.condition_met);
+    message = Frame(5.0, 2.0);
+    message.iface = 1;
+    ConditionalLoggingProcess(logging, setup, message, now);
+    CHECK(logging.condition_met); // iface 2 still holds 20
+    CHECK(logging.values.at(speed) == doctest::Approx(5.0));
 
     // Any (the default) takes the latest value from every interface.
     ConditionalLogging any;
     ConditionalLoggingApply(any, {.enabled = true, .conditions = {{speed, ConditionOp::kGreater, 10.0}}});
-    m = Frame(20.0, 1.0);
-    m.iface = 1;
-    ConditionalLoggingProcess(any, setup, m, now);
+    message = Frame(20.0, 1.0);
+    message.iface = 1;
+    ConditionalLoggingProcess(any, setup, message, now);
     CHECK(any.condition_met);
-    CHECK(ConditionalLoggingTimeout(cl, now + std::chrono::milliseconds(1600)));
-    CHECK(cl.iface_values.empty());
-    CHECK_FALSE(cl.condition_met);
+    CHECK(ConditionalLoggingTimeout(logging, now + std::chrono::milliseconds(1600)));
+    CHECK(logging.iface_values.empty());
+    CHECK_FALSE(logging.condition_met);
 }

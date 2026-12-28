@@ -38,9 +38,9 @@
 namespace
 {
 
-void Resolve(WatchWindow& w, const Setup& setup)
+void Resolve(WatchWindow& watch_window, const Setup& setup)
 {
-    for (WatchItem& item : w.items)
+    for (WatchItem& item : watch_window.items)
     {
         item.msg = nullptr;
         item.sig = nullptr;
@@ -76,7 +76,7 @@ std::string ValueText(const WatchItem& item)
 }
 
 // "Add signal..." combo: the fuzzy finder over every CAN signal of the setup.
-void DrawAddCombo(App& app, WatchWindow& w)
+void DrawAddCombo(App& app, WatchWindow& watch_window)
 {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
     if (!ImGui::BeginCombo("##add", "Add signal...", ImGuiComboFlags_HeightLarge))
@@ -86,16 +86,16 @@ void DrawAddCombo(App& app, WatchWindow& w)
     const bool appearing = ImGui::IsWindowAppearing();
     if (appearing)
     {
-        w.search.clear();
+        watch_window.search.clear();
     }
-    const SignalEntry* hit = SignalSearchInput(w.picker, app.setup, "Filter...", w.search, appearing, &app.signal_seen);
-    for (int row = 0; row < static_cast<int>(w.picker.hits.size()); ++row)
+    const SignalEntry* hit = SignalSearchInput(watch_window.picker, app.setup, "Filter...", watch_window.search, appearing, &app.signal_seen);
+    for (int row = 0; row < static_cast<int>(watch_window.picker.hits.size()); ++row)
     {
-        const SignalEntry& e = w.picker.entries[static_cast<std::size_t>(w.picker.hits[static_cast<std::size_t>(row)].entry)];
+        const SignalEntry& e = watch_window.picker.entries[static_cast<std::size_t>(watch_window.picker.hits[static_cast<std::size_t>(row)].entry)];
         ImGui::PushID(row);
         const std::string label = std::format("{}  ({})", e.label, app.setup.networks[e.network].name);
         // The combo stays open: several signals in one go.
-        if (ImGui::Selectable(label.c_str(), !w.search.empty() && row == w.picker.selected, ImGuiSelectableFlags_NoAutoClosePopups))
+        if (ImGui::Selectable(label.c_str(), !watch_window.search.empty() && row == watch_window.picker.selected, ImGuiSelectableFlags_NoAutoClosePopups))
         {
             hit = &e;
         }
@@ -103,32 +103,32 @@ void DrawAddCombo(App& app, WatchWindow& w)
     }
     if (hit != nullptr)
     {
-        WatchAdd(w, app.setup, *hit);
+        WatchAdd(watch_window, app.setup, *hit);
     }
     ImGui::EndCombo();
 }
 
 } // namespace
 
-bool WatchAdd(WatchWindow& w, const Setup& setup, const SignalEntry& entry)
+bool WatchAdd(WatchWindow& watch_window, const Setup& setup, const SignalEntry& entry)
 {
     if (entry.can_sig == nullptr || entry.network >= setup.networks.size())
     {
         return false;
     }
     const std::string& network = setup.networks[entry.network].name;
-    if (std::ranges::any_of(w.items, [&](const WatchItem& i)
-                            { return i.network == network && i.raw_id == entry.raw_id && i.signal == entry.can_sig->name; }))
+    if (std::ranges::any_of(watch_window.items, [&](const WatchItem& watch_item)
+                            { return watch_item.network == network && watch_item.raw_id == entry.raw_id && watch_item.signal == entry.can_sig->name; }))
     {
         return false;
     }
-    w.items.push_back({.network = network, .raw_id = entry.raw_id, .signal = entry.can_sig->name, .msg = entry.can_msg, .sig = entry.can_sig});
+    watch_window.items.push_back({.network = network, .raw_id = entry.raw_id, .signal = entry.can_sig->name, .msg = entry.can_msg, .sig = entry.can_sig});
     return true;
 }
 
-void WatchReset(WatchWindow& w)
+void WatchReset(WatchWindow& watch_window)
 {
-    for (WatchItem& item : w.items)
+    for (WatchItem& item : watch_window.items)
     {
         item.has_value = false;
         item.changed = false;
@@ -136,39 +136,39 @@ void WatchReset(WatchWindow& w)
     }
 }
 
-void WatchIngest(WatchWindow& w, const Setup& setup, const Trace& trace)
+void WatchIngest(WatchWindow& watch_window, const Setup& setup, const Trace& trace)
 {
-    if (w.trace_clears != trace.clears)
+    if (watch_window.trace_clears != trace.clears)
     {
-        w.trace_clears = trace.clears;
-        WatchReset(w);
+        watch_window.trace_clears = trace.clears;
+        WatchReset(watch_window);
     }
-    if (w.setup_generation != setup.generation)
+    if (watch_window.setup_generation != setup.generation)
     {
-        w.setup_generation = setup.generation;
-        Resolve(w, setup);
+        watch_window.setup_generation = setup.generation;
+        Resolve(watch_window, setup);
     }
-    const uint64_t first = trace.file.empty() ? std::max(w.next_index, trace.begin) : trace.end; // a file view is not live
-    w.next_index = trace.end;
-    if (w.items.empty())
+    const uint64_t first = trace.file.empty() ? std::max(watch_window.next_index, trace.begin) : trace.end; // a file view is not live
+    watch_window.next_index = trace.end;
+    if (watch_window.items.empty())
     {
         return;
     }
     for (uint64_t i = first; i < trace.end; ++i)
     {
-        const BusMessage& m = TraceAt(trace, i);
-        const CanDbMessage* msg = m.type == BusType::kCan && m.errors == 0 ? SetupFindCanMessage(setup, m) : nullptr;
+        const BusMessage& message = TraceAt(trace, i);
+        const CanDbMessage* msg = message.type == BusType::kCan && message.errors == 0 ? SetupFindCanMessage(setup, message) : nullptr;
         if (msg == nullptr)
         {
             continue;
         }
-        for (WatchItem& item : w.items)
+        for (WatchItem& item : watch_window.items)
         {
-            if (item.msg != msg || !CanSignalPresent(*msg, *item.sig, m))
+            if (item.msg != msg || !CanSignalPresent(*msg, *item.sig, message))
             {
                 continue;
             }
-            const uint64_t raw = CanSignalExtractRaw(*item.sig, m);
+            const uint64_t raw = CanSignalExtractRaw(*item.sig, message);
             const double value = CanSignalRawToPhysical(*item.sig, raw);
             item.changed = item.has_value && raw != item.raw;
             item.min = item.has_value ? std::min(item.min, value) : value;
@@ -181,45 +181,45 @@ void WatchIngest(WatchWindow& w, const Setup& setup, const Trace& trace)
     }
 }
 
-void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& w)
+void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& watch_window)
 {
     const WorkspaceTab* current = WorkspaceCurrent(app.workspace);
-    if (!w.open || current == nullptr || current->uid != tab.uid)
+    if (!watch_window.open || current == nullptr || current->uid != tab.uid)
     {
         return;
     }
-    const float px = ImGui::GetFontSize() / 15.0f;
-    ImGui::SetNextWindowSize(ImVec2(560.0f * px, 320.0f * px), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin(WorkspaceWindowName(tab, "Watch").c_str(), &w.open))
+    const float ui_scale = ImGui::GetFontSize() / 15.0f;
+    ImGui::SetNextWindowSize(ImVec2(560.0f * ui_scale, 320.0f * ui_scale), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin(WorkspaceWindowName(tab, "Watch").c_str(), &watch_window.open))
     {
-        DrawAddCombo(app, w);
+        DrawAddCombo(app, watch_window);
         ImGui::SameLine();
         if (ImGui::Button("Reset"))
         {
-            WatchReset(w);
+            WatchReset(watch_window);
         }
         ImGui::SetItemTooltip("Forget the values, min / max and counts");
-        if (w.items.empty())
+        if (watch_window.items.empty())
         {
             ImGui::TextDisabled("No signals: add the ones to keep an eye on.");
         }
         constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY
                                           | ImGuiTableFlags_Resizable;
-        if (!w.items.empty() && ImGui::BeginTable("##watch", 6, kFlags))
+        if (!watch_window.items.empty() && ImGui::BeginTable("##watch", 6, kFlags))
         {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Signal", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 130.0f * px);
-            ImGui::TableSetupColumn("Unit", ImGuiTableColumnFlags_WidthFixed, 50.0f * px);
-            ImGui::TableSetupColumn("Min", ImGuiTableColumnFlags_WidthFixed, 80.0f * px);
-            ImGui::TableSetupColumn("Max", ImGuiTableColumnFlags_WidthFixed, 80.0f * px);
-            ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, 70.0f * px);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 130.0f * ui_scale);
+            ImGui::TableSetupColumn("Unit", ImGuiTableColumnFlags_WidthFixed, 50.0f * ui_scale);
+            ImGui::TableSetupColumn("Min", ImGuiTableColumnFlags_WidthFixed, 80.0f * ui_scale);
+            ImGui::TableSetupColumn("Max", ImGuiTableColumnFlags_WidthFixed, 80.0f * ui_scale);
+            ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, 70.0f * ui_scale);
             ImGui::TableHeadersRow();
             std::size_t remove = SIZE_MAX;
             std::pair<std::size_t, std::size_t> swap{SIZE_MAX, SIZE_MAX};
-            for (std::size_t i = 0; i < w.items.size(); ++i)
+            for (std::size_t i = 0; i < watch_window.items.size(); ++i)
             {
-                const WatchItem& item = w.items[i];
+                const WatchItem& item = watch_window.items[i];
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
@@ -255,7 +255,7 @@ void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& w)
                     {
                         swap = {i, i - 1};
                     }
-                    if (ImGui::MenuItem("Move down", nullptr, false, i + 1 < w.items.size()))
+                    if (ImGui::MenuItem("Move down", nullptr, false, i + 1 < watch_window.items.size()))
                     {
                         swap = {i, i + 1};
                     }
@@ -293,11 +293,11 @@ void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& w)
             }
             if (remove != SIZE_MAX)
             {
-                w.items.erase(w.items.begin() + static_cast<std::ptrdiff_t>(remove));
+                watch_window.items.erase(watch_window.items.begin() + static_cast<std::ptrdiff_t>(remove));
             }
             if (swap.first != SIZE_MAX)
             {
-                std::swap(w.items[swap.first], w.items[swap.second]);
+                std::swap(watch_window.items[swap.first], watch_window.items[swap.second]);
             }
             ImGui::EndTable();
         }
@@ -305,23 +305,23 @@ void DrawWatchWindow(App& app, const WorkspaceTab& tab, WatchWindow& w)
     ImGui::End();
 }
 
-void WatchSaveXml(const WatchWindow& w, pugi::xml_node el)
+void WatchSaveXml(const WatchWindow& watch_window, pugi::xml_node el)
 {
-    for (const WatchItem& item : w.items)
+    for (const WatchItem& item : watch_window.items)
     {
-        pugi::xml_node n = el.append_child("signal");
-        n.append_attribute("network") = item.network.c_str();
-        n.append_attribute("id") = item.raw_id;
-        n.append_attribute("signal") = item.signal.c_str();
+        pugi::xml_node element = el.append_child("signal");
+        element.append_attribute("network") = item.network.c_str();
+        element.append_attribute("id") = item.raw_id;
+        element.append_attribute("signal") = item.signal.c_str();
     }
 }
 
-void WatchLoadXml(WatchWindow& w, pugi::xml_node el)
+void WatchLoadXml(WatchWindow& watch_window, pugi::xml_node el)
 {
-    w.items.clear();
-    w.setup_generation = UINT64_MAX;
-    for (const pugi::xml_node n : el.children("signal"))
+    watch_window.items.clear();
+    watch_window.setup_generation = UINT64_MAX;
+    for (const pugi::xml_node element : el.children("signal"))
     {
-        w.items.push_back({.network = n.attribute("network").as_string(), .raw_id = n.attribute("id").as_uint(), .signal = n.attribute("signal").as_string()});
+        watch_window.items.push_back({.network = element.attribute("network").as_string(), .raw_id = element.attribute("id").as_uint(), .signal = element.attribute("signal").as_string()});
     }
 }

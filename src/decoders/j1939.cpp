@@ -31,9 +31,9 @@ namespace
 // BAM and RTS sessions from the same SA stay apart.
 [[nodiscard]] uint64_t TpSessionKey(const BusMessage& frame) noexcept
 {
-    const uint8_t sa = frame.id & 0xFF;
-    const uint8_t da = (frame.id >> 8) & 0xFF;
-    uint32_t key32 = (static_cast<uint32_t>(sa) << 8) | da;
+    const uint8_t source_address = frame.id & 0xFF;
+    const uint8_t destination_address = (frame.id >> 8) & 0xFF;
+    uint32_t key32 = (static_cast<uint32_t>(source_address) << 8) | destination_address;
     if (HasFlag(frame, bus_flag::kTx))
     {
         key32 |= 0x10000u;
@@ -54,7 +54,7 @@ void FillHeaderMetadata(ProtocolMessage& out, uint32_t id)
 
 } // namespace
 
-DecodeStatus J1939Decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessage& out)
+DecodeStatus J1939Decode(J1939Decoder& j1939_decoder, const BusMessage& frame, ProtocolMessage& out)
 {
     if (IsErrorFrame(frame) || HasFlag(frame, bus_flag::kRtr) || !HasFlag(frame, bus_flag::kExtended))
     {
@@ -77,78 +77,78 @@ DecodeStatus J1939Decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessa
 
         if (control == 32 || control == 16) // BAM (32) or RTS (16)
         {
-            auto& s = d.sessions[key];
-            s.pgn = b[5] | (static_cast<uint32_t>(b[6]) << 8) | (static_cast<uint32_t>(b[7]) << 16);
-            s.expected_size = b[1] | (b[2] << 8);
-            s.expected_packets = b[3];
-            s.received_packets = 0;
-            s.data.clear();
-            s.frames.assign(1, frame);
+            auto& session = j1939_decoder.sessions[key];
+            session.pgn = b[5] | (static_cast<uint32_t>(b[6]) << 8) | (static_cast<uint32_t>(b[7]) << 16);
+            session.expected_size = b[1] | (b[2] << 8);
+            session.expected_packets = b[3];
+            session.received_packets = 0;
+            session.data.clear();
+            session.frames.assign(1, frame);
             return DecodeStatus::kConsumed;
         }
 
         // CTS (17), End of Message Ack (19), Connection Abort (255)
         if (control == 255)
         {
-            d.sessions.erase(key);
+            j1939_decoder.sessions.erase(key);
         }
-        return d.sessions.contains(key) ? DecodeStatus::kConsumed : DecodeStatus::kIgnored;
+        return j1939_decoder.sessions.contains(key) ? DecodeStatus::kConsumed : DecodeStatus::kIgnored;
     }
 
     if (pgn == 0x00EB00) // TP.DT
     {
-        const auto it = d.sessions.find(key);
-        if (it == d.sessions.end())
+        const auto it = j1939_decoder.sessions.find(key);
+        if (it == j1939_decoder.sessions.end())
         {
             return DecodeStatus::kIgnored;
         }
-        auto& s = it->second;
+        auto& j1939_session = it->second;
 
         // J1939-21: DT byte 0 = packet number, 1-based
-        if (len < 1 || b[0] != static_cast<uint8_t>(s.received_packets + 1))
+        if (len < 1 || b[0] != static_cast<uint8_t>(j1939_session.received_packets + 1))
         {
-            d.sessions.erase(it);
+            j1939_decoder.sessions.erase(it);
             return DecodeStatus::kIgnored;
         }
 
-        s.received_packets++;
-        s.frames.push_back(frame);
+        j1939_session.received_packets++;
+        j1939_session.frames.push_back(frame);
 
         // Guard against malformed DT frames with DLC < 8
-        for (int i = 1; i < std::min(8, len) && static_cast<int>(s.data.size()) < s.expected_size; ++i)
+        for (int i = 1; i < std::min(8, len) && static_cast<int>(j1939_session.data.size()) < j1939_session.expected_size; ++i)
         {
-            s.data.push_back(b[i]);
+            j1939_session.data.push_back(b[i]);
         }
 
-        if (s.received_packets < s.expected_packets && static_cast<int>(s.data.size()) < s.expected_size)
+        if (j1939_session.received_packets < j1939_session.expected_packets && static_cast<int>(j1939_session.data.size()) < j1939_session.expected_size)
         {
             return DecodeStatus::kConsumed;
         }
 
-        out.ts_ns = s.frames.front().ts_ns;
+        out.ts_ns = j1939_session.frames.front().ts_ns;
         out.protocol = "J1939";
-        out.id = s.pgn;
+        out.id = j1939_session.pgn;
         out.type = MessageType::kRequest;
-        out.name = J1939PgnName(s.pgn);
+        out.name = J1939PgnName(j1939_session.pgn);
         out.description.clear();
-        FillHeaderMetadata(out, s.frames.front().id); // from the TP.CM header frame
-        out.payload = std::move(s.data);
-        out.raw_frames = std::move(s.frames);
-        d.sessions.erase(it);
+        FillHeaderMetadata(out, j1939_session.frames.front().id); // from the TP.CM header frame
+        out.payload = std::move(j1939_session.data);
+        out.raw_frames = std::move(j1939_session.frames);
+        j1939_decoder.sessions.erase(it);
         return DecodeStatus::kCompleted;
     }
 
     // Single-packet PGN
-    const uint8_t sa = id & 0xFF;
-    const uint8_t pf = (id >> 16) & 0xFF;
-    const uint8_t ps = (id >> 8) & 0xFF;
+    const uint8_t source_address = id & 0xFF;
+    const uint8_t pdu_format = (id >> 16) & 0xFF;
+    const uint8_t pdu_specific = (id >> 8) & 0xFF;
 
     // PGNs 0xDA00/0xDB00 (PDU1) are reserved for peer-to-peer diagnostic
     // communication. ISO 15765-4/UDS-on-CAN extended addressing reuses
     // this exact 29-bit ID scheme (e.g. 0x18DAxxyy), so single frames
     // here are UDS traffic, not generic J1939 data - let the UDS decoder
     // have a chance at them instead of swallowing them as J1939.
-    if (pf == 0xDA || pf == 0xDB)
+    if (pdu_format == 0xDA || pdu_format == 0xDB)
     {
         return DecodeStatus::kIgnored;
     }
@@ -160,18 +160,18 @@ DecodeStatus J1939Decode(J1939Decoder& d, const BusMessage& frame, ProtocolMessa
     out.id = pgn;
     out.type = MessageType::kRequest;
     out.name = J1939PgnName(pgn);
-    out.description = (pf < 240)
-        ? std::format("PDU1 (Peer-to-Peer) from SA [0x{:02x}] to DA [0x{:02x}]", sa, ps)
-        : std::format("PDU2 (Broadcast) from SA [0x{:02x}]", sa);
+    out.description = (pdu_format < 240)
+        ? std::format("PDU1 (Peer-to-Peer) from SA [0x{:02x}] to DA [0x{:02x}]", source_address, pdu_specific)
+        : std::format("PDU2 (Broadcast) from SA [0x{:02x}]", source_address);
     FillHeaderMetadata(out, id);
     return DecodeStatus::kCompleted;
 }
 
 uint32_t J1939Pgn(uint32_t id) noexcept
 {
-    const uint32_t pf = (id >> 16) & 0xFF;
+    const uint32_t pdu_format = (id >> 16) & 0xFF;
     uint32_t pgn = (id >> 8) & 0x3FF00; // EDP, DP and PF
-    if (pf >= 240)
+    if (pdu_format >= 240)
     {
         pgn |= (id >> 8) & 0xFF; // PDU2: PS is a group extension
     }
