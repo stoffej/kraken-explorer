@@ -62,9 +62,8 @@ struct IconAtlasPixels
 // CPU part, testable without a GL context. scale is 1 or 2 (glyphs are 16 * scale px).
 IconAtlasPixels IconsRasterize(int scale);
 
-// Uploads the atlas for the current GL context. dpi_scale is the window content scale;
-// anything above 1 rasterises at 2x.
-void IconsInit(float dpi_scale);
+// Uploads an atlas from IconsRasterize for the current GL context.
+void IconsInit(const IconAtlasPixels& icon_atlas_pixels);
 void IconsShutdown();
 
 // Draw helpers, size in logical pixels (0 = current font size), tinted with ImGuiCol_Text.

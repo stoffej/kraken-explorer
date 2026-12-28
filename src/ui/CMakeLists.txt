@@ -8,14 +8,15 @@ target_link_libraries(kraken_ui PUBLIC kraken_decoders) # ui/trace_window.cpp: U
 target_link_libraries(kraken_ui PUBLIC kraken_core kraken_tasks kraken_setup)
 target_link_libraries(kraken_ui PUBLIC kraken_drivers) # ui/setup_dialog.cpp: ifaces_find, ifaces_default_setup
 
-# Fonts are embedded with imgui's binary_to_compressed_c (stb-compressed, u32 arrays).
+# Fonts are embedded with imgui's binary_to_compressed_c, uncompressed (u32 arrays): the atlas reads
+# them in place, where the compressed form cost ~2 ms of inflating at every start (+0.3 MB binary).
 add_executable(binary_to_compressed_c ${imgui_SOURCE_DIR}/misc/fonts/binary_to_compressed_c.cpp)
 set(font_dir ${CMAKE_SOURCE_DIR}/src/assets/fonts)
 set(font_out ${CMAKE_CURRENT_BINARY_DIR}/fonts)
 foreach(font NotoSans NotoSansMono)
     add_custom_command(OUTPUT ${font_out}/${font}.h
         COMMAND ${CMAKE_COMMAND} -E make_directory ${font_out}
-        COMMAND binary_to_compressed_c ${font_dir}/${font}-Regular.ttf ${font} > ${font_out}/${font}.h
+        COMMAND binary_to_compressed_c -nocompress ${font_dir}/${font}-Regular.ttf ${font} > ${font_out}/${font}.h
         DEPENDS binary_to_compressed_c ${font_dir}/${font}-Regular.ttf
         VERBATIM)
     list(APPEND font_headers ${font_out}/${font}.h)

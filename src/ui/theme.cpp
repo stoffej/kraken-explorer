@@ -99,7 +99,9 @@ static const ImFontLoader* SquidLoader()
 ThemeFonts ThemeLoadFonts(float size_px)
 {
     ImGuiIO& io = ImGui::GetIO();
-    ImFontConfig merge;
+    ImFontConfig plain;
+    plain.FontDataOwnedByAtlas = false; // the embedded arrays, used in place
+    ImFontConfig merge = plain;
     merge.MergeMode = true;
     const auto add_squid = [&]
     {
@@ -107,11 +109,15 @@ ThemeFonts ThemeLoadFonts(float size_px)
         squid.FontLoader = SquidLoader();
         io.Fonts->AddFont(&squid);
     };
-    ImFont* ui = io.Fonts->AddFontFromMemoryCompressedTTF(NotoSans_compressed_data, NotoSans_compressed_size, size_px);
+    const auto add_ttf = [&](const unsigned char* data, unsigned int size, ImFontConfig config)
+    {
+        return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), static_cast<int>(size), size_px, &config);
+    };
+    ImFont* ui = add_ttf(NotoSans_data, NotoSans_size, plain);
     // Noto Sans has no math operators (≈ U+2248 ...): Noto Sans Mono fills in what it lacks.
-    io.Fonts->AddFontFromMemoryCompressedTTF(NotoSansMono_compressed_data, NotoSansMono_compressed_size, size_px, &merge);
+    add_ttf(NotoSansMono_data, NotoSansMono_size, merge);
     add_squid();
-    ImFont* mono = io.Fonts->AddFontFromMemoryCompressedTTF(NotoSansMono_compressed_data, NotoSansMono_compressed_size, size_px);
+    ImFont* mono = add_ttf(NotoSansMono_data, NotoSansMono_size, plain);
     add_squid();
     return {.ui = ui, .mono = mono};
 }
@@ -405,22 +411,31 @@ bool ThemeAppIcon(std::vector<unsigned char>& rgba, int size)
     return RasterizeLogo(rgba, size, false);
 }
 
-void ThemeLogoInit(GLFWwindow* window, int size)
+ThemeLogoPixels ThemeRasterizeLogos(int size)
 {
-    std::vector<unsigned char> rgba;
-    if (!ThemeAppIcon(rgba, size))
+    ThemeLogoPixels logos{.size = size};
+    if (!RasterizeLogo(logos.still, size, false) || !RasterizeLogo(logos.waving, size, true)
+        || !RasterizeLogo(logos.window_icon, kThemeWindowIconSize, false))
+    {
+        return {};
+    }
+    return logos;
+}
+
+void ThemeLogoInit(GLFWwindow* window, const ThemeLogoPixels& logos)
+{
+    if (logos.size == 0)
     {
         return;
     }
 #ifndef __APPLE__ // macOS windows have no icon: the Dock shows the .app's icns
-    const GLFWimage image{size, size, rgba.data()};
+    const GLFWimage image{kThemeWindowIconSize, kThemeWindowIconSize, const_cast<unsigned char*>(logos.window_icon.data())};
     glfwSetWindowIcon(window, 1, &image);
 #else
     (void)window;
 #endif
-    g_logo = UploadLogoTexture(rgba, size);
-    RasterizeLogo(rgba, size, true);
-    g_logo_wave = UploadLogoTexture(rgba, size);
+    g_logo = UploadLogoTexture(logos.still, logos.size);
+    g_logo_wave = UploadLogoTexture(logos.waving, logos.size);
 }
 
 namespace

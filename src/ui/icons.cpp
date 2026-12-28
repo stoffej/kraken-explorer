@@ -94,9 +94,8 @@ IconAtlasPixels IconsRasterize(int scale)
     return atlas;
 }
 
-void IconsInit(float dpi_scale)
+void IconsInit(const IconAtlasPixels& icon_atlas_pixels)
 {
-    const IconAtlasPixels icon_atlas_pixels = IconsRasterize(dpi_scale > 1.0f ? 2 : 1);
     g_atlas.cols = icon_atlas_pixels.width / icon_atlas_pixels.cell;
     g_atlas.rows = icon_atlas_pixels.height / icon_atlas_pixels.cell;
 

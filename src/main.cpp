@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <future>
 #include <thread>
 #include <vector>
 
@@ -293,6 +294,13 @@ int main(int argc, char** argv)
         }
     }
 
+    // Startup work that needs no window runs while glfwCreateWindow waits for the GPU driver
+    // (~60 ms on Linux): the OS theme query (a gdbus / defaults subprocess), rasterising icons and
+    // logo, and the interface scan below. Only the GL uploads wait for the window.
+    std::future<bool> os_dark = std::async(std::launch::async, ThemeOsPrefersDark);
+    std::future<IconAtlasPixels> icon_pixels = std::async(std::launch::async, IconsRasterize, 2); // 2x cells: sharp at font scales up to 175 %
+    std::future<ThemeLogoPixels> logo_pixels = std::async(std::launch::async, ThemeRasterizeLogos, 256); // also the About logo, ~10x font size
+
     glfwSetErrorCallback([](int code, const char* desc) { std::fprintf(stderr, "GLFW error %d: %s\n", code, desc); });
     // GLFW cannot place windows on Wayland, so imgui_impl_glfw turns multi-viewports off there.
     // Prefer X11 (XWayland) whenever an X display exists so floating docks become OS windows.
@@ -309,19 +317,6 @@ int main(int argc, char** argv)
     {
         return 1;
     }
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    GLFWwindow* window = glfwCreateWindow(1280, 800, "Kraken Explorer: Day of the N2K Tentacle " VERSION_STRING " — Deeper than a Peak. Wireshark is stuck in shallow waters.", nullptr, nullptr);
-    if (!window)
-    {
-        glfwTerminate();
-        return 1;
-    }
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
-
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImPlot::CreateContext();
@@ -336,28 +331,44 @@ int main(int argc, char** argv)
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
     }
     io.IniFilename = nullptr; // settings_init/settings_save handle the ini under $XDG_CONFIG_HOME
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
-    ImGui_ImplOpenGL3_Init("#version 330");
-    float dpi_scale = 1.0f;
-    glfwGetWindowContentScale(window, &dpi_scale, nullptr);
-#ifdef __APPLE__
-    // macOS sizes windows in points and ImGui renders at the framebuffer scale (2 on Retina), so
-    // sizes stay unscaled there; only the icon atlas uses the content scale, for sharp cells.
-    const float layout_scale = 1.0f;
-#else
-    const float layout_scale = dpi_scale;
-#endif
-    IconsInit(std::max(dpi_scale, 2.0f)); // 2x cells: stay sharp at font scales up to 175 %
-    ThemeLogoInit(window, 256); // also the About logo, drawn at ~10x font size
 
     App app;
     io.UserData = &app;
-    glfwSetDropCallback(window, DbcDropCallback);
     app.tasks.wake = WakeMainLoop; // RX threads and posted tasks end glfwWaitEventsTimeout at once
     SettingsInit(app); // before the interfaces: CANblaster, recording folder, tabs + layout
+    std::thread interfaces([&app] { AppInitInterfaces(app); }); // touches nothing the window setup does
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    GLFWwindow* window = glfwCreateWindow(1280, 800, "Kraken Explorer: Day of the N2K Tentacle " VERSION_STRING " — Deeper than a Peak. Wireshark is stuck in shallow waters.", nullptr, nullptr);
+    if (!window)
+    {
+        interfaces.join();
+        glfwTerminate();
+        return 1;
+    }
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
+
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 330");
+#ifdef __APPLE__
+    // macOS sizes windows in points and ImGui renders at the framebuffer scale (2 on Retina), so
+    // sizes stay unscaled there.
+    const float layout_scale = 1.0f;
+#else
+    float layout_scale = 1.0f;
+    glfwGetWindowContentScale(window, &layout_scale, nullptr);
+#endif
+    IconsInit(icon_pixels.get());
+    ThemeLogoInit(window, logo_pixels.get());
+    glfwSetDropCallback(window, DbcDropCallback);
+    app.settings.os_dark = os_dark.get();
     SettingsApplyTheme(app);
     app.fonts = ThemeLoadFonts(15.0f * layout_scale); // ui/font_scale multiplies it via style.FontScaleMain;
-    AppInitInterfaces(app);
+    interfaces.join();
     UpdaterInit(app.updater, app.settings.update_check && smoke_frames < 0); // a smoke run asks nobody
     RestApi api;
     if (api_port > 0)

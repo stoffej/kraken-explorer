@@ -266,7 +266,6 @@ void SettingsInit(App& app)
     handler.UserData = &app;
     ImGui::AddSettingsHandler(&handler);
 
-    app.settings.os_dark = ThemeOsPrefersDark();
     const std::filesystem::path dir = ConfigDir();
     std::error_code ec;
     if (dir.empty() || (std::filesystem::create_directories(dir, ec), ec))

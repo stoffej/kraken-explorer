@@ -65,10 +65,19 @@ enum class ThemeText
 // fails to parse.
 bool ThemeAppIcon(std::vector<unsigned char>& rgba, int size = 64);
 
-// The kraken logo as a GL texture (size px square) and as the window icon (X11/XWayland; Wayland
-// ignores it, the .desktop file applies instead); needs a current GL context. ThemeLogo() draws
-// it as an ImGui item, or an empty item of the same size before init (headless tests).
-void ThemeLogoInit(GLFWwindow* window, int size);
+// The kraken logo, still and waving, rasterised size x size, and the window icon at
+// kThemeWindowIconSize (any thread; empty if the SVG fails).
+inline constexpr int kThemeWindowIconSize = 64; // what taskbars show; 256 px costs X11 a 512 KB property
+struct ThemeLogoPixels
+{
+    int size = 0;
+    std::vector<unsigned char> still, waving, window_icon;
+};
+ThemeLogoPixels ThemeRasterizeLogos(int size);
+// The logo as GL textures and as the window icon (X11/XWayland; Wayland ignores it, the .desktop
+// file applies instead); needs a current GL context. ThemeLogo() draws it as an ImGui item, or an
+// empty item of the same size before init (headless tests).
+void ThemeLogoInit(GLFWwindow* window, const ThemeLogoPixels& logos);
 void ThemeLogo(float size);
 // The same picture waving hello: its right tentacle tilted out, two motion strokes at the tip (a still,
 // drawn a little smaller in the same square to make room for them).
