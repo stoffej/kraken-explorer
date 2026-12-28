@@ -56,9 +56,9 @@ TEST_CASE("default layout of createTraceWindow, one dockspace per tab")
     // Graph on the right, Trace on top of the left column, one tabbed node (Log, Generator, Message,
     // Python) under it, CAN Status in full column width at the bottom.
     CHECK(graph->DockNode->Pos.x > trace->DockNode->Pos.x);
-    // Size to fit: the left column is as wide as CAN Status needs (capped at 70 % of the viewport).
+    // Size to fit: the left column is as wide as CAN Status needs (capped at 60 % of the viewport).
     REQUIRE(app.can_status.fit_width > 0.0f);
-    CHECK(trace->DockNode->Size.x == doctest::Approx(std::min(app.can_status.fit_width, 1280.0f * 0.7f)).epsilon(0.02));
+    CHECK(trace->DockNode->Size.x == doctest::Approx(std::min(app.can_status.fit_width, 1280.0f * 0.6f)).epsilon(0.02));
     CHECK(graph->DockNode->Size.y == doctest::Approx(trace->DockNode->Size.y + log->DockNode->Size.y + status->DockNode->Size.y).epsilon(0.02)); // + splitters
     CHECK(trace->DockNode->Size.x == doctest::Approx(log->DockNode->Size.x).epsilon(0.01));
     CHECK(status->DockNode->Size.x == doctest::Approx(trace->DockNode->Size.x).epsilon(0.01));

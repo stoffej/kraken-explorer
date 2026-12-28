@@ -1617,6 +1617,8 @@ void DrawGraph(App& app, const WorkspaceTab& tab, GraphState& graph)
         }
         FollowWindow(app, graph); // every view: the statistics use the window in Text / Gauge too
         SyncWithLog(app, tab, graph);
+        // The controls take at most 40 % of the window: in a narrow dock the plot stays visible.
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(ImGui::GetContentRegionAvail().x * 0.4f, FLT_MAX));
         if (ImGui::BeginChild("##side", ImVec2(280.0f * ui_scale, 0.0f), ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
         {
             ImGui::SetNextItemWidth(-FLT_MIN);

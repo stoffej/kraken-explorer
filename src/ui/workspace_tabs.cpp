@@ -324,14 +324,14 @@ WorkspaceTab* DrawWorkspace(App& app)
     }
     ImGui::DockSpaceOverViewport(tab->dockspace, viewport);
     // Size to fit: once CAN Status knows the width of all its columns, the left column of a fresh
-    // default layout takes that width (at most 70 % of the viewport), Graph the rest.
+    // default layout takes that width (at most 60 % of the viewport: Graph keeps room to plot), Graph the rest.
     if (tab->column_node != 0 && app.can_status.fit_width > 0.0f)
     {
         ImGuiDockNode* column = ImGui::DockBuilderGetNode(tab->column_node);
         ImGuiDockNode* graph = ImGui::DockBuilderGetNode(tab->graph_node);
         if (column != nullptr && graph != nullptr)
         {
-            const float column_width = std::min(app.can_status.fit_width, viewport->WorkSize.x * 0.7f);
+            const float column_width = std::min(app.can_status.fit_width, viewport->WorkSize.x * 0.6f);
             ImGui::DockBuilderSetNodeSize(tab->column_node, ImVec2(column_width, column->Size.y));
             ImGui::DockBuilderSetNodeSize(tab->graph_node, ImVec2(viewport->WorkSize.x - column_width, graph->Size.y));
         }
