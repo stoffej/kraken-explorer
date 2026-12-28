@@ -74,6 +74,8 @@ struct Recorder
     std::map<uint16_t, int> channels;              // ASC channel per interface, stable across parts
     std::map<uint16_t, uint32_t> pcap_interfaces;  // IDB index per interface in the current file
     MdfLayout mdf;                                 // MF4: what FinishFile patches to finalize
+    BlfHeader blf;                                 // BLF: what FinishFile writes over the header
+    std::vector<uint8_t> blf_objects;              // BLF: objects not in a container yet
     int64_t file_start_ns = 0;
     int file_index = 0;
     int64_t file_bytes = 0;
@@ -85,7 +87,8 @@ struct Recorder
 [[nodiscard]] constexpr bool RecorderFormatSupported(TraceFileFormat format) noexcept
 {
     return format == TraceFileFormat::kVectorAsc || format == TraceFileFormat::kCanDump
-        || format == TraceFileFormat::kPcapNg || format == TraceFileFormat::kTrc || format == TraceFileFormat::kVectorMdf;
+        || format == TraceFileFormat::kPcapNg || format == TraceFileFormat::kTrc || format == TraceFileFormat::kVectorMdf
+        || format == TraceFileFormat::kBlf;
 }
 
 // File name (without folder) of part `index` (1-based) of a recording that

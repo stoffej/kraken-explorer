@@ -156,7 +156,7 @@ int main(int argc, char* argv[])
     }
 
     for (const TraceFileFormat format : { TraceFileFormat::kVectorAsc, TraceFileFormat::kCanDump,
-                                          TraceFileFormat::kPcapNg, TraceFileFormat::kTrc })
+                                          TraceFileFormat::kPcapNg, TraceFileFormat::kTrc, TraceFileFormat::kBlf })
     {
         const std::string name(TraceFormatName(format));
         const fs::path folder = out / ("recorder_" + name);

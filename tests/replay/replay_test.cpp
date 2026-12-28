@@ -761,6 +761,24 @@ TEST_CASE("BLF: python-can's file, and our writer read back")
         CHECK(SameFrame(back.frames[i], replay_file.frames[i]));
         CHECK(back.frames[i].iface == replay_file.frames[i].iface);
     }
+
+    // So do the recorder's zlib containers, even under the empty-file header a crash leaves.
+    const int64_t start = BlfStartNs(replay_file.frames.front().ts_ns);
+    std::vector<uint8_t> blf;
+    std::vector<uint8_t> objects;
+    AppendBlfHeader(blf, {.start_ns = start});
+    for (const BusMessage& message : replay_file.frames)
+    {
+        AppendBlfObject(objects, message, start);
+    }
+    AppendBlfContainer(blf, objects, true);
+    const ReplayFile packed = ReplayParse({reinterpret_cast<const char*>(blf.data()), blf.size()}, TraceFileFormat::kBlf);
+    REQUIRE(packed.frames.size() == replay_file.frames.size());
+    for (std::size_t i = 0; i < replay_file.frames.size(); ++i)
+    {
+        CHECK(SameFrame(packed.frames[i], replay_file.frames[i]));
+        CHECK(packed.frames[i].ts_ns == replay_file.frames[i].ts_ns);
+    }
 }
 
 TEST_CASE("BLF: LIN frames, checksum errors and sleep events round-trip through our writer")

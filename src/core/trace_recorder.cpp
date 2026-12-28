@@ -73,6 +73,22 @@ bool WriteChunk(Recorder& recorder, const std::string& chunk)
     return true;
 }
 
+// BLF: the objects queued since the last call as zlib-compressed containers, onto chunk. Called
+// once per drain, so a crash loses at most one drain interval, as with the other formats; the file
+// header keeps the sizes of an empty file until FinishFile writes the real ones.
+void FlushBlf(Recorder& recorder, std::string& chunk)
+{
+    std::vector<uint8_t> containers;
+    const std::span<const uint8_t> objects(recorder.blf_objects);
+    for (std::size_t offset = 0; offset < objects.size(); offset += kBlfContainerMax)
+    {
+        const std::size_t size = std::min(kBlfContainerMax, objects.size() - offset);
+        recorder.blf.uncompressed_size += AppendBlfContainer(containers, objects.subspan(offset, size), true);
+    }
+    recorder.blf_objects.clear();
+    chunk.append(reinterpret_cast<const char*>(containers.data()), containers.size());
+}
+
 std::string NextFilePath(const Recorder& recorder)
 {
     const fs::path path = fs::path(recorder.active.folder) / RecorderFileName(recorder.active, recorder.session_start, recorder.file_index);
@@ -115,6 +131,7 @@ bool OpenNextFile(Recorder& recorder)
     recorder.file_bytes = 0;
     recorder.file_frames = 0;
     recorder.pcap_interfaces.clear();
+    recorder.blf_objects.clear(); // left over if the last file failed
     return true;
 }
 
@@ -153,8 +170,34 @@ bool FinishFile(Recorder& recorder)
         PcapngAppendSectionHeader(shb);
         tail.append(reinterpret_cast<const char*>(shb.data()), shb.size());
     }
+    else if (recorder.active.format == TraceFileFormat::kBlf && recorder.file_frames == 0)
+    {
+        const int64_t now_ns = duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
+        recorder.blf = {.start_ns = BlfStartNs(now_ns), .last_ns = now_ns};
+        std::vector<uint8_t> header;
+        AppendBlfHeader(header, recorder.blf);
+        tail.append(reinterpret_cast<const char*>(header.data()), header.size());
+    }
+    else if (recorder.active.format == TraceFileFormat::kBlf)
+    {
+        FlushBlf(recorder, tail);
+    }
 
     bool ok = WriteChunk(recorder, tail);
+    // BLF: the header written with the first frame gets the final sizes, count and end time.
+    if (ok && recorder.active.format == TraceFileFormat::kBlf && recorder.file_frames > 0)
+    {
+        recorder.blf.file_size = static_cast<uint64_t>(recorder.file_bytes);
+        std::vector<uint8_t> header;
+        AppendBlfHeader(header, recorder.blf);
+        recorder.file.seekp(0);
+        recorder.file.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+        if (!recorder.file)
+        {
+            SetIoError(recorder, "write");
+            ok = false;
+        }
+    }
     // MF4 is written unfinalized, so a crash leaves a readable file; a clean end finalizes it.
     if (ok && recorder.active.format == TraceFileFormat::kVectorMdf && !MdfFinalize(recorder.file, recorder.mdf, recorder.file_frames))
     {
@@ -280,6 +323,25 @@ bool WriteMessages(Recorder& recorder, const std::vector<BusMessage>& messages)
                 break;
             }
 
+            case TraceFileFormat::kBlf:
+            {
+                if (recorder.file_frames == 0)
+                {
+                    recorder.blf = {.start_ns = BlfStartNs(m.ts_ns), .last_ns = m.ts_ns};
+                    bin.clear();
+                    AppendBlfHeader(bin, recorder.blf); // FinishFile writes the real sizes over it
+                    chunk.append(reinterpret_cast<const char*>(bin.data()), bin.size());
+                }
+                AppendBlfObject(recorder.blf_objects, m, recorder.blf.start_ns); // clamps an older frame to 0
+                recorder.blf.last_ns = std::max(recorder.blf.last_ns, m.ts_ns);
+                ++recorder.blf.object_count;
+                if (recorder.blf_objects.size() >= kBlfContainerMax)
+                {
+                    FlushBlf(recorder, chunk); // a full container: the split below sees its size
+                }
+                break;
+            }
+
             default:
                 AppendCandumpLine(chunk, m, recorder.iface_name(m.iface));
                 chunk += '\n';
@@ -290,6 +352,10 @@ bool WriteMessages(Recorder& recorder, const std::vector<BusMessage>& messages)
         ++recorder.frames_written;
     }
 
+    if (recorder.active.format == TraceFileFormat::kBlf)
+    {
+        FlushBlf(recorder, chunk);
+    }
     if (!WriteChunk(recorder, chunk))
     {
         return false;

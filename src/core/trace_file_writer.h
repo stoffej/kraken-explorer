@@ -51,6 +51,31 @@ MdfLayout AppendMdfHeader(std::vector<uint8_t>& out, int64_t start_ns, uint64_t 
 void AppendMdfRecord(std::vector<uint8_t>& out, const BusMessage& message, int64_t start_ns);
 bool MdfFinalize(std::ostream& out, const MdfLayout& layout, uint64_t record_count);
 
+// Vector BLF in pieces, for the streaming recorder: the 144-byte file header (rewritten with the
+// final sizes when the file is closed), one object per frame (times relative to start_ns), and
+// LOG_CONTAINERs that carry the objects, zlib-compressed or stored.
+inline constexpr std::size_t kBlfHeaderSize = 144;
+inline constexpr std::size_t kBlfContainerMax = 128 * 1024; // uncompressed bytes per container
+struct BlfHeader
+{
+    int64_t start_ns = 0;            // BlfStartNs of the first frame
+    int64_t last_ns = 0;             // the last frame's time
+    uint64_t file_size = kBlfHeaderSize;
+    uint64_t uncompressed_size = kBlfHeaderSize;
+    uint32_t object_count = 0;
+};
+// The whole millisecond at or before first_ns: the file start (SYSTEMTIME holds no less).
+[[nodiscard]] constexpr int64_t BlfStartNs(int64_t first_ns) noexcept
+{
+    return first_ns - (first_ns % 1'000'000 + 1'000'000) % 1'000'000;
+}
+void AppendBlfHeader(std::vector<uint8_t>& out, const BlfHeader& header);
+// Returns the object's size.
+std::size_t AppendBlfObject(std::vector<uint8_t>& out, const BusMessage& message, int64_t start_ns);
+// One LOG_CONTAINER of objects (at most kBlfContainerMax bytes); returns the bytes it adds to the
+// header's uncompressed size.
+uint64_t AppendBlfContainer(std::vector<uint8_t>& out, std::span<const uint8_t> objects, bool compress);
+
 // Interface label for candump lines and pcapng interface descriptions.
 using IfaceNameFn = std::function<std::string(uint16_t iface)>;
 

@@ -308,9 +308,10 @@ def validate_mdf(path, frames):
 # --- recorder parts -----------------------------------------------------------
 
 def validate_recorder(folder, fmt):
-    ext = {"asc": "asc", "candump": "candump", "pcapng": "pcapng", "trc": "trc"}[fmt]
-    parts = sorted(glob.glob(os.path.join(folder, f"*.{ext}")))
-    check(f"{folder} part count >= 2", len(parts) >= 2, True)
+    parts = sorted(glob.glob(os.path.join(folder, f"*.{fmt}")))
+    # BLF is compressed: the bulk frames fit one part, which may overshoot by one container.
+    check(f"{folder} part count", len(parts) >= (1 if fmt == "blf" else 2), True)
+    slack = 128 * 1024 if fmt == "blf" else 256
     expected = [bulk_frame(i) for i in range(BULK_COUNT)]
     # Channel numbers are assigned by first appearance and kept across parts.
     channel_of = {1: 1, 2: 2}
@@ -318,7 +319,7 @@ def validate_recorder(folder, fmt):
     position = 0
     for path in parts:
         size = os.path.getsize(path)
-        check(f"{path} size within split limit", size <= SPLIT_BYTES + 256, True)
+        check(f"{path} size within split limit", size <= SPLIT_BYTES + slack, True)
         if fmt == "asc":
             messages = list(can.ASCReader(path))
             count = len(messages)
@@ -326,6 +327,9 @@ def validate_recorder(folder, fmt):
         elif fmt == "trc":
             count = len(list(can.TRCReader(path)))
             validate_trc(path, expected[position:position + count], channel_of)
+        elif fmt == "blf":
+            count = len(list(can.BLFReader(path)))
+            validate_blf(path, expected[position:position + count])
         elif fmt == "candump":
             count = len(list(can.CanutilsLogReader(path)))
             validate_candump(path, expected[position:position + count])
@@ -361,7 +365,7 @@ def main():
         status = "OK  " if len(failures) == before else "FAIL"
         print(f"{status} {name}: {count} frames; {empty_name}: valid empty file")
 
-    for fmt in ("asc", "candump", "pcapng", "trc"):
+    for fmt in ("asc", "candump", "pcapng", "trc", "blf"):
         before = len(failures)
         folder = os.path.join(out, f"recorder_{fmt}")
         parts, frames = validate_recorder(folder, fmt)

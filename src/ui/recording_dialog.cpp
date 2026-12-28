@@ -28,6 +28,7 @@ constexpr FormatItem kFormats[] = {
     {TraceFileFormat::kPcapNg, "PCAPng (*.pcapng)"},
     {TraceFileFormat::kTrc, "PEAK PCAN trace (*.trc)"},
     {TraceFileFormat::kVectorMdf, "ASAM MDF4 (*.mf4)"},
+    {TraceFileFormat::kBlf, "Vector BLF, compressed (*.blf)"},
 };
 
 void DrawStatus(const Recorder& recorder)

@@ -46,6 +46,8 @@
 #include "core/trace_file_writer.h"
 #include "core/trace_recorder.h"
 
+#include <zlib.h>
+
 namespace fs = std::filesystem;
 
 namespace
@@ -230,6 +232,49 @@ int Mf4Frames(const std::string& content)
         ? static_cast<int>((length - 24) / kMdfRecordSize) : -1;
 }
 
+// Objects in a BLF file's containers (zlib or stored; an object may straddle two), or -1 unless
+// the header's file size and object count match what is there.
+int BlfFrames(const std::string& content)
+{
+    if (content.size() < kBlfHeaderSize || !content.starts_with("LOGG") || Le32(content, 16) != content.size()
+        || Le32(content, 20) != 0)
+    {
+        return -1;
+    }
+    std::string objects;
+    for (std::size_t pos = kBlfHeaderSize; pos < content.size();)
+    {
+        if (pos + 32 > content.size() || content.compare(pos, 4, "LOBJ") != 0 || Le32(content, pos + 12) != 10)
+        {
+            return -1;
+        }
+        const uint32_t size = Le32(content, pos + 8);
+        std::string inner(Le32(content, pos + 24), '\0');
+        uLongf inner_size = inner.size();
+        if ((Le32(content, pos + 16) & 0xffff) == 0)
+        {
+            inner = content.substr(pos + 32, size - 32);
+        }
+        else if (uncompress(reinterpret_cast<Bytef*>(inner.data()), &inner_size,
+                            reinterpret_cast<const Bytef*>(content.data() + pos + 32), size - 32) != Z_OK)
+        {
+            return -1;
+        }
+        objects += inner;
+        pos += size + size % 4;
+    }
+    int count = 0;
+    for (std::size_t at = 0; at < objects.size(); at += Le32(objects, at + 8) + Le32(objects, at + 8) % 4)
+    {
+        if (at + 16 > objects.size() || objects.compare(at, 4, "LOBJ") != 0)
+        {
+            return -1;
+        }
+        ++count;
+    }
+    return count == static_cast<int>(Le32(content, 32)) ? count : -1;
+}
+
 int FramesIn(TraceFileFormat format, const std::string& content)
 {
     switch (format)
@@ -237,12 +282,13 @@ int FramesIn(TraceFileFormat format, const std::string& content)
         case TraceFileFormat::kVectorAsc: return AscFrames(content);
         case TraceFileFormat::kPcapNg:    return PcapngFrames(content);
         case TraceFileFormat::kVectorMdf: return Mf4Frames(content);
+        case TraceFileFormat::kBlf:       return BlfFrames(content);
         default:                         return CandumpFrames(content);
     }
 }
 
 constexpr TraceFileFormat kRecordable[] = {TraceFileFormat::kVectorAsc, TraceFileFormat::kCanDump, TraceFileFormat::kPcapNg,
-                                          TraceFileFormat::kVectorMdf};
+                                          TraceFileFormat::kVectorMdf, TraceFileFormat::kBlf};
 
 }
 
@@ -360,7 +406,8 @@ TEST_CASE("splits into valid parts")
         Configure(recorder, dir.path, fmt, 1);
         RecorderSetArmed(recorder, true, false);
         RecorderMeasurementStarting(recorder);
-        for (int i = 0; i < kFrameCount; ++i)
+        const int frame_count = fmt == TraceFileFormat::kBlf ? 5 * kFrameCount : kFrameCount; // ~6x smaller
+        for (int i = 0; i < frame_count; ++i)
         {
             RecorderEnqueue(recorder, BulkFrame(i));
             if (i % 5000 == 4999)
@@ -369,7 +416,7 @@ TEST_CASE("splits into valid parts")
             }
         }
         RecorderMeasurementStopped(recorder);
-        CHECK(recorder.frames_written == kFrameCount);
+        CHECK(recorder.frames_written == frame_count);
 
         const auto files = FilesIn(dir.path);
         REQUIRE(files.size() >= 2);
@@ -380,8 +427,9 @@ TEST_CASE("splits into valid parts")
         {
             CAPTURE(path.string());
             const std::string content = ReadAll(path);
-            // A part may overshoot the limit by the one record that crossed it plus the footer.
-            CHECK(static_cast<int64_t>(content.size()) <= kSplitBytes + 256);
+            // A part may overshoot the limit by the one record that crossed it plus the footer;
+            // BLF by the container that crossed it.
+            CHECK(static_cast<int64_t>(content.size()) <= kSplitBytes + (fmt == TraceFileFormat::kBlf ? kBlfContainerMax : 256));
 
             const int frames = FramesIn(fmt, content);
             CHECK(frames > 0);
@@ -393,7 +441,7 @@ TEST_CASE("splits into valid parts")
                 CHECK(Trimmed(LinesOf(content).at(6)).starts_with("0.000000 "));
             }
         }
-        CHECK(total == kFrameCount);
+        CHECK(total == frame_count);
     }
 }
 
@@ -463,6 +511,34 @@ TEST_CASE("MF4 recording is unfinalized while it runs, finalized at the end")
     CHECK(Mf4Frames(ReadAll(files[0])) == 100);
 }
 
+TEST_CASE("BLF recording is compressed, and readable after every drain")
+{
+    TempDir dir;
+    Recorder recorder;
+    Configure(recorder, dir.path, TraceFileFormat::kBlf);
+    RecorderSetArmed(recorder, true, false);
+    RecorderMeasurementStarting(recorder);
+    for (int i = 0; i < 20000; ++i)
+    {
+        RecorderEnqueue(recorder, BulkFrame(i));
+    }
+    RecorderDrain(recorder);
+
+    // What a crash now would leave: the header of an empty file, then whole containers.
+    const auto files = FilesIn(dir.path);
+    REQUIRE(files.size() == 1);
+    const std::string open = ReadAll(files[0]);
+    CHECK(open.starts_with("LOGG"));
+    CHECK(Le32(open, 32) == 0);
+    CHECK(open.size() > kBlfHeaderSize);
+
+    RecorderMeasurementStopped(recorder);
+    const std::string done = ReadAll(files[0]);
+    CHECK(BlfFrames(done) == 20000);
+    // The same frames exported uncompressed (each CAN object is 48 bytes).
+    CHECK(done.size() * 3 < std::size_t{20000} * 48);
+}
+
 TEST_CASE("unusable folder disarms")
 {
     TempDir dir;
@@ -481,7 +557,7 @@ TEST_CASE("unsupported format disarms")
 {
     TempDir dir;
     Recorder recorder;
-    Configure(recorder, dir.path, TraceFileFormat::kBlf);
+    Configure(recorder, dir.path, TraceFileFormat::kPcap);
     RecorderSetArmed(recorder, true, false);
     RecorderMeasurementStarting(recorder);
 

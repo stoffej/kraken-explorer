@@ -36,6 +36,8 @@
 #include "core/socket_can.h"
 #include "core/trace_line_format.h"
 
+#include <zlib.h>
+
 // VERSION_STRING is a global compile definition for the application; keep a fallback.
 #ifndef VERSION_STRING
 #define VERSION_STRING "dev"
@@ -291,10 +293,10 @@ void AppendSystemtime(std::vector<uint8_t>& out, int64_t timestamp_ns)
 
 // Vector BLF: CAN_MESSAGE, CAN_FD_MESSAGE_64 and CAN_ERROR_EXT objects, LIN_MESSAGE /
 // LIN_CRC_ERROR / LIN_SLEEP for LIN frames (header v1, ns timestamps since the file start: the
-// first frame's whole millisecond, as SYSTEMTIME holds no less) in stored (uncompressed)
-// LOG_CONTAINERs of 128 KiB. Channel = iface + 1.
-// ponytail: no zlib containers (files ~5x bigger than Vector's); a LIN frame nobody answered
-// goes out as a LIN_MESSAGE (Vector has LIN_RCV_ERROR for it).
+// first frame's whole millisecond, as SYSTEMTIME holds no less) in LOG_CONTAINERs of 128 KiB:
+// stored when exported, zlib-compressed when recorded. Channel = iface + 1.
+// ponytail: exports are not compressed (files ~5x bigger than Vector's); a LIN frame nobody
+// answered goes out as a LIN_MESSAGE (Vector has LIN_RCV_ERROR for it).
 // One BLF object (CAN, CAN FD, error, LIN, LIN sleep/wakeup) of m, padded as the readers expect.
 // Returns its size, so a first pass can size the file without building it.
 std::size_t AppendBlfObject(std::vector<uint8_t>* inner_ptr, const BusMessage& message, int64_t start)
@@ -375,8 +377,7 @@ std::size_t AppendBlfObject(std::vector<uint8_t>* inner_ptr, const BusMessage& m
 template <class Frames>
 void WriteBlf(std::ostream& out, const Frames& messages)
 {
-    const int64_t first = messages.empty() ? NowNs() : messages.front().ts_ns;
-    const int64_t start = first - (first % 1'000'000 + 1'000'000) % 1'000'000;
+    const int64_t start = BlfStartNs(messages.empty() ? NowNs() : messages.front().ts_ns);
     // First pass: the objects' total size and count, for the file header; then the containers are
     // written as they fill (objects may straddle two containers, as in Vector's files).
     uint64_t total = 0;
@@ -387,37 +388,22 @@ void WriteBlf(std::ostream& out, const Frames& messages)
         ++count;
     }
 
-    constexpr std::size_t kChunk = 128 * 1024;
+    constexpr std::size_t kChunk = kBlfContainerMax;
     std::vector<uint8_t> block;
-    AppendRaw(block, "LOGG");
-    AppendLe(block, uint32_t{144});               // header size
-    block.insert(block.end(), {0, 0, 0, 0, 2, 6, 8, 1}); // application id + version, BLF 2.6.8.1
     const uint64_t containers = (total + kChunk - 1) / kChunk;
     const uint64_t tail = total - (containers == 0 ? 0 : (containers - 1) * kChunk);
-    AppendLe(block, static_cast<uint64_t>(144 + containers * 32 + total + tail % 4)); // file size
-    AppendLe(block, static_cast<uint64_t>(144 + containers * 32 + total));            // uncompressed size
-    AppendLe(block, count);
-    AppendLe(block, uint32_t{0});                 // objects read
-    AppendSystemtime(block, start);
-    AppendSystemtime(block, messages.empty() ? start : messages.back().ts_ns);
-    block.resize(144);
+    AppendBlfHeader(block, {.start_ns = start,
+                            .last_ns = messages.empty() ? start : messages.back().ts_ns,
+                            .file_size = kBlfHeaderSize + containers * 32 + total + tail % 4,
+                            .uncompressed_size = kBlfHeaderSize + containers * 32 + total,
+                            .object_count = count});
     WriteBytes(out, block);
 
     std::vector<uint8_t> inner;
     const auto container = [&](const uint8_t* bytes, std::size_t length)
     {
         block.clear();
-        AppendRaw(block, "LOBJ");
-        AppendLe(block, uint16_t{16});            // base header only
-        AppendLe(block, uint16_t{1});
-        AppendLe(block, static_cast<uint32_t>(32 + length));
-        AppendLe(block, uint32_t{10});            // LOG_CONTAINER
-        AppendLe(block, uint16_t{0});             // stored
-        block.resize(block.size() + 6);
-        AppendLe(block, static_cast<uint32_t>(length)); // uncompressed size
-        block.resize(block.size() + 4);
-        block.insert(block.end(), bytes, bytes + length);
-        block.resize(block.size() + length % 4);
+        AppendBlfContainer(block, {bytes, length}, false);
         WriteBytes(out, block);
     };
     EncodeParallel<std::vector<uint8_t>>(
@@ -512,6 +498,57 @@ struct WriteStopped
 };
 
 } // namespace
+
+void AppendBlfHeader(std::vector<uint8_t>& out, const BlfHeader& header)
+{
+    const std::size_t begin = out.size();
+    AppendRaw(out, "LOGG");
+    AppendLe(out, static_cast<uint32_t>(kBlfHeaderSize));
+    out.insert(out.end(), {0, 0, 0, 0, 2, 6, 8, 1}); // application id + version, BLF 2.6.8.1
+    AppendLe(out, header.file_size);
+    AppendLe(out, header.uncompressed_size);
+    AppendLe(out, header.object_count);
+    AppendLe(out, uint32_t{0});                       // objects read
+    AppendSystemtime(out, header.start_ns);
+    AppendSystemtime(out, header.last_ns);
+    out.resize(begin + kBlfHeaderSize);
+}
+
+std::size_t AppendBlfObject(std::vector<uint8_t>& out, const BusMessage& message, int64_t start_ns)
+{
+    return AppendBlfObject(&out, message, start_ns);
+}
+
+uint64_t AppendBlfContainer(std::vector<uint8_t>& out, std::span<const uint8_t> objects, bool compress)
+{
+    std::vector<uint8_t> packed;
+    if (compress)
+    {
+        uLongf size = compressBound(static_cast<uLong>(objects.size()));
+        packed.resize(size);
+        if (compress2(packed.data(), &size, objects.data(), static_cast<uLong>(objects.size()), Z_DEFAULT_COMPRESSION) == Z_OK)
+        {
+            packed.resize(size);
+        }
+        else
+        {
+            compress = false; // out of memory: store it instead
+        }
+    }
+    const std::span<const uint8_t> payload = compress ? std::span<const uint8_t>(packed) : objects;
+    AppendRaw(out, "LOBJ");
+    AppendLe(out, uint16_t{16});                      // base header only
+    AppendLe(out, uint16_t{1});
+    AppendLe(out, static_cast<uint32_t>(32 + payload.size()));
+    AppendLe(out, uint32_t{10});                      // LOG_CONTAINER
+    AppendLe(out, static_cast<uint16_t>(compress ? 2 : 0)); // zlib or stored
+    out.resize(out.size() + 6);
+    AppendLe(out, static_cast<uint32_t>(objects.size())); // uncompressed size
+    out.resize(out.size() + 4);
+    out.insert(out.end(), payload.begin(), payload.end());
+    out.resize(out.size() + payload.size() % 4);      // padding, as the readers expect
+    return 32 + objects.size();
+}
 
 MdfLayout AppendMdfHeader(std::vector<uint8_t>& out, int64_t start_ns, uint64_t record_count, bool unfinalized)
 {
