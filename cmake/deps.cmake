@@ -78,14 +78,15 @@ find_package(Threads REQUIRED)
 if(WIN32)
     # No pkg-config world on Windows: zlib, pybind11 and libusb are fetched and built here, Python
     # is the python.org install. SocketCAN (libnl) does not exist.
-    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    # zlib 1.4: static only (its shared build owns the ZLIB::ZLIB alias), no example tests; it gives
+    # zlibstatic its include directories itself (build-tree paths of ours break its export).
+    set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
     kraken_fetch(zlib     https://github.com/madler/zlib/archive/refs/tags/v1.4.tar.gz)
     kraken_fetch(pybind11 https://github.com/pybind/pybind11/archive/refs/tags/v3.1.0.tar.gz)
     kraken_fetch(libusb   https://github.com/libusb/libusb-cmake/archive/refs/tags/v1.0.30-0.tar.gz)
     set(LIBUSB_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(zlib libusb)
-    target_include_directories(zlibstatic INTERFACE ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})
-    set_target_properties(zlib PROPERTIES EXCLUDE_FROM_ALL ON) # the DLL: only zlibstatic is linked
     add_library(ZLIB::ZLIB ALIAS zlibstatic)
     add_library(PkgConfig::LIBUSB ALIAS usb-1.0)
     set(PYBIND11_FINDPYTHON ON)
