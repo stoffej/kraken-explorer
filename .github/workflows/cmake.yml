@@ -340,15 +340,20 @@ jobs:
     # libusb from source for the deployment target (Homebrew builds for its runner's macOS only):
     # x86_64 for the tests on this runner, arm64 for the app.
     - name: Build libusb
+      env:
+        MACOSX_DEPLOYMENT_TARGET: "13.3" # for make too, not only configure: it sets the bundle's minimum
       run: |
         curl -fsSL -o libusb.tar.bz2 https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
         for arch in x86_64 arm64; do
           mkdir "libusb-$arch"
           tar -xjf libusb.tar.bz2 -C "libusb-$arch" --strip-components 1
           host=$([ "$arch" = arm64 ] && echo aarch64 || echo x86_64)-apple-darwin
-          (cd "libusb-$arch" && MACOSX_DEPLOYMENT_TARGET=13.3 ./configure --host="$host" --prefix="$PWD/out" \
-            --disable-static CC="clang -arch $arch" >/dev/null && make -j3 install >/dev/null)
-          lipo -archs "libusb-$arch/out/lib/libusb-1.0.0.dylib"
+          (cd "libusb-$arch" && ./configure --host="$host" --prefix="$PWD/out" --disable-static CC="clang -arch $arch" >/dev/null \
+            && make -j3 install >/dev/null)
+          lib="libusb-$arch/out/lib/libusb-1.0.0.dylib"
+          minos=$(otool -l "$lib" | awk '/LC_BUILD_VERSION/ { b = 1 } b && $1 == "minos" { print $2; exit }')
+          echo "$lib: $(lipo -archs "$lib"), minos $minos"
+          [ "$(lipo -archs "$lib")" = "$arch" ] && [ "$minos" = "$MACOSX_DEPLOYMENT_TARGET" ]
         done
 
     - *fetch_cache
