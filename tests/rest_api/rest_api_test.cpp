@@ -1,6 +1,7 @@
 // REST API: route handling on the main thread and one real HTTP round trip on localhost.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
+#include <imgui.h>
 
 #include <algorithm>
 #include <chrono>
@@ -320,6 +321,10 @@ TEST_CASE("routes refuse garbage without touching the app")
     CHECK(status == 400);
     (void)rest_api_handle(app, "POST", "/focus", "{}", status);
     CHECK(status == 400);
+    ImGui::CreateContext(); // no workspace tab yet (a first start, before the first draw)
+    (void)rest_api_handle(app, "POST", "/focus", R"({"window":"Trace"})", status);
+    CHECK(status == 400);
+    ImGui::DestroyContext();
     (void)rest_api_handle(app, "GET", "/nope", "", status);
     CHECK(status == 404);
     (void)rest_api_handle(app, "DELETE", "/status", "", status);

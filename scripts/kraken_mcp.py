@@ -191,8 +191,8 @@ def graph_remove(signals: list[str], graph: str = "Graph", tab: str | None = Non
 
 @mcp.tool()
 def graph_close(graph: str, tab: str | None = None) -> dict:
-    """Close a graph window ("Graph 2", ...), as its x does. The docked "Graph" cannot be closed (409):
-    remove its signals with graph_remove instead."""
+    """Close a graph window ("Graph", "Graph 2", ...), as its x does. The docked "Graph" is only
+    hidden: Window > Graph (or focus_window) brings it back."""
     return call("POST", "/graph/close", _some(graph=graph, tab=tab))
 
 

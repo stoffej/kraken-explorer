@@ -1388,7 +1388,7 @@ void signal_context_menu(Ctx& c, const BusMessage& m, const CanDbMessage& d, con
                 const bool has = graph_has_signal(g, setup, e);
                 if (ImGui::MenuItem(title.c_str(), nullptr, has, !has))
                 {
-                    workspace_minimize(*tab, g.id == 0 ? "Graph" : std::format("Graph {}", g.id), false); // not into a hidden window
+                    workspace_minimize(*tab, graph_title(g), false); // not into a hidden window
                     graph_add_signal(g, setup, e);
                 }
             }

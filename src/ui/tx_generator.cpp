@@ -1005,6 +1005,16 @@ void draw_tx_generator(App& app, WorkspaceTab& tab, TxGenerator& gen)
     // ponytail: the rows stay locked while both windows are drawn, which can delay a due
     // frame by one table draw (well under a millisecond); copy the rows out if that shows.
     std::scoped_lock lock(gen.mutex);
+    // Closed: nothing may keep sending unseen (as a closed Replay, T87b a3 F4). Minimized it waits on the shelf.
+    if (workspace_closed(tab, "Generator View") && std::ranges::any_of(gen.rows, &TxCyclic::enabled))
+    {
+        for (TxCyclic& row : gen.rows)
+        {
+            row.enabled = false;
+        }
+        gen.changed = true;
+        gen.wake.notify_one();
+    }
 
     // Re-linked every frame: a replaced setup (workspace load, setup dialog) frees the old
     // CanDbMessage objects, and an edited ID should show its own layout (Qt: resolveDbMessages).

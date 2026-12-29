@@ -83,5 +83,8 @@ void draw_new_vcan_button(App& app);
 [[nodiscard]] std::string ip_error_text(IpResult r, const std::string& name);
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
 [[nodiscard]] SetupInterface* setup_of(Setup& setup, const Iface& iface);
+// setup_of, or a new network of its own for an interface in none (created or brought up after the
+// start, as ifaces_default_setup gives every interface up at the start).
+SetupInterface& setup_entry(Setup& setup, const Iface& iface);
 
 void draw_can_status(App& app, CanStatusState& s, WorkspaceTab& tab);

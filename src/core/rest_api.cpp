@@ -202,15 +202,8 @@ std::string interface_json(App& app, std::string_view body, int& status)
     }
     else if (enable)
     {
-        std::string net;
-        for (int i = 1; net.empty() || setup_find_network(app.setup, net); ++i)
-        {
-            net = std::format("Network {}", i);
-        }
-        app.setup.networks.push_back(
-            {.name = net, .interfaces = {{.driver = it->ops->name, .name = it->info.name, .bus_type = it->info.bus_type}}});
+        setup_entry(app.setup, *it);
     }
-    setup_rebuild_cache(app.setup);
     status = 200;
     return status_json(app);
 }
@@ -322,11 +315,10 @@ std::string graph_json(App& app, std::string_view body, int& status)
         status = 409;
         return "{\"error\":\"no workspace tab\"}";
     }
-    const auto title = [](const GraphState& gs) { return gs.id == 0 ? std::string("Graph") : std::format("Graph {}", gs.id); };
     GraphState* target_graph = nullptr;
     if (!target.empty())
     {
-        const auto found = std::ranges::find_if(tab->graphs, [&](const GraphState& gs) { return title(gs) == target; });
+        const auto found = std::ranges::find_if(tab->graphs, [&](const GraphState& gs) { return graph_title(gs) == target; });
         if (found == tab->graphs.end())
         {
             return "{\"error\":\"no such graph (\\\"Graph\\\", \\\"Graph 2\\\", ...)\"}";
@@ -344,7 +336,7 @@ std::string graph_json(App& app, std::string_view body, int& status)
         const ImGuiWindow* docked = ImGui::FindWindowByName(workspace_window_name(*tab, "Graph").c_str());
         g.dock_into = docked != nullptr && docked->DockNode != nullptr ? docked->DockNode->ID : 0;
     }
-    workspace_focus(*tab, title(g).c_str()); // out of a minimized panel too
+    workspace_focus(*tab, graph_title(g).c_str()); // out of a minimized panel too
     if (target_graph == nullptr || !view.empty())
     {
         g.view = xy ? GraphView::XY : GraphView::TimeSeries;
@@ -356,7 +348,7 @@ std::string graph_json(App& app, std::string_view body, int& status)
         labels += (labels.empty() ? "" : ",") + json_string(e.label);
     }
     status = 200;
-    return std::format("{{\"graph\":{},\"view\":{},\"signals\":[{}]}}", json_string(title(g)),
+    return std::format("{{\"graph\":{},\"view\":{},\"signals\":[{}]}}", json_string(graph_title(g)),
                        json_string(g.view == GraphView::XY ? "xy" : "time"), labels);
 }
 
@@ -980,10 +972,10 @@ std::string rest_api_handle(App& app, std::string_view method, std::string_view 
     {
         WorkspaceTab* tab = workspace_current(app.workspace);
         const std::string title = json_get(body, "window");
-        const std::string name = tab != nullptr ? workspace_window_name(*tab, title.c_str()) : "";
         // A window minimized since the start has no ImGuiWindow yet.
-        if (title.empty() || ImGui::GetCurrentContext() == nullptr
-            || (ImGui::FindWindowByName(name.c_str()) == nullptr && !workspace_hidden(*tab, title)))
+        if (tab == nullptr || title.empty() || ImGui::GetCurrentContext() == nullptr
+            || (ImGui::FindWindowByName(workspace_window_name(*tab, title.c_str()).c_str()) == nullptr
+                && !workspace_hidden(*tab, title)))
         {
             status = 400;
             return "{\"error\":\"no such window (see /windows)\"}";

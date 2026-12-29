@@ -573,6 +573,27 @@ TEST_CASE("starting a selection leaves its Manual rows stopped")
     CHECK_FALSE(gen.rows[1].enabled);
 }
 
+TEST_CASE("closing Generator View stops its cyclic rows; minimizing does not")
+{
+    const UiTest ui({1600, 900});
+    App app;
+    WorkspaceTab tab{.uid = 9};
+    TxGenerator gen;
+    gen.rows.push_back({.msg = BusMessage{.id = 0x300}, .name = "c", .interval_ms = 100});
+    enable(gen, 0);
+    workspace_minimize(tab, "Generator View", true);
+    ui_frame(app, tab, gen);
+    {
+        std::scoped_lock lock(gen.mutex);
+        CHECK(gen.rows[0].enabled);
+    }
+    workspace_minimize(tab, "Generator View", false);
+    workspace_close(tab, "Generator View");
+    ui_frame(app, tab, gen);
+    std::scoped_lock lock(gen.mutex);
+    CHECK_FALSE(gen.rows[0].enabled);
+}
+
 // K58's IntelF vector from cantools 44.1 (tests/can_db_signal): 0|32@1 float32 = 3.14159 -> d00f4940.
 // The signal editor's InputDouble feeds tx_signal_set, which must store the IEEE bit pattern.
 TEST_CASE("a float32 signal set from the editor stores the IEEE-754 bit pattern like cantools")

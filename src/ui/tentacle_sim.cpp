@@ -107,17 +107,21 @@ std::string tentacle_sim_start(TentacleSim& sim, const std::string& iface)
 {
     tentacle_sim_stop(sim);
 #ifdef __linux__
-    const int fd = socket(PF_CAN, SOCK_RAW, CAN_RAW);
-    if (fd < 0)
-    {
-        return std::string("CAN socket: ") + std::strerror(errno);
-    }
     sockaddr_can addr{};
     addr.can_family = AF_CAN;
     addr.can_ifindex = static_cast<int>(if_nametoindex(iface.c_str()));
-    if (addr.can_ifindex == 0 || bind(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) != 0)
+    if (addr.can_ifindex == 0)
     {
-        const std::string err = iface + ": " + std::strerror(addr.can_ifindex == 0 ? ENODEV : errno);
+        return iface + ": " + std::strerror(ENODEV);
+    }
+    const int fd = socket(PF_CAN, SOCK_RAW, CAN_RAW);
+    if (fd < 0)
+    {
+        return iface + ": CAN socket: " + std::strerror(errno);
+    }
+    if (bind(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) != 0)
+    {
+        const std::string err = iface + ": " + std::strerror(errno);
         close(fd);
         return err;
     }

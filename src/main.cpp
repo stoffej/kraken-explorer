@@ -354,11 +354,13 @@ int main(int argc, char** argv)
         // first-start checklist does not fit inside). Same size in layout units, within the work area.
         int w = static_cast<int>(1280.0f * layout_scale);
         int h = static_cast<int>(800.0f * layout_scale);
+        int area_x = 0;
+        int area_y = 0;
         int area_w = 0;
         int area_h = 0;
         if (GLFWmonitor* monitor = glfwGetPrimaryMonitor())
         {
-            glfwGetMonitorWorkarea(monitor, nullptr, nullptr, &area_w, &area_h);
+            glfwGetMonitorWorkarea(monitor, &area_x, &area_y, &area_w, &area_h);
         }
         if (area_w > 0 && area_h > 0)
         {
@@ -366,6 +368,13 @@ int main(int argc, char** argv)
             h = std::min(h, area_h);
         }
         glfwSetWindowSize(window, w, h);
+        if (area_w > 0 && area_h > 0 && glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) // Wayland places windows itself
+        {
+            int x = 0;
+            int y = 0;
+            glfwGetWindowPos(window, &x, &y);
+            glfwSetWindowPos(window, std::clamp(x, area_x, area_x + area_w - w), std::clamp(y, area_y, area_y + area_h - h));
+        }
     }
     icons_init(std::max(dpi_scale, 2.0f)); // 2x cells: stay sharp at font scales up to 175 %
     theme_logo_init(window, 256); // also the About logo, drawn at ~10x font size
@@ -486,17 +495,29 @@ int main(int argc, char** argv)
         // An `xrandr --scale` desktop (a 3840 x 2160 mode shown as 6144 x 3456) makes GLFW report
         // the mode's size as the monitor, and ImGui moves the popups and tooltips of anything
         // right of or below that rect back into it: a dropdown's list opens far from its dropdown.
-        // ponytail: the one monitor is grown to cover our windows, so a list at the true screen
-        // edge can still open off screen; the real size is XRandR's transformed CRTC (backend).
+        // ponytail: the one monitor is grown to cover our windows each frame (from the backend's
+        // rect, so it shrinks back), and a list at the true screen edge, or in a window dragged
+        // past it, can open off screen; the real size is XRandR's transformed CRTC (backend).
         if (ImGuiPlatformIO& pio = ImGui::GetPlatformIO(); pio.Monitors.Size == 1)
         {
             ImGuiPlatformMonitor& m = pio.Monitors[0];
+            static ImVec2 backend_main, backend_work, grown_main, grown_work; // the backend refreshes on monitor events only
+            if (m.MainSize.x != grown_main.x || m.MainSize.y != grown_main.y || m.WorkSize.x != grown_work.x
+                || m.WorkSize.y != grown_work.y)
+            {
+                backend_main = m.MainSize;
+                backend_work = m.WorkSize;
+            }
+            m.MainSize = backend_main;
+            m.WorkSize = backend_work;
             for (const ImGuiViewport* v : pio.Viewports)
             {
                 const ImVec2 max{v->Pos.x + v->Size.x, v->Pos.y + v->Size.y};
                 m.MainSize = ImMax(m.MainSize, ImVec2(max.x - m.MainPos.x, max.y - m.MainPos.y));
                 m.WorkSize = ImMax(m.WorkSize, ImVec2(max.x - m.WorkPos.x, max.y - m.WorkPos.y));
             }
+            grown_main = m.MainSize;
+            grown_work = m.WorkSize;
         }
 #endif
         ImGui::NewFrame();

@@ -10,9 +10,8 @@ right-click copy menu. Dear ImGui GUI in a deep-sea dark theme, GPL-2.0, fork of
 
 [![Kraken Explorer demo](docs/demo.gif)](docs/demo.mp4)
 
-▶ [Demo video (1:36)](docs/demo.mp4): an 8 GB log (183 million frames) opens in 4 s, then the file
-in the trace, the Ctrl+P signal finder, Value Search, replay with breakpoints and Step, and live
-DBC-decoded traffic on `vcan0`.
+▶ [Demo video (0:45)](docs/demo.mp4): the first start, Meet the Kraken's tentacle simulator, live
+DBC-decoded frames, a time graph and an XY graph.
 
 ## Install
 
@@ -48,15 +47,9 @@ Start with `kraken-explorer --api 8321` (the desktop shortcut does) and talk JSO
 curl -s localhost:8321/status
 curl -s -X POST localhost:8321/measurement/start
 curl -s -X POST localhost:8321/send -d '{"iface":"vcan0","id":291,"data":"DE AD BE EF"}'
-curl -s -X POST localhost:8321/trace/save -d '{"path":"/tmp/trace.csv"}'      # .csv adds the DBC columns
-curl -s -X POST localhost:8321/uds/scan -d '{"iface":"vcan0"}'                 # which ECUs answer
-curl -s -X POST localhost:8321/uds/session -d '{"iface":"vcan0","tx":"0x7E0","rx":"0x7E8","session":"extended"}'
-curl -s -X POST localhost:8321/uds/dtc -d '{"iface":"vcan0","tx":"0x7E0","rx":"0x7E8"}'
-curl -s -X POST localhost:8321/uds -d '{"iface":"vcan0","tx":"0x7E0","rx":"0x7E8","data":"22 F1 90"}'
 ```
 
-Every UDS route answers with the request, the response bytes and a decoded text
-(`"text": "DID F190 VIN = WKRAKEN..."`). All routes: [manual, REST API](docs/manual.md#rest-api).
+UDS, trace, replay and more: [manual, REST API](docs/manual.md#rest-api).
 
 ## Let an AI drive it: MCP server
 
@@ -74,43 +67,16 @@ claude mcp add kraken -- uv run "$env:LOCALAPPDATA\Programs\Kraken Explorer\krak
 {"mcpServers": {"kraken": {"command": "uv", "args": ["run", "/usr/share/kraken-explorer/kraken_mcp.py"]}}}
 ```
 
-(Claude Desktop: `claude_desktop_config.json`; Cursor and others take the same JSON.) The tools:
-`status`, `list_commands` / `run_command` (any menu command), `list_windows` / `focus_window`,
-`create_vcan`, `enable_interface`, `load_database`, `get_interface` / `configure_interface`, `load_ldf`,
-`reload_databases`, `set_link`, `can_status`, `list_signals`, `open_graph` (time / XY),
-`value_search`, `run_script`, `simulator` (examples/tentacle_sim.py), `measurement`, `record`,
-`trace_clear`, `trace_save`, `send_frame`, `uds_request` (any raw request), `uds_session`, `uds_tester_present`, `uds_ecu_reset`, `uds_security_access`, `uds_scan`,
-`uds_services`, `uds_dids`, `read_dtcs`, `clear_dtcs`, `write_dtc_file`, `write_did_file`,
-`replay_load` / `replay_status` / `replay_control` / `replay_config` / `replay_channel`, `trace_frames`,
-`trace_filter`, `trace_view`, `trace_goto`, `raw_search`, `value_search_hits`, `generator_list` /
-`generator_add` / `generator_enable` / `generator_remove` / `generator_set_signal`, `macros`, `script_file` /
-`script_stop` / `script_output`, `workspace`, `tabs`, `graph_export`, `convert`, `watch`, `settings`. Then just
-ask: *"scan vcan0, switch the engine ECU to extended session, request a level 1 seed"* or *"create
-vcan0, run the tentacle simulator with its DBC and graph Tentacle1 Angle against Curl"*.
-
 ## DTC texts per product
 
-The UDS window shows trouble codes with their status bits (`P0101-00 status 0x09 testFailed|confirmed`),
-but not what a code means. For that, load a **DTC text** file (UDS Diagnostics > DTC > DTC text > Load),
-one per product, plain text, one code per line:
+Load a plain-text file per product in the UDS window (**DTC > DTC text > Load**) and every code read
+gets its description:
 
 ```
-# DTC texts for PCU (hex code, then the text; 0x prefix and blank lines are fine)
-# --- hydraulics ---
+# PCU
 F00016 Engine oil pressure too low
-F00017 Engine oil pressure sensor open circuit
-0xF00120 Pump temperature above 95 °C
-# --- communication ---
 C12300 Lost communication with HCU
-C12301 Lost communication with VMM
 ```
 
-Read DTCs then logs `F00016 status 0x2F  Engine oil pressure too low`. The same works for DIDs
-(**DID > DID text**), `F190 VIN` and `0100 Pump pressure (bar)` per line. The DTC text file can also
-lay out the ECU's manufacturer-specific records, so **Read DTCs** with **extended** (`19 06`) or
-**snapshot** (`19 04`) shows named values instead of hex: `ext 02 first:time last:time` (types `u8 u16
-u24 u32 time`, optional `*scale` and `+offset`) and `snap F405 coolant_C:u8-40`, one line per record
-or snapshot DID. Without them the records are shown as hex. Build the files by hand, over REST
-(`POST /uds/dtc_file {"path": "dtc_pcu.txt", "product": "PCU", "codes": "F00016 Oil pressure low"}`,
-existing codes are kept) or let the assistant do it through MCP: *"read the DTCs of the PCU and
-write dtc_pcu.txt with a description of each"* (`read_dtcs` + `write_dtc_file`).
+`F00016 status 0x2F  Engine oil pressure too low`. DID names, extended and snapshot records work the
+same way; see the [manual](docs/manual.md).

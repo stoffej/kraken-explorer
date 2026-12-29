@@ -441,7 +441,7 @@ GraphState* find_graph(App& app, std::string_view body)
     const std::string name = json_get(body, "graph");
     const auto g = std::ranges::find_if(tab->graphs, [&](const GraphState& gs)
     {
-        return (gs.id == 0 ? std::string("Graph") : std::format("Graph {}", gs.id)) == (name.empty() ? "Graph" : name);
+        return graph_title(gs) == (name.empty() ? "Graph" : name);
     });
     return g == tab->graphs.end() ? nullptr : &*g;
 }
@@ -460,7 +460,9 @@ std::string graph_export_json(App& app, std::string_view body, int& status)
     }
     if (iequals(std::filesystem::path(path).extension().string(), ".png"))
     {
-        // Drawn off screen at the end of the graph window, rendered by main.cpp after the frame.
+        // Drawn off screen at the end of the graph window, rendered by main.cpp after the frame:
+        // the window must be drawn.
+        workspace_minimize(*find_tab(app, body), graph_title(*g), false); // find_graph found the tab
         g->png_path = g->png_last = path;
         return std::format("{{\"png\":{},\"pending\":true}}", json_string(path));
     }
@@ -470,7 +472,7 @@ std::string graph_export_json(App& app, std::string_view body, int& status)
 
 // /graph/remove {"graph":"Graph 2","signals":"Msg.A, B"}: drop those signals ("Message.Signal", or a
 // bare name: every signal of that name). /graph/close {"graph":"Graph 2"}: close the window, as its
-// x does; the docked "Graph" has none (409).
+// x does (the docked "Graph" is only hidden: Window > Graph brings it back).
 std::string graph_edit_json(App& app, std::string_view sub, std::string_view body, int& status)
 {
     GraphState* g = find_graph(app, body);
@@ -482,9 +484,9 @@ std::string graph_edit_json(App& app, std::string_view sub, std::string_view bod
     {
         if (g->id == 0)
         {
-            return error(status, 409, "the docked \"Graph\" cannot be closed; remove its signals instead");
+            workspace_close(*find_tab(app, body), "Graph"); // find_graph found the tab
         }
-        g->open = false; // erased after the next frame's draw, like the window's x
+        g->open = false; // erased after the next frame's draw, like the window's x (never the docked "Graph")
         return "{\"closed\":true}";
     }
     const std::string list = json_get(body, "signals");
@@ -605,6 +607,7 @@ std::string watch_json(App& app, std::string_view sub, std::string_view body, in
             watch_add(w, app.setup, *e);
         }
         w.open = true;
+        workspace_minimize(*tab, "Watch", false); // as Window > Watch: out of a minimized panel
     }
     else if (sub == "reset")
     {

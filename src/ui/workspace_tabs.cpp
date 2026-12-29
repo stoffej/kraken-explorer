@@ -197,9 +197,14 @@ bool workspace_minimized(const WorkspaceTab& tab, std::string_view title)
     return std::ranges::any_of(tab.minimized, [&](const auto& panel) { return std::ranges::find(panel, title) != panel.end(); });
 }
 
+bool workspace_closed(const WorkspaceTab& tab, std::string_view title)
+{
+    return std::ranges::find(tab.closed, title) != tab.closed.end();
+}
+
 bool workspace_hidden(const WorkspaceTab& tab, std::string_view title)
 {
-    return std::ranges::find(tab.closed, title) != tab.closed.end() || workspace_minimized(tab, title);
+    return workspace_closed(tab, title) || workspace_minimized(tab, title);
 }
 
 void workspace_close(WorkspaceTab& tab, std::string_view title)

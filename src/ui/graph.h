@@ -236,6 +236,7 @@ void graph_show_range(GraphState& g, const Setup& setup, const SignalEntry& e, i
 void graph_export_csv(const GraphState& g, const std::string& path);
 // A new graph window of the tab (the next free "Graph <id>").
 GraphState& graph_new(WorkspaceTab& tab);
+[[nodiscard]] std::string graph_title(const GraphState& g); // "Graph", "Graph 2", ...
 // Adds e unless the graph already plots it (the trace window's "Add to Graph").
 void graph_add_signal(GraphState& g, const Setup& setup, const SignalEntry& e);
 // True when the graph already plots the signal `e` points at.

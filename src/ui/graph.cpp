@@ -1540,7 +1540,7 @@ void draw_graph(App& app, WorkspaceTab& tab, GraphState& g)
     {
         s.color = theme_signal_color_remap(s.color);
     }
-    const std::string title = g.id == 0 ? std::string("Graph") : std::format("Graph {}", g.id);
+    const std::string title = graph_title(g);
     if (workspace_hidden(tab, title))
     {
         return;
@@ -2473,7 +2473,13 @@ GraphState& graph_new(WorkspaceTab& tab)
     }
     GraphState& g = tab.graphs.emplace_back();
     g.id = id;
+    workspace_minimize(tab, graph_title(g), false); // an earlier "Graph N" left on the shelf or closed
     return g;
+}
+
+std::string graph_title(const GraphState& g)
+{
+    return g.id == 0 ? std::string("Graph") : std::format("Graph {}", g.id);
 }
 
 void graph_add_signal(GraphState& g, const Setup& setup, const SignalEntry& e)

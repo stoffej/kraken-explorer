@@ -384,6 +384,25 @@ void toggle_link(App& app, const Iface& iface)
 }
 
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
+SetupInterface& setup_entry(Setup& setup, const Iface& iface)
+{
+    if (SetupInterface* si = setup_of(setup, iface))
+    {
+        return *si;
+    }
+    std::string name;
+    for (std::size_t n = setup.networks.size() + 1; name.empty() || setup_find_network(setup, name) != nullptr; ++n)
+    {
+        name = std::format("Network {}", n);
+    }
+    setup.networks.push_back({.name = name,
+                              .interfaces = {{.driver = iface.ops != nullptr ? iface.ops->name : "",
+                                              .name = iface.info.name,
+                                              .bus_type = iface.info.bus_type}}});
+    setup_rebuild_cache(setup); // the push may have moved every network
+    return setup.networks.back().interfaces.back();
+}
+
 SetupInterface* setup_of(Setup& setup, const Iface& iface)
 {
     const std::string_view driver = iface.ops != nullptr ? iface.ops->name : "";

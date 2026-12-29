@@ -150,6 +150,10 @@ void draw_script_window(App& app, ScriptWindowState& s, WorkspaceTab& tab)
         }
     }
 
+    if (py.running && workspace_closed(tab, "Python Script"))
+    {
+        python_stop(py); // closed: a script that sends must not go on unseen (as a closed Replay)
+    }
     if (!workspace_begin(tab, "Python Script"))
     {
         return;

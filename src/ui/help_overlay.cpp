@@ -150,24 +150,6 @@ namespace
 bool g_getting_started = false;
 bool g_hint = false; // the first start's tentacle pointing at the Meet the Kraken button
 
-// The setup entry of `iface`; one created or brought up after the start (New vcan) is in no network
-// yet and gets a network of its own, as ifaces_default_setup gives every interface up at the start.
-SetupInterface& setup_entry(App& app, const Iface& iface)
-{
-    if (SetupInterface* si = setup_of(app.setup, iface))
-    {
-        return *si;
-    }
-    std::string name;
-    for (std::size_t n = app.setup.networks.size() + 1; name.empty() || setup_find_network(app.setup, name) != nullptr; ++n)
-    {
-        name = std::format("Network {}", n);
-    }
-    app.setup.networks.push_back({.name = name,
-                                  .interfaces = {{.driver = iface.ops->name, .name = iface.info.name, .bus_type = iface.info.bus_type}}});
-    return app.setup.networks.back().interfaces.back();
-}
-
 // No hardware: the built-in tentacle simulator on a vcan (a ticked one first), with tentacle.dbc on the
 // vcan's network and the vcan ticked, so steps 1 and 2 are done and Start shows decoded frames.
 void draw_tentacle_sim_button(App& app)
@@ -195,14 +177,15 @@ void draw_tentacle_sim_button(App& app)
             vcan = &iface;
         }
     }
-    ImGui::BeginDisabled(vcan == nullptr);
+    ImGui::BeginDisabled(vcan == nullptr || app.measuring); // it edits the setup, as the combo above
     const bool start = ImGui::Button("Tentacle simulator");
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("%s", vcan == nullptr ? "Needs a vcan: New vcan makes one"
-                                                : ("A simulated kraken on " + vcan->info.name + ", with its database").c_str());
+    ImGui::SetItemTooltip("%s", app.measuring   ? "Stop first"
+                                : vcan == nullptr ? "Needs a vcan: New vcan makes one"
+                                                  : ("A simulated kraken on " + vcan->info.name + ", with its database").c_str());
     if (start)
     {
-        SetupInterface& si = setup_entry(app, *vcan);
+        SetupInterface& si = setup_entry(app.setup, *vcan);
         si.enabled = true;
         SetupNetwork& net = *std::ranges::find_if(app.setup.networks, [&si](const SetupNetwork& n)
                                                   { return std::ranges::any_of(n.interfaces, [&si](const SetupInterface& i) { return &i == &si; }); });
@@ -269,22 +252,27 @@ void draw_getting_started_hint(ImVec2 min, ImVec2 max, float sea)
     const auto now = static_cast<float>(ImGui::GetTime());
     const float sink = (1.0f - smoothstep(now / 1.4f)) * 10.0f * em; // still in the deep at the start
     const float mid = (min.y + max.y) * 0.5f;
-    const ImVec2 p0(max.x + 5.5f * em, sea + 7.5f * em + sink);
-    const ImVec2 p1(max.x + 6.5f * em, sea - 1.0f * em + sink);
-    const ImVec2 p2(max.x + 2.6f * em, mid - 2.2f * em + sink);
-    const ImVec2 p3(max.x + 0.3f * em, mid + sink);
+    // From the right of the button; mirrored to its left when the window ends there (the button
+    // closes the control bar's first row in a narrow window).
+    const ImGuiViewport* vp = ImGui::GetWindowViewport();
+    const float dir = max.x + 7.0f * em <= vp->Pos.x + vp->Size.x ? 1.0f : -1.0f;
+    const float edge = dir > 0.0f ? max.x : min.x;
+    const ImVec2 p0(edge + dir * 5.5f * em, sea + 7.5f * em + sink);
+    const ImVec2 p1(edge + dir * 6.5f * em, sea - 1.0f * em + sink);
+    const ImVec2 p2(edge + dir * 2.6f * em, mid - 2.2f * em + sink);
+    const ImVec2 p3(edge + dir * 0.3f * em, mid + sink);
     const auto bezier = [&](float t)
     {
         const float u = 1.0f - t;
         return ImVec2(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
                       u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y);
     };
-    // The unit normal on the inside of the hook (left of the way to the tip, y down).
+    // The unit normal on the inside of the hook (left of the way to the tip, y down; right when mirrored).
     const auto inside = [&](float t)
     {
         const ImVec2 a = bezier(std::max(0.0f, t - 0.01f));
         const ImVec2 b = bezier(std::min(1.0f, t + 0.01f));
-        const float len = std::max(1e-3f, std::hypot(b.x - a.x, b.y - a.y));
+        const float len = std::max(1e-3f, std::hypot(b.x - a.x, b.y - a.y)) * dir;
         return ImVec2((b.y - a.y) / len, -(b.x - a.x) / len);
     };
     const auto centre = [&](float t)
@@ -444,7 +432,7 @@ void draw_getting_started(App& app)
             bool on = si != nullptr && si->enabled;
             if (ImGui::Checkbox(label.c_str(), &on) && iface.ops != nullptr)
             {
-                setup_entry(app, iface).enabled = on;
+                setup_entry(app.setup, iface).enabled = on;
             }
         }
         ImGui::EndCombo();

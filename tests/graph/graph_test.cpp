@@ -1190,3 +1190,15 @@ TEST_CASE("signal list: a mouse click focuses it, then j moves and Space toggles
     ImPlot::DestroyContext();
     ImGui::DestroyContext();
 }
+
+TEST_CASE("a new graph is shown even when an earlier one of its title was minimized or closed")
+{
+    WorkspaceTab tab;
+    tab.closed = {"Graph 1"};
+    tab.minimized = {{"Log", "Graph 2"}};
+    CHECK(graph_title(graph_new(tab)) == "Graph 1");
+    CHECK_FALSE(workspace_hidden(tab, "Graph 1"));
+    CHECK(graph_title(graph_new(tab)) == "Graph 2");
+    CHECK_FALSE(workspace_hidden(tab, "Graph 2"));
+    CHECK_FALSE(workspace_hidden(tab, "Log")); // its panel comes back with it, as from the shelf
+}

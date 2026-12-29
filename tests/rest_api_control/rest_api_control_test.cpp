@@ -215,9 +215,10 @@ TEST_CASE("graph export, convert, watch")
     f.req("POST", "/graph/close", R"({"graph":"Graph 1"})");
     CHECK(f.status == 200);
     CHECK_FALSE(graphs[0].open);
-    graphs.emplace(graphs.begin()); // the docked "Graph" (id 0) has no close button
+    graphs.emplace(graphs.begin()); // the docked "Graph" (id 0): hidden, as its x does, and kept
     f.req("POST", "/graph/close", R"({"graph":"Graph"})");
-    CHECK(f.status == 409);
+    CHECK(f.status == 200);
+    CHECK(workspace_hidden(f.app.workspace.tabs[0], "Graph"));
 
     f.req("POST", "/convert/database", R"({"in":"a.dbc"})");
     CHECK(f.status == 400);

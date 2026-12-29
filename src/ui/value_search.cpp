@@ -69,6 +69,7 @@ void value_search_hit_clicked(App& app, ValueSearch& v, WorkspaceTab& tab, int h
     const auto has = std::ranges::find_if(tab.graphs, [&](const GraphState& g)
                                           { return graph_has_signal(g, app.setup, *v.signal); });
     GraphState& g = has != tab.graphs.end() ? *has : tab.graphs.empty() ? graph_new(tab) : tab.graphs.front();
+    workspace_minimize(tab, graph_title(g), false); // on screen even when minimized or closed
     graph_show_range(g, app.setup, *v.signal, h.ts_ns, h.ts_ns);
 }
 

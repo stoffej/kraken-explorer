@@ -63,6 +63,8 @@ inline constexpr const char* workspace_windows[] = {"Trace",        "Graph",    
 // A minimized panel ("-" on its dock tab bar) is not drawn: the others take its space and it
 // waits as one button on the shelf in the workspace bar. Titles as given to workspace_window_name.
 [[nodiscard]] bool workspace_minimized(const WorkspaceTab& tab, std::string_view title);
+// Closed with its X or unticked in the Window menu (not minimized: that waits on the shelf).
+[[nodiscard]] bool workspace_closed(const WorkspaceTab& tab, std::string_view title);
 // Minimized or closed: not drawn.
 [[nodiscard]] bool workspace_hidden(const WorkspaceTab& tab, std::string_view title);
 // on: the window alone, as a panel of its own. off: shown again, with the whole panel it was

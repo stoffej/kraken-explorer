@@ -289,7 +289,7 @@ use an ssh tunnel from other hosts). Every request runs on the main thread, repl
 | `GET /tab`, `POST /tab/new {"title"}`, `/tab/switch`, `/tab/close {"title" or "index"}`, `/tab/rename {"title", "name"}` | workspace tabs: `{"tabs", "current", "workspace"}`; the last tab is not closed (409) |
 | `POST /graph/export {"graph": "Graph 2", "path": "/abs/g.csv"}` | a graph window to .csv (signal, unit, time_s, value) or .png (rendered after the next frame) |
 | `POST /graph/remove {"graph": "Graph 2", "signals": "Status.Depth, Rate"}` | remove signals from a graph window (`Message.Signal`, or a bare name: every signal of that name): `{"removed": [...]}`; none matched: 400 |
-| `POST /graph/close {"graph": "Graph 2"}` | close a graph window, as its x does; the docked `Graph` has none (409) |
+| `POST /graph/close {"graph": "Graph 2"}` | close a graph window, as its x does (the docked `Graph` comes back with Window > Graph) |
 | `POST /convert/database {"in", "out"}`, `/convert/log {"in", "out"}`, `/convert/cancel`, `GET /convert/status` | Convert: a database at once; a log in the background (format by `out`'s extension), polled with `status` (`busy`, `read_frames`, `written`, `total`, `status`) |
 | `GET /watch`, `POST /watch/add {"signals": "Status.Depth, Rate"}`, `/watch/reset` | the tab's Watch window: `{"items": [{"signal", "has_value", "value", "min", "max", "count"}]}`; `add` opens it |
 | `GET /settings`, `POST /settings {"theme": "dark", "font_scale": 120}` | theme (`system`, `light`, `dark`) and font scale (100..175 %), applied and saved |
