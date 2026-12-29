@@ -321,12 +321,35 @@ jobs:
       with:
         fetch-depth: 0  # git describe: the version is the newest tag
 
+    # No Homebrew: it has no Intel macOS bottles any more and compiles cmake, ninja and ccache from
+    # source (40+ minutes). The tools come from PyPI (pinned, prebuilt for Intel) and ccache's release.
     - name: Install dependencies
       run: |
-        brew install cmake ninja pkg-config libusb pybind11 ccache
         curl -fsSL -o python.pkg "$PYTHON_PKG"
         sudo installer -pkg python.pkg -target /
+        TOOLS="$RUNNER_TEMP/tools"
+        "$PYTHON_FRAMEWORK/bin/python3" -m venv "$TOOLS"
+        "$TOOLS/bin/pip" install --quiet cmake==4.5.2 ninja==1.13.2 pkgconf==3.0.7.post0 "pybind11[global]==3.1.0"
+        [ -e "$TOOLS/bin/pkg-config" ] || ln -s pkgconf "$TOOLS/bin/pkg-config"
+        curl -fsSL https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz | tar -xz -C "$RUNNER_TEMP"
+        echo "$TOOLS/bin" >> "$GITHUB_PATH"
+        echo "$RUNNER_TEMP/ccache-4.14.4-darwin" >> "$GITHUB_PATH"
+        echo "CMAKE_PREFIX_PATH=$TOOLS" >> "$GITHUB_ENV" # pybind11[global]: share/cmake/pybind11
         echo "PKG_CONFIG_PATH=$PYTHON_FRAMEWORK/lib/pkgconfig" >> "$GITHUB_ENV"
+
+    # libusb from source for the deployment target (Homebrew builds for its runner's macOS only):
+    # x86_64 for the tests on this runner, arm64 for the app.
+    - name: Build libusb
+      run: |
+        curl -fsSL -o libusb.tar.bz2 https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
+        for arch in x86_64 arm64; do
+          mkdir "libusb-$arch"
+          tar -xjf libusb.tar.bz2 -C "libusb-$arch" --strip-components 1
+          host=$([ "$arch" = arm64 ] && echo aarch64 || echo x86_64)-apple-darwin
+          (cd "libusb-$arch" && MACOSX_DEPLOYMENT_TARGET=13.3 ./configure --host="$host" --prefix="$PWD/out" \
+            --disable-static CC="clang -arch $arch" >/dev/null && make -j3 install >/dev/null)
+          lipo -archs "libusb-$arch/out/lib/libusb-1.0.0.dylib"
+        done
 
     - *fetch_cache
     - *ccache
@@ -341,23 +364,13 @@ jobs:
         while true; do
           echo "macOS build attempt $attempt/$max_attempts"
           if bash -e <<'ATTEMPT'
-        cmake -S . -B build -G Ninja -DKRAKEN_SANITIZE=ON -DPython_ROOT_DIR="$PYTHON_FRAMEWORK" ${{ env.CCACHE_ARGS }}
+        PKG_CONFIG_PATH="$PWD/libusb-x86_64/out/lib/pkgconfig:$PKG_CONFIG_PATH" \
+          cmake -S . -B build -G Ninja -DKRAKEN_SANITIZE=ON -DPython_ROOT_DIR="$PYTHON_FRAMEWORK" ${{ env.CCACHE_ARGS }}
         cmake --build build
         ctest --test-dir build --output-on-failure
 
-        # Homebrew's libusb is built for this runner's macOS only; build one for the deployment
-        # target instead so the bundle can run on older macOS versions.
-        curl -fsSL -o libusb.tar.bz2 https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
-        rm -rf libusb-src
-        mkdir libusb-src
-        tar -xjf libusb.tar.bz2 -C libusb-src --strip-components 1
-        cd libusb-src
-        export MACOSX_DEPLOYMENT_TARGET=13.3
-        ./configure --host=aarch64-apple-darwin --prefix="$PWD/out" --disable-static CC="clang -arch arm64" >/dev/null
-        make -j3 install >/dev/null
-        cd ..
-        export LIBUSB_DYLIB="$PWD/libusb-src/out/lib/libusb-1.0.0.dylib"
-        export PKG_CONFIG_PATH="$PWD/libusb-src/out/lib/pkgconfig:$PKG_CONFIG_PATH" # linked too, not Homebrew's x86_64 one
+        export LIBUSB_DYLIB="$PWD/libusb-arm64/out/lib/libusb-1.0.0.dylib"
+        export PKG_CONFIG_PATH="$PWD/libusb-arm64/out/lib/pkgconfig:$PKG_CONFIG_PATH" # the arm64 one is linked
         MACOS_ARCH=arm64 scripts/build_macos_app.sh build/macos
         ccache -s
         ATTEMPT

@@ -46,7 +46,9 @@ retries, the draft remains available with the other packages attached. Apple-sil
 often got none before GitHub cancelled it after 15 minutes), so the job runs on `macos-15-intel`:
 the tests as an x86_64 build, the app cross-built for arm64 (`MACOS_ARCH=arm64`, an arm64 libusb
 from source; the font embedder runs during the build, so it is built for the host). If a job still
-gets no runner, `retry-unassigned.yml` re-runs it, up to 6 attempts in all.
+gets no runner, `retry-unassigned.yml` re-runs it, up to 6 attempts in all. Homebrew has no Intel macOS bottles
+any more (it would compile cmake, ninja and ccache), so that job takes cmake, ninja, pkgconf and
+pybind11 from PyPI and ccache from its release; locally, Homebrew on Apple silicon is fine.
 
 The app is not notarized: on first start macOS refuses it, **System Settings › Privacy & Security
 › Open Anyway** allows it once. PEAK adapters need MacCAN's
