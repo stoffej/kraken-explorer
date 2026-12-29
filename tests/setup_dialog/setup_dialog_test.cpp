@@ -239,3 +239,31 @@ TEST_CASE("a network name still being edited is not written into the next networ
     CHECK(s.work.networks[0].name == "engineX");
     CHECK(s.work.networks[1].name == "nav");
 }
+
+TEST_CASE("the network page lists its interfaces: a click opens the interface's page")
+{
+    const UiTest ui;
+    App app;
+    app.setup.networks.push_back({.name = "engine", .interfaces = {{.driver = "X", .name = "can9"}}});
+    auto& s = app.setup_dialog;
+    setup_dialog_open(app, s);
+    CHECK(s.sel == SetupSel::Network); // the dialog opens on the overview
+    frame(app);
+    frame(app);
+    ImGuiWindow* w = ImGui::FindWindowByName("Measurement Setup");
+    REQUIRE(w != nullptr);
+    ImGuiIO& io = ImGui::GetIO();
+    // Down the page: the name field takes a click without leaving it, the first entry below is can9.
+    for (float y = w->Pos.y + 4.0f; y < w->Pos.y + w->Size.y && s.sel == SetupSel::Network; y += 4.0f)
+    {
+        io.AddMousePosEvent(w->Pos.x + w->Size.x * 0.5f, y);
+        frame(app);
+        io.AddMouseButtonEvent(0, true);
+        frame(app);
+        io.AddMouseButtonEvent(0, false);
+        frame(app);
+        ImGui::ClearActiveID(); // leave the name field again
+    }
+    CHECK(s.sel == SetupSel::Interface);
+    CHECK(s.item == 0);
+}

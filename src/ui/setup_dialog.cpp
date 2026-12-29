@@ -505,14 +505,80 @@ void draw_databases_page(App& app, SetupDialogState& s, SetupNetwork& net)
     }
 }
 
+// The page the dialog opens on: the network's name and what it holds, each with its Add button, so
+// interfaces and databases are found without knowing the tree. A click on an entry opens its page.
+void draw_network_page(App& app, SetupDialogState& s, SetupNetwork& net)
+{
+    ImGui::TextUnformatted("Network name:");
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputText("##name", &net.name);
+    const int n = s.net;
+    SetupSel go = SetupSel::None; // applied after the lists are drawn
+    int go_item = -1;
+
+    ImGui::SeparatorText("Interfaces");
+    if (net.interfaces.empty())
+    {
+        ImGui::TextDisabled("None yet: add the CAN / LIN interfaces this network listens on.");
+    }
+    for (int i = 0; i < static_cast<int>(net.interfaces.size()); ++i)
+    {
+        const auto& intf = net.interfaces[static_cast<std::size_t>(i)];
+        const bool known = ifaces_find(app.ifaces, intf.driver, intf.name) >= 0;
+        ImGui::PushID(i);
+        if (ImGui::Selectable(std::format("{}{}  ({})", known ? "" : "(unavailable) ", intf.name, intf.driver).c_str()))
+        {
+            go = SetupSel::Interface;
+            go_item = i;
+        }
+        ImGui::SetItemTooltip("Bitrate and options of %s", intf.name.c_str());
+        ImGui::PopID();
+    }
+    const bool add_interface = ImGui::Button("Add Interface...");
+
+    ImGui::SeparatorText("Databases");
+    if (net.can_dbs.empty() && net.lin_dbs.empty())
+    {
+        ImGui::TextDisabled("None yet: a DBC / LDF file decodes this network's frames into messages and signals.");
+    }
+    const int can_count = static_cast<int>(net.can_dbs.size());
+    for (int i = 0; i < can_count + static_cast<int>(net.lin_dbs.size()); ++i)
+    {
+        const std::string& path = i < can_count ? net.can_dbs[static_cast<std::size_t>(i)]->path
+                                                : net.lin_dbs[static_cast<std::size_t>(i - can_count)]->path;
+        ImGui::PushID(1000 + i);
+        if (ImGui::Selectable(file_name(path).c_str()))
+        {
+            go = i < can_count ? SetupSel::CanDb : SetupSel::LinDb;
+            go_item = i < can_count ? i : i - can_count;
+        }
+        ImGui::SetItemTooltip("%s", path.c_str());
+        ImGui::PopID();
+    }
+    const bool add_database = ImGui::Button("Add Database...");
+
+    if (add_interface)
+    {
+        select(s, SetupSel::Interfaces, n);
+        s.add_request = true; // opened by the page, where the popup lives
+    }
+    else if (add_database)
+    {
+        select(s, SetupSel::Databases, n);
+        choose_databases(s, n);
+    }
+    else if (go != SetupSel::None)
+    {
+        select(s, go, n, go_item);
+    }
+}
+
 void draw_page_widgets(App& app, SetupDialogState& s, SetupNetwork& net)
 {
     switch (s.sel)
     {
     case SetupSel::Network:
-        ImGui::TextUnformatted("Network name:");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputText("##name", &net.name);
+        draw_network_page(app, s, net);
         break;
     case SetupSel::Interfaces:
         draw_interfaces_page(app, s, net);

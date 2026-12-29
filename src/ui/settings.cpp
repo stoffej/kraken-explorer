@@ -25,6 +25,32 @@ constexpr std::string_view ini_type = "Kraken";
 
 constexpr std::string_view theme_names[] = {"system", "light", "dark"};
 
+// A minimized panel (WorkspaceTab::minimized) as one value: its window titles joined with '|'.
+std::string shelf_join(const std::vector<std::string>& panel)
+{
+    std::string out;
+    for (const std::string& title : panel)
+    {
+        out += (out.empty() ? "" : "|") + title;
+    }
+    return out;
+}
+
+std::vector<std::string> shelf_split(std::string_view s)
+{
+    std::vector<std::string> panel;
+    while (!s.empty())
+    {
+        const std::size_t bar = std::min(s.find('|'), s.size());
+        if (bar > 0)
+        {
+            panel.emplace_back(s.substr(0, bar));
+        }
+        s.remove_prefix(std::min(bar + 1, s.size()));
+    }
+    return panel;
+}
+
 void* ini_read_open(ImGuiContext*, ImGuiSettingsHandler* handler, const char* name)
 {
     return std::string_view(name) == "Settings" ? handler->UserData : nullptr;
@@ -98,6 +124,14 @@ void settings_ini_write(const App& app, std::string& out)
     for (const auto& tab : app.workspace.tabs)
     {
         line("workspace/tab", std::format("{} {}", tab.uid, tab.title));
+        for (const auto& panel : tab.minimized)
+        {
+            line("workspace/minimized", std::format("{} {}", tab.uid, shelf_join(panel)));
+        }
+        if (!tab.closed.empty())
+        {
+            line("workspace/closed", std::format("{} {}", tab.uid, shelf_join(tab.closed)));
+        }
     }
     line("workspace/currentTab", app.workspace.current);
 }
@@ -227,6 +261,25 @@ void settings_ini_read_line(App& app, std::string_view line)
             workspace_add_tab(app.workspace, std::string(value.substr(sp + 1)), uid);
         }
     }
+    else if (key == "workspace/minimized" || key == "workspace/closed")
+    {
+        unsigned uid = 0;
+        const auto sp = value.find(' ');
+        const auto tab = sp != std::string_view::npos && parse_number(value.substr(0, sp), uid)
+            ? std::ranges::find(app.workspace.tabs, uid, &WorkspaceTab::uid) : app.workspace.tabs.end();
+        if (tab != app.workspace.tabs.end())
+        {
+            std::vector<std::string> titles = shelf_split(value.substr(sp + 1));
+            if (key == "workspace/minimized")
+            {
+                workspace_minimize_panel(*tab, std::move(titles));
+            }
+            else
+            {
+                tab->closed = std::move(titles);
+            }
+        }
+    }
     else if (key == "workspace/currentTab" && parse_number(value, n) && n >= 0
              && n < static_cast<int>(app.workspace.tabs.size()))
     {
@@ -275,6 +328,7 @@ void settings_init(App& app)
         return;
     }
     app.settings.ini_path = (dir / "kraken-explorer.ini").string();
+    app.settings.first_run = !std::filesystem::exists(app.settings.ini_path, ec);
     ImGui::LoadIniSettingsFromDisk(app.settings.ini_path.c_str()); // no-op when the file is missing
 }
 
@@ -341,6 +395,14 @@ void workspace_xml(const App& app, pugi::xml_document& doc)
         pugi::xml_node el = tabs.append_child("tab");
         el.append_attribute("title") = tab.title.c_str();
         el.append_attribute("uid") = tab.uid; // keys the dockspace ids in <layout>
+        for (const auto& panel : tab.minimized)
+        {
+            el.append_child("minimized").append_attribute("windows") = shelf_join(panel).c_str();
+        }
+        if (!tab.closed.empty())
+        {
+            el.append_attribute("closed") = shelf_join(tab.closed).c_str();
+        }
         if (const auto gen = app.tx_generators.find(tab.uid); gen != app.tx_generators.end())
         {
             tx_generator_save_xml(gen->second, app.ifaces, el.append_child("txgeneratorwindow"));
@@ -451,6 +513,11 @@ bool workspace_load(App& app, const std::string& path)
         const unsigned uid = el.attribute("uid").as_uint();
         const bool dup = std::ranges::any_of(ws.tabs, [uid](const WorkspaceTab& t) { return t.uid == uid; });
         WorkspaceTab& tab = workspace_add_tab(ws, el.attribute("title").as_string("Trace"), uid > 0 && !dup ? uid : 0);
+        for (const pugi::xml_node m : el.children("minimized"))
+        {
+            workspace_minimize_panel(tab, shelf_split(m.attribute("windows").as_string()));
+        }
+        tab.closed = shelf_split(el.attribute("closed").as_string());
         graph_load_xml(tab.graphs, app.setup, app.ifaces, el); // none in older workspaces: the default graph
         if (const pugi::xml_node tw = el.child("tracewindow"); tw)
         {

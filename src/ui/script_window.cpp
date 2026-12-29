@@ -133,7 +133,7 @@ void script_window_run(App& app, ScriptWindowState& s)
     python_run(app, app.python, s.code, s.file_path.empty() ? "<script>" : std::filesystem::path(s.file_path).filename().string());
 }
 
-void draw_script_window(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
+void draw_script_window(App& app, ScriptWindowState& s, WorkspaceTab& tab)
 {
     PyState& py = app.python;
     python_poll(py);
@@ -150,9 +150,8 @@ void draw_script_window(App& app, ScriptWindowState& s, const WorkspaceTab& tab)
         }
     }
 
-    if (!ImGui::Begin(workspace_window_name(tab, "Python Script").c_str()))
+    if (!workspace_begin(tab, "Python Script"))
     {
-        ImGui::End();
         return;
     }
     const bool running = py.running;

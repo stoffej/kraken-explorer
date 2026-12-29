@@ -70,11 +70,23 @@ const CommandInfo& info(Command cmd)
     return command_info[static_cast<std::size_t>(cmd)];
 }
 
+// An interface ticked in the setup that is there (enumerated): something Start can listen on. A
+// missing or down one is still refused by app_measurement_start, with the reason.
+bool interface_present(const App& app)
+{
+    return std::ranges::any_of(app.setup.networks, [&app](const SetupNetwork& net)
+    {
+        return std::ranges::any_of(net.interfaces, [&app](const SetupInterface& si)
+                                   { return si.enabled && ifaces_find(app.ifaces, si.driver, si.name) >= 0; });
+    });
+}
+
 bool enabled(const App& app, Command cmd)
 {
     switch (cmd)
     {
     case Command::MeasurementStart:
+        return !app.measuring && interface_present(app);
     case Command::Setup:
         return !app.measuring;
     case Command::MeasurementStop:
@@ -234,6 +246,18 @@ void draw_menu_bar(App& app)
         }
         menu_item(app, Command::NewReplayView);
         menu_item(app, Command::NewDbcEditor);
+        if (WorkspaceTab* tab = workspace_current(app.workspace))
+        {
+            ImGui::Separator(); // the tab's fixed windows: unticked = closed or minimized (ticking also brings back the panel it is in)
+            for (const char* title : workspace_windows)
+            {
+                const bool hidden = workspace_hidden(*tab, title);
+                if (ImGui::MenuItem(title, nullptr, !hidden))
+                {
+                    hidden ? workspace_minimize(*tab, title, false) : workspace_close(*tab, title);
+                }
+            }
+        }
         ImGui::Separator();
         menu_item(app, Command::StandaloneGraph);
         menu_item(app, Command::FindSignal);
@@ -244,6 +268,10 @@ void draw_menu_bar(App& app)
     }
     if (ImGui::BeginMenu("Help"))
     {
+        if (ImGui::MenuItem("Meet the Kraken"))
+        {
+            getting_started_open();
+        }
         if (ImGui::MenuItem("Keyboard Shortcuts", "?"))
         {
             help_overlay_open();
@@ -410,7 +438,14 @@ void draw_control_bar(App& app)
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 9.0f * px));
         pill_button(app, kraken_label, Icon::PlaybackStart, Command::MeasurementStart, theme_kraken_button(), 2.0f * px, px);
         ImGui::PopStyleVar();
-        command_tooltip(app.menu, Command::MeasurementStart);
+        if (!app.measuring && !interface_present(app))
+        {
+            ImGui::SetItemTooltip("No interface to listen on yet: pick one in Meet the Kraken");
+        }
+        else
+        {
+            command_tooltip(app.menu, Command::MeasurementStart);
+        }
         const float pill_y = ImGui::GetItemRectMin().y - ImGui::GetWindowPos().y + ImGui::GetScrollY();
         same_line_or_wrap(pill_width("Stop", px));
         if (ImGui::GetCursorPosY() == pill_y)
@@ -431,6 +466,13 @@ void draw_control_bar(App& app)
         command_button(app, Command::NewDbcEditor, Icon::Database, "DBC Editor");
         same_line_or_wrap(command_button_width("Convert"));
         command_button(app, Command::Convert, Icon::Convert, "Convert");
+        group_gap(command_button_width("Meet the Kraken"), group);
+        if (icon_text_button("Meet the Kraken", Icon::GoHome)) // the checklist: interfaces, database, start
+        {
+            getting_started_open();
+        }
+        const ImVec2 meet_min = ImGui::GetItemRectMin();
+        const ImVec2 meet_max = ImGui::GetItemRectMax();
         draw_record_status(app);
 
         // Sea level: the bar floats on water. Translucent water from the crest down to the
@@ -467,6 +509,7 @@ void draw_control_bar(App& app)
         }
         dl->PathStroke(ImGui::GetColorU32(ImGuiCol_CheckMark, 0.85f), ImDrawFlags_None, 1.5f * px);
         dl->ChannelsMerge();
+        draw_getting_started_hint(meet_min, meet_max, level); // the first start: out of this water, at the button
     }
     ImGui::End();
     ImGui::PopStyleVar(2);

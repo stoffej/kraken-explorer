@@ -197,6 +197,7 @@ void app_frame(App& app)
         watch_ingest(watch, app.setup, app.trace);
     }
     draw_main_menu(app);
+    draw_getting_started(app); // before the handlers below: its Start is a command like the menu's
     app_workspace_commands(app);
     if (menu_take(app.menu, Command::MeasurementStart))
     {
@@ -245,6 +246,7 @@ void app_frame(App& app)
         if (menu_take(app.menu, Command::NewReplayView))
         {
             app.replays[tab->uid].open = true;
+            workspace_minimize(*tab, "Replay", false);
         }
         // Trace > Save / Export write the whole trace store (the same thing: the view keeps no
         // separate filtered copy); Import opens the file in this tab's Replay view.
@@ -269,12 +271,14 @@ void app_frame(App& app)
             {
                 Replay& r = app.replays[tab->uid];
                 r.open = true;
+                workspace_minimize(*tab, "Replay", false);
                 replay_load(app, r, path);
             }
         }
         if (menu_take(app.menu, Command::NewLinControl))
         {
             app.lin_controls[tab->uid].open = true;
+            workspace_minimize(*tab, "LIN Control", false);
         }
         if (const auto it = app.lin_controls.find(tab->uid); it != app.lin_controls.end())
         {
@@ -283,6 +287,7 @@ void app_frame(App& app)
         if (menu_take(app.menu, Command::NewInstrumentPanel))
         {
             app.instrument_panels[tab->uid].open = true;
+            workspace_minimize(*tab, "Instrument Panel", false);
         }
         if (const auto it = app.instrument_panels.find(tab->uid); it != app.instrument_panels.end())
         {
@@ -291,6 +296,7 @@ void app_frame(App& app)
         if (menu_take(app.menu, Command::NewWatchWindow))
         {
             app.watch_windows[tab->uid].open = true;
+            workspace_minimize(*tab, "Watch", false);
         }
         if (const auto it = app.watch_windows.find(tab->uid); it != app.watch_windows.end())
         {
@@ -299,13 +305,14 @@ void app_frame(App& app)
         if (menu_take(app.menu, Command::NewUdsDiagnostics))
         {
             app.uds.open = true;
-            ImGui::SetWindowFocus(workspace_window_name(*tab, "UDS Diagnostics").c_str()); // open by default: bring the tab to the front
+            workspace_focus(*tab, "UDS Diagnostics"); // open by default: bring the tab to the front
         }
         draw_uds_window(app, app.uds, *tab);
         if (menu_take(app.menu, Command::NewDbcEditor))
         {
             DbcEditorState& ed = app.dbc_editors[tab->uid];
             ed.open = true;
+            workspace_minimize(*tab, "DBC Editor", false);
             // An empty editor starts on the setup's active DBC (the first; "From setup" picks another).
             if (ed.path.empty() && ed.db.messages.empty() && !ed.dirty)
             {

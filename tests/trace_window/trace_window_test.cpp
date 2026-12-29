@@ -223,7 +223,7 @@ TEST_CASE("refilter runs in slices and ends with the same rows as a full scan")
     CHECK(same);
 }
 
-static void draw_frame(App& app, TraceWindowState& s, const WorkspaceTab& tab, float width = 1000.0f,
+static void draw_frame(App& app, TraceWindowState& s, WorkspaceTab& tab, float width = 1000.0f,
                        bool focus = false)
 {
     ImGui::NewFrame();
@@ -362,7 +362,7 @@ TEST_CASE("DBC button opens the file chooser beside Filter on a reduced-width to
     const UiTest ui({1400, 700});
     App app;
     TraceWindowState s;
-    const WorkspaceTab tab{.title = "Trace", .uid = 1};
+    WorkspaceTab tab{.title = "Trace", .uid = 1};
     draw_frame(app, s, tab, 1300);
     draw_frame(app, s, tab, 1300);
     ImGuiWindow* w = ImGui::FindWindowByName(workspace_window_name(tab, "Trace").c_str());
@@ -409,7 +409,7 @@ TEST_CASE("toolbar Clear in the rolling log drops the rows in the same frame")
         App app;
         TraceWindowState s;
         s.modes[static_cast<int>(TraceTab::Monitor)] = TraceViewMode::Rolling;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         for (int i = 0; i < 100; ++i)
         {
             const BusMessage m = frame(0x100 + static_cast<uint32_t>(i % 4), {static_cast<uint8_t>(i)}, 0, i + 1);
@@ -477,7 +477,7 @@ TEST_CASE("monitor default columns fit a narrow dock, ScrollX only below the min
     {
         App app;
         TraceWindowState s;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage m = frame(0x123, {1, 2, 3, 4, 5, 6, 7, 8}, 0, 1);
         trace_append(app.trace, {&m, 1});
 
@@ -586,7 +586,7 @@ TEST_CASE("aggregated order is re-sorted on spec or row set changes, a live key 
     {
         App app;
         TraceWindowState s;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {frame(0x300, {1}, 0, 1), frame(0x100, {1}, 0, 2), frame(0x200, {1}, 0, 3)};
         trace_append(app.trace, msgs);
         draw_frame(app, s, tab);
@@ -635,7 +635,7 @@ TEST_CASE("vim keys select aggregated rows, / focuses the filter, h/l switch tab
     {
         App app;
         TraceWindowState s;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {frame(0x100, {1}, 0, 1), frame(0x200, {1}, 0, 2), frame(0x300, {1}, 0, 3)};
         trace_append(app.trace, msgs);
         draw_frame(app, s, tab, 1000.0f, true);
@@ -687,7 +687,7 @@ TEST_CASE("y copies the selected row's cells to the clipboard, tab-separated")
     {
         App app;
         TraceWindowState s;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {frame(0x100, {1}, 0, 1), frame(0x200, {0xAB, 0xCD}, 0, 2)};
         trace_append(app.trace, msgs);
         draw_frame(app, s, tab, 1000.0f, true);
@@ -724,7 +724,7 @@ TEST_CASE("a right-click on a row selects it and opens the copy menu at the mous
     {
         App app;
         TraceWindowState s;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {frame(0x100, {1}, 0, 1), frame(0x200, {0xAB, 0xCD}, 0, 2), frame(0x300, {7}, 0, 3)};
         trace_append(app.trace, msgs);
         draw_frame(app, s, tab, 1000.0f, true);
@@ -822,7 +822,7 @@ namespace
 {
 
 // Clipboard text after 'y' on the row `downs` j presses down (vim selection), in the current view.
-std::string yank_after(App& app, TraceWindowState& s, const WorkspaceTab& tab, int downs)
+std::string yank_after(App& app, TraceWindowState& s, WorkspaceTab& tab, int downs)
 {
     ImGuiIO& io = ImGui::GetIO();
     for (int i = 0; i < downs; ++i)
@@ -853,7 +853,7 @@ TEST_CASE("y copies the selected row, with Index in the Log view")
         App app;
         TraceWindowState s;
         s.modes[0] = mode;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {frame(0x100, {1}, 0, 1), frame(0x200, {0xAB}, 0, 2), frame(0x300, {3}, 0, 3)};
         trace_append(app.trace, msgs);
         draw_frame(app, s, tab, 1000.0f, true);
@@ -880,7 +880,7 @@ TEST_CASE("y on a Monitor row with DBC signals includes expanded signal rows")
         app.setup.networks.push_back({.name = "Net", .can_dbs = {db}});
         setup_rebuild_cache(app.setup);
         TraceWindowState s;
-        const WorkspaceTab tab{.title = "Trace", .uid = 1};
+        WorkspaceTab tab{.title = "Trace", .uid = 1};
         const BusMessage msgs[] = {frame(0x100, {7, 60}, 0, 1), frame(0x200, {1}, 0, 2)};
         trace_append(app.trace, msgs);
         draw_frame(app, s, tab, 1000.0f, true);

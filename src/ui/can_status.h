@@ -84,4 +84,4 @@ void draw_new_vcan_button(App& app);
 // The interface's entry in the setup (driver + name), nullptr when it is in no network.
 [[nodiscard]] SetupInterface* setup_of(Setup& setup, const Iface& iface);
 
-void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab);
+void draw_can_status(App& app, CanStatusState& s, WorkspaceTab& tab);

@@ -344,7 +344,7 @@ std::string graph_json(App& app, std::string_view body, int& status)
         const ImGuiWindow* docked = ImGui::FindWindowByName(workspace_window_name(*tab, "Graph").c_str());
         g.dock_into = docked != nullptr && docked->DockNode != nullptr ? docked->DockNode->ID : 0;
     }
-    ImGui::SetWindowFocus(workspace_window_name(*tab, title(g).c_str()).c_str());
+    workspace_focus(*tab, title(g).c_str()); // out of a minimized panel too
     if (target_graph == nullptr || !view.empty())
     {
         g.view = xy ? GraphView::XY : GraphView::TimeSeries;
@@ -387,7 +387,7 @@ std::string value_search_json(App& app, std::string_view body, int& status)
         }
     }
     ValueSearch& v = app.value_searches[tab->uid];
-    ImGui::SetWindowFocus(workspace_window_name(*tab, "Value Search").c_str());
+    workspace_focus(*tab, "Value Search");
     v.raw = false;
     SignalSearch search;
     const auto e = find_signal(search, app.setup, name);
@@ -978,15 +978,17 @@ std::string rest_api_handle(App& app, std::string_view method, std::string_view 
     }
     if (post && path == "/focus")
     {
-        const WorkspaceTab* tab = workspace_current(app.workspace);
+        WorkspaceTab* tab = workspace_current(app.workspace);
         const std::string title = json_get(body, "window");
         const std::string name = tab != nullptr ? workspace_window_name(*tab, title.c_str()) : "";
-        if (title.empty() || ImGui::GetCurrentContext() == nullptr || ImGui::FindWindowByName(name.c_str()) == nullptr)
+        // A window minimized since the start has no ImGuiWindow yet.
+        if (title.empty() || ImGui::GetCurrentContext() == nullptr
+            || (ImGui::FindWindowByName(name.c_str()) == nullptr && !workspace_hidden(*tab, title)))
         {
             status = 400;
             return "{\"error\":\"no such window (see /windows)\"}";
         }
-        ImGui::SetWindowFocus(name.c_str());
+        workspace_focus(*tab, title.c_str());
         return std::format("{{\"focused\":{}}}", json_string(title));
     }
     if (method == "GET" && path == "/commands")

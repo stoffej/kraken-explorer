@@ -227,7 +227,7 @@ void trace_append_signal_value(std::string& out, const CanDbSignal& sig, uint64_
 // data. Returns the number of frames written, -1 when the file cannot be opened.
 int64_t trace_write_csv(const App& app, const std::string& path);
 
-void draw_trace_window(App& app, TraceWindowState& s, const WorkspaceTab& tab);
+void draw_trace_window(App& app, TraceWindowState& s, WorkspaceTab& tab);
 
 // <tracewindow> of a workspace tab: view modes, timestamps, hex/dec, filter text, TX/RX and
 // hidden interfaces (by driver + name).

@@ -34,6 +34,7 @@
 #include "ui/setup_dialog.h"
 #include "ui/status_bar.h"
 #include "ui/theme.h"
+#include "ui/tentacle_sim.h"
 #include "ui/tx_generator.h"
 #include "ui/ink.h"
 #include "ui/value_search.h"
@@ -110,6 +111,7 @@ struct App
     UdsClient uds_client;                    // an RX consumer; UDS requests of the window, Python and REST
     UdsWindow uds;                           // the "UDS Diagnostics" window, shared by every tab; after uds_client
     Updater updater;                         // GitHub release check, menu bar "Update" / "Up to date"
+    TentacleSim tentacle_sim;                // the built-in simulator of Meet the Kraken (own socket, own thread)
     std::vector<std::string> restart;        // started by main() after shutdown: the updated app or its installer
 };
 

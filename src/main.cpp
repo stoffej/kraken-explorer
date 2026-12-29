@@ -24,6 +24,7 @@
 #include "core/rest_api.h"
 #include "ui/frame_cache.h"
 #include "ui/icons.h"
+#include "ui/help_overlay.h"
 #include "ui/settings.h"
 #include "ui/theme.h"
 
@@ -91,7 +92,7 @@ void dbc_drop_callback(GLFWwindow* window, int count, const char** paths)
 }
 
 // How long the idle loop may sleep when no event arrives. A replay loading or playing animates the
-// depth gauge sweep (~30 fps); a script or a pending ini save keeps the 4 Hz tick. So do the 2 s
+// depth gauge sweep (~30 fps), as do the ink and the first start's tentacle; a script or a pending ini save keeps the 4 Hz tick. So do the 2 s
 // after any wakeup, for ImGui's hover/tooltip delays and window settling, and an active text field
 // (cursor blink). A measurement needs no tick of its own: every RX batch wakes the loop, and the 2 s
 // tail drains the recorder queue (250 ms) and lets CAN Status / frames/s / bus load fall to zero.
@@ -99,7 +100,7 @@ void dbc_drop_callback(GLFWwindow* window, int count, const char** paths)
 // are masked) refresh only on the next wakeup; add a slow (1 s) tick while measuring if that matters.
 bool replay_animating(const App& app)
 {
-    return ink_active(app.ink) || std::ranges::any_of(app.replays, [](const auto& kv)
+    return ink_active(app.ink) || getting_started_hint_animating() || std::ranges::any_of(app.replays, [](const auto& kv)
                                       { return kv.second.open && (kv.second.loader.joinable() || kv.second.running); });
 }
 
@@ -347,6 +348,25 @@ int main(int argc, char** argv)
 #else
     const float layout_scale = dpi_scale;
 #endif
+    if (layout_scale > 1.0f)
+    {
+        // HiDPI: the 1280 x 800 above is in pixels, half a window at 2x (the control bar wraps, the
+        // first-start checklist does not fit inside). Same size in layout units, within the work area.
+        int w = static_cast<int>(1280.0f * layout_scale);
+        int h = static_cast<int>(800.0f * layout_scale);
+        int area_w = 0;
+        int area_h = 0;
+        if (GLFWmonitor* monitor = glfwGetPrimaryMonitor())
+        {
+            glfwGetMonitorWorkarea(monitor, nullptr, nullptr, &area_w, &area_h);
+        }
+        if (area_w > 0 && area_h > 0)
+        {
+            w = std::min(w, area_w);
+            h = std::min(h, area_h);
+        }
+        glfwSetWindowSize(window, w, h);
+    }
     icons_init(std::max(dpi_scale, 2.0f)); // 2x cells: stay sharp at font scales up to 175 %
     theme_logo_init(window, 256); // also the About logo, drawn at ~10x font size
 
@@ -355,6 +375,10 @@ int main(int argc, char** argv)
     glfwSetDropCallback(window, dbc_drop_callback);
     app.tasks.wake = wake_main_loop; // RX threads and posted tasks end glfwWaitEventsTimeout at once
     settings_init(app); // before the interfaces: CANblaster, recording folder, tabs + layout
+    if (app.settings.first_run && smoke_frames < 0)
+    {
+        getting_started_hint(); // the first start: a tentacle points at Meet the Kraken
+    }
     settings_apply_theme(app);
     app.fonts = theme_load_fonts(15.0f * layout_scale); // ui/font_scale multiplies it via style.FontScaleMain;
     app_init_interfaces(app);
@@ -458,6 +482,23 @@ int main(int argc, char** argv)
         app_before_frame(app);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+#ifdef __linux__
+        // An `xrandr --scale` desktop (a 3840 x 2160 mode shown as 6144 x 3456) makes GLFW report
+        // the mode's size as the monitor, and ImGui moves the popups and tooltips of anything
+        // right of or below that rect back into it: a dropdown's list opens far from its dropdown.
+        // ponytail: the one monitor is grown to cover our windows, so a list at the true screen
+        // edge can still open off screen; the real size is XRandR's transformed CRTC (backend).
+        if (ImGuiPlatformIO& pio = ImGui::GetPlatformIO(); pio.Monitors.Size == 1)
+        {
+            ImGuiPlatformMonitor& m = pio.Monitors[0];
+            for (const ImGuiViewport* v : pio.Viewports)
+            {
+                const ImVec2 max{v->Pos.x + v->Size.x, v->Pos.y + v->Size.y};
+                m.MainSize = ImMax(m.MainSize, ImVec2(max.x - m.MainPos.x, max.y - m.MainPos.y));
+                m.WorkSize = ImMax(m.WorkSize, ImVec2(max.x - m.WorkPos.x, max.y - m.WorkPos.y));
+            }
+        }
+#endif
         ImGui::NewFrame();
         // Mouse, keys, wheel, focus (all ImGui input events of this frame) or a resize: user input.
         if (!ImGui::GetCurrentContext()->InputEventsTrail.empty() || io.DisplaySize.x != last_display_size.x

@@ -243,3 +243,108 @@ TEST_CASE("dragging a tab reorders the workspace tabs: numbers and digit keys fo
     frame(app);
     CHECK(app.workspace.tabs[static_cast<std::size_t>(app.workspace.current)].title == "Trace");
 }
+
+TEST_CASE("a minimized fixed window is not drawn, leaves no hole and comes back in its dock node")
+{
+    const UiTest ui({1280, 800}, true, true);
+
+    App app;
+    for (int i = 0; i < 4; ++i)
+    {
+        frame(app);
+    }
+    WorkspaceTab& tab = app.workspace.tabs[0];
+    const ImGuiID graph_node = window(tab, "Graph")->DockId;
+    const ImGuiID log_node = window(tab, "Log")->DockId;
+    workspace_minimize(tab, "Graph", true);                        // its "-"
+    workspace_minimize_panel(tab, {"Generator View", "Log", "Message View"}); // the "-" of a tabbed panel
+    CHECK(tab.minimized.size() == 2);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame(app);
+    }
+    CHECK_FALSE(window(tab, "Graph")->WasActive);
+    CHECK_FALSE(window(tab, "Log")->WasActive);
+    CHECK(window(tab, "Trace")->WasActive);
+    CHECK(window(tab, "Trace")->DockNode->Size.x > 1200.0f); // the column takes Graph's space
+
+    workspace_focus(tab, "Graph"); // its button on the shelf
+    workspace_minimize(tab, "Log", false); // Window menu: the whole panel comes back, its front tab in front
+    CHECK(tab.minimized.empty());
+    for (int i = 0; i < 3; ++i)
+    {
+        frame(app);
+    }
+    CHECK(window(tab, "Graph")->WasActive);
+    REQUIRE(window(tab, "Graph")->DockNode != nullptr);
+    CHECK(window(tab, "Graph")->DockNode->ID == graph_node);
+    CHECK(window(tab, "Graph")->DockNode->IsCentralNode());
+    CHECK(window(tab, "Trace")->DockNode->Size.x < 1000.0f);
+    REQUIRE(window(tab, "Log")->DockNode != nullptr);
+    CHECK(window(tab, "Log")->DockNode->ID == log_node);
+    CHECK(window(tab, "Message View")->DockNode->ID == log_node);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame(app);
+    }
+    CHECK(window(tab, "Log")->DockNode->TabBar->VisibleTabId == window(tab, "Log")->TabId); // the one asked for
+}
+
+TEST_CASE("the - on a dock tab bar minimizes the whole panel; hovering it (tooltip window) is safe")
+{
+    const UiTest ui({1280, 800}, true, true);
+
+    App app;
+    for (int i = 0; i < 4; ++i)
+    {
+        frame(app);
+    }
+    WorkspaceTab& tab = app.workspace.tabs[0];
+    const ImRect bar = window(tab, "Log")->DockNode->TabBar->BarRect;
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(bar.Max.x - bar.GetHeight() * 0.5f, bar.GetCenter().y);
+    for (int i = 0; i < 40; ++i) // long enough for the tooltip to open
+    {
+        io.DeltaTime = 0.05f;
+        frame(app);
+    }
+    io.AddMouseButtonEvent(0, true);
+    frame(app);
+    io.AddMouseButtonEvent(0, false);
+    frame(app);
+    frame(app);
+    REQUIRE(tab.minimized.size() == 1);
+    CHECK(tab.minimized[0].size() == 4); // the four windows this test draws in that node: Log, Generator View, Message View, Python Script
+    CHECK(tab.minimized[0][0] == "Generator View"); // the front tab first
+    CHECK_FALSE(window(tab, "Log")->WasActive);
+}
+
+TEST_CASE("the x of a fixed window hides it without a place on the shelf; showing it again clears that")
+{
+    const UiTest ui({1280, 800}, true, true);
+
+    App app;
+    for (int i = 0; i < 4; ++i)
+    {
+        frame(app);
+    }
+    WorkspaceTab& tab = app.workspace.tabs[0];
+    CHECK(window(tab, "Graph")->HasCloseButton);
+    workspace_close(tab, "Graph");
+    workspace_close(tab, "Graph"); // once is enough
+    for (int i = 0; i < 3; ++i)
+    {
+        frame(app);
+    }
+    CHECK(tab.closed == std::vector<std::string>{"Graph"});
+    CHECK(tab.minimized.empty());
+    CHECK(workspace_hidden(tab, "Graph"));
+    CHECK_FALSE(window(tab, "Graph")->WasActive);
+    workspace_focus(tab, "Graph");
+    for (int i = 0; i < 3; ++i)
+    {
+        frame(app);
+    }
+    CHECK(tab.closed.empty());
+    CHECK(window(tab, "Graph")->WasActive);
+}

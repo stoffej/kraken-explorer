@@ -13,7 +13,7 @@
 
 // No python_init: the console is a plain mutex + vector, and python_poll only joins a finished
 // worker, so the window draws without an interpreter.
-static void draw_frame(App& app, const WorkspaceTab& tab)
+static void draw_frame(App& app, WorkspaceTab& tab)
 {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0, 0});
@@ -31,7 +31,7 @@ TEST_CASE("the console text box shows the runs joined, clears with the console, 
 {
     const UiTest ui;
     App app;
-    const WorkspaceTab tab{.title = "Script", .uid = 1};
+    WorkspaceTab tab{.title = "Script", .uid = 1};
 
     python_console_append(app.python, "hello\n", false);
     python_console_append(app.python, "boom\n", true);

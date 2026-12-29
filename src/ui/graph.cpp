@@ -1003,6 +1003,8 @@ void draw_plots(App& app, GraphState& g, std::span<const int> slots, const Graph
 
     const ImVec2 size = ImGui::GetContentRegionAvail();
     const ImPlotFlags plot_flags = png != nullptr && !png->legend ? ImPlotFlags_NoLegend : ImPlotFlags_None;
+    // 5 % of air above and below a fitted Y range: the extremes are not drawn on the plot's edge.
+    ImPlot::PushStyleVar(ImPlotStyleVar_FitPadding, ImVec2(0.0f, 0.05f));
     if (rows == 1)
     {
         if (ImPlot::BeginPlot(row_title(0).c_str(), size, plot_flags))
@@ -1023,6 +1025,7 @@ void draw_plots(App& app, GraphState& g, std::span<const int> slots, const Graph
         }
         ImPlot::EndSubplots();
     }
+    ImPlot::PopStyleVar();
 }
 
 // Long format: signal, t, value. One row per sample of every visible signal.
@@ -1432,6 +1435,11 @@ void draw_toolbar(App& app, GraphState& g)
             g.follow = true;
         }
         ImGui::SetItemTooltip("Follow the newest data and fit the Y axes");
+        // The follow state itself: a pan, zoom or wheel over the plot unticks it and the curves then run
+        // off the right edge, which looks like the plot stopped.
+        same_line_or_wrap(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Live").x);
+        ImGui::Checkbox("Live", &g.follow);
+        ImGui::SetItemTooltip("Keep the newest data in view. Panning or zooming the plot turns it off.");
     }
     else
     {
@@ -1525,13 +1533,18 @@ void centre_on(GraphState& g, int64_t t0_ns, int64_t t1_ns)
 
 } // namespace
 
-void draw_graph(App& app, const WorkspaceTab& tab, GraphState& g)
+void draw_graph(App& app, WorkspaceTab& tab, GraphState& g)
 {
+
     for (GraphSignal& s : g.signals) // palette colours follow a theme switch (dark ones vanish on light)
     {
         s.color = theme_signal_color_remap(s.color);
     }
     const std::string title = g.id == 0 ? std::string("Graph") : std::format("Graph {}", g.id);
+    if (workspace_hidden(tab, title))
+    {
+        return;
+    }
     const float px = ImGui::GetFontSize() / 15.0f;
     if (g.id != 0)
     {
@@ -1548,7 +1561,12 @@ void draw_graph(App& app, const WorkspaceTab& tab, GraphState& g)
         ImGui::SetNextWindowDockID(g.dock_into, ImGuiCond_Always);
         g.dock_into = 0;
     }
-    const bool visible = ImGui::Begin(workspace_window_name(tab, title.c_str()).c_str(), g.id == 0 ? nullptr : &g.open);
+    bool shown = true; // the docked "Graph" is only hidden by its close button, never dropped
+    const bool visible = ImGui::Begin(workspace_window_name(tab, title.c_str()).c_str(), g.id == 0 ? &shown : &g.open);
+    if (!shown)
+    {
+        workspace_close(tab, title);
+    }
     if (visible)
     {
         draw_toolbar(app, g);
@@ -1678,7 +1696,7 @@ void draw_graph(App& app, const WorkspaceTab& tab, GraphState& g)
 }
 
 // Ctrl+P: centred "Find signal" popup; Enter / double-click adds the hit to the tab's default graph.
-void draw_find_signal(App& app, const WorkspaceTab& tab, GraphState& g)
+void draw_find_signal(App& app, WorkspaceTab& tab, GraphState& g)
 {
     const float px = ImGui::GetFontSize() / 15.0f;
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
@@ -1711,7 +1729,7 @@ void draw_find_signal(App& app, const WorkspaceTab& tab, GraphState& g)
     ImGui::EndPopup();
     if (hit != nullptr)
     {
-        ImGui::SetWindowFocus(workspace_window_name(tab, "Graph").c_str());
+        workspace_focus(tab, "Graph");
     }
 }
 

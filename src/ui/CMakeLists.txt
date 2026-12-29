@@ -50,6 +50,12 @@ file(READ ${icon_dir}/kraken.svg svg_text)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/icons/kraken_svg.inc
      CONTENT "const char* const kraken_svg = R\"svg(${svg_text})svg\";\n" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${icon_dir}/kraken.svg)
+# The tentacle simulator's database (ui/tentacle_sim.cpp): examples/tentacle.dbc as a raw string, so
+# every package has it (the AppImage carries no examples/). Not file(CONFIGURE): "@1+" in a DBC.
+file(READ ${CMAKE_SOURCE_DIR}/examples/tentacle.dbc dbc_text)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/icons/tentacle_dbc.inc.tmp "const char* const tentacle_dbc = R\"dbc(${dbc_text})dbc\";\n")
+file(COPY_FILE ${CMAKE_CURRENT_BINARY_DIR}/icons/tentacle_dbc.inc.tmp ${CMAKE_CURRENT_BINARY_DIR}/icons/tentacle_dbc.inc ONLY_IF_DIFFERENT)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/examples/tentacle.dbc)
 target_include_directories(kraken_ui PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/icons)
 target_link_libraries(kraken_ui PRIVATE nanosvg imgui_knobs)
 if(WIN32)

@@ -48,4 +48,4 @@ struct LogWindowState
 // all lines only when query or show changed. Caller holds log.mutex.
 void log_window_update(LogWindowState& s, const LogState& log);
 
-void draw_log_window(LogWindowState& s, const WorkspaceTab& tab);
+void draw_log_window(LogWindowState& s, WorkspaceTab& tab);

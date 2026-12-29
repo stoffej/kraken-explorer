@@ -190,7 +190,7 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
     }
     const float px = ImGui::GetFontSize() / 15.0f;
     ImGui::SetNextWindowSize(ImVec2(560.0f * px, 320.0f * px), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin(workspace_window_name(tab, "Watch").c_str(), &w.open))
+    if (workspace_begin(tab, "Watch", &w.open))
     {
         draw_add_combo(app, w);
         ImGui::SameLine();
@@ -301,8 +301,8 @@ void draw_watch_window(App& app, const WorkspaceTab& tab, WatchWindow& w)
             }
             ImGui::EndTable();
         }
+        ImGui::End();
     }
-    ImGui::End();
 }
 
 void watch_save_xml(const WatchWindow& w, pugi::xml_node el)

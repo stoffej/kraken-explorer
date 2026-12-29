@@ -12,10 +12,10 @@ function(kraken_fetch name url)
     FetchContent_Declare(${name} URL ${url} DOWNLOAD_EXTRACT_TIMESTAMP ON ${ARGN})
 endfunction()
 
-kraken_fetch(imgui     https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz)
-kraken_fetch(implot    https://github.com/epezent/implot/archive/refs/tags/v1.0.tar.gz)
-kraken_fetch(glfw      https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz)
-kraken_fetch(pugixml   https://github.com/zeux/pugixml/archive/refs/tags/v1.15.tar.gz)
+kraken_fetch(imgui     https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0-docking.tar.gz)
+kraken_fetch(implot    https://github.com/epezent/implot/archive/refs/tags/v1.1.tar.gz)
+kraken_fetch(glfw      https://github.com/glfw/glfw/archive/refs/tags/3.5.1.tar.gz)
+kraken_fetch(pugixml   https://github.com/zeux/pugixml/archive/refs/tags/v1.16.tar.gz)
 kraken_fetch(doctest   https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz)
 kraken_fetch(nanosvg   https://github.com/memononen/nanosvg/archive/239e102ec2c691f2902e20ace2ed36ee4a35cfe6.tar.gz)
 kraken_fetch(imgui_knobs https://github.com/altschuler/imgui-knobs/archive/6b4b5923129c1e8fa4cd30f8c59439643d44f22f.tar.gz) # MIT, no tags
@@ -46,7 +46,7 @@ add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
 target_include_directories(imgui SYSTEM PUBLIC
     ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imgui_SOURCE_DIR}/misc/cpp)
-# No IMGUI_DISABLE_OBSOLETE_FUNCTIONS: implot v1.0 still calls the deprecated AddPolyline overload.
+# No IMGUI_DISABLE_OBSOLETE_FUNCTIONS: implot still called the deprecated AddPolyline overload in v1.0 (not rechecked for v1.1).
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 # 32-bit ImWchar: codepoints above U+FFFF (the squid glyph in ui/theme, emoji typed into text fields).
 target_compile_definitions(imgui PUBLIC IMGUI_USE_WCHAR32)
@@ -79,9 +79,9 @@ if(WIN32)
     # No pkg-config world on Windows: zlib, pybind11 and libusb are fetched and built here, Python
     # is the python.org install. SocketCAN (libnl) does not exist.
     set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    kraken_fetch(zlib     https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz)
-    kraken_fetch(pybind11 https://github.com/pybind/pybind11/archive/refs/tags/v2.13.6.tar.gz)
-    kraken_fetch(libusb   https://github.com/libusb/libusb-cmake/archive/refs/tags/v1.0.27-1.tar.gz)
+    kraken_fetch(zlib     https://github.com/madler/zlib/archive/refs/tags/v1.4.tar.gz)
+    kraken_fetch(pybind11 https://github.com/pybind/pybind11/archive/refs/tags/v3.1.0.tar.gz)
+    kraken_fetch(libusb   https://github.com/libusb/libusb-cmake/archive/refs/tags/v1.0.30-0.tar.gz)
     set(LIBUSB_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(zlib libusb)
     target_include_directories(zlibstatic INTERFACE ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})

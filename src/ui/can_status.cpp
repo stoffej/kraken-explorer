@@ -624,7 +624,7 @@ void draw_new_vcan_button(App& app)
     }
 }
 
-void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
+void draw_can_status(App& app, CanStatusState& s, WorkspaceTab& tab)
 {
     // Rows are rebuilt when a measurement starts and updated while it runs, even when hidden.
     if (app.measuring && !s.was_measuring)
@@ -655,9 +655,8 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
     s.trace_done = app.trace.end;
     refresh_links(app, s);
 
-    if (!ImGui::Begin(workspace_window_name(tab, "CAN Status").c_str()))
+    if (!workspace_begin(tab, "CAN Status"))
     {
-        ImGui::End();
         return;
     }
     draw_new_vcan_button(app);
@@ -666,6 +665,7 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         const char* name;
         float width; // em
         int sort;    // CanStatusSort, -1 = not sortable
+        bool hidden = false; // off by default; the header's right-click menu turns it on
     };
     constexpr Column columns[] = {
         {"Driver", 6.0f, -1},
@@ -673,26 +673,28 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         {"Link", 16.0f, -1},
         {"Bitrate", 6.0f, -1},
         {"State", 6.0f, static_cast<int>(CanStatusSort::State)},
-        {"Rx Frames", 6.0f, static_cast<int>(CanStatusSort::RxFrames)},
+        {"Rx Frames", 6.0f, static_cast<int>(CanStatusSort::RxFrames), true},
         {"Rx Errors", 6.0f, static_cast<int>(CanStatusSort::RxErrors)},
         {"Rx Overrun", 6.0f, -1},
         {"Error Frames", 7.0f, -1},
-        {"Tx Frames", 6.0f, static_cast<int>(CanStatusSort::TxFrames)},
+        {"Tx Frames", 6.0f, static_cast<int>(CanStatusSort::TxFrames), true},
         {"Tx Errors", 6.0f, static_cast<int>(CanStatusSort::TxErrors)},
         {"Tx Dropped", 6.0f, -1},
         {"Load (%)", 6.0f, -1},
-        {"Bits", 6.0f, -1},
+        {"Bits", 6.0f, -1, true},
     };
     // Stretch columns (weights = the em widths), no horizontal scrolling: the table always fits the window.
+    // Hideable / Reorderable: the header's right-click menu picks the columns, like the trace monitor.
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg
-                                      | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable;
+                                      | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable
+                                      | ImGuiTableFlags_Hideable | ImGuiTableFlags_Reorderable;
     {
         // The width every column needs, for the startup size-to-fit of the left dock column.
         const ImGuiStyle& st = ImGui::GetStyle();
         float w = st.WindowPadding.x * 2.0f + st.ScrollbarSize;
         for (const Column& c : columns)
         {
-            w += c.width * ImGui::GetFontSize() + st.CellPadding.x * 2.0f;
+            w += c.hidden ? 0.0f : c.width * ImGui::GetFontSize() + st.CellPadding.x * 2.0f;
         }
         s.fit_width = w;
     }
@@ -701,7 +703,11 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
         ImGui::TableSetupScrollFreeze(0, 1);
         for (const Column& c : columns)
         {
-            ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthStretch | (c.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0),
+            // Interface cannot be hidden: it names the row and carries its selectable.
+            ImGui::TableSetupColumn(c.name,
+                                    ImGuiTableColumnFlags_WidthStretch | (c.sort < 0 ? ImGuiTableColumnFlags_NoSort : 0)
+                                        | (c.sort == static_cast<int>(CanStatusSort::Interface) ? ImGuiTableColumnFlags_NoHide : 0)
+                                        | (c.hidden ? ImGuiTableColumnFlags_DefaultHide : 0),
                                     c.width, static_cast<ImGuiID>(c.sort));
         }
         if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsDirty)
@@ -790,6 +796,8 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
             const Iface& iface = app.ifaces[index];
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
+            ImGui::TextUnformatted(iface.ops ? iface.ops->name : "");
+            ImGui::TableNextColumn();
             ImGui::PushID(index);
             if (ImGui::Selectable("##row", s.selected == index,
                                   ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
@@ -807,8 +815,6 @@ void draw_can_status(App& app, CanStatusState& s, const WorkspaceTab& tab)
             }
             ImGui::PopID();
             ImGui::SameLine();
-            ImGui::TextUnformatted(iface.ops ? iface.ops->name : "");
-            ImGui::TableNextColumn();
             ImGui::TextUnformatted(iface.info.name.c_str());
             if (ImGui::IsItemHovered() && (!iface.info.details.empty() || !iface.info.version.empty()))
             {

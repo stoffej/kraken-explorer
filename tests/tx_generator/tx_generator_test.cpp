@@ -49,7 +49,7 @@ void enable(TxGenerator& gen, std::size_t row)
 }
 
 // One headless frame; focus = a window name (or a child's "/##name_" part) to focus first.
-void ui_frame(App& app, const WorkspaceTab& tab, TxGenerator& gen, std::string_view focus = {})
+void ui_frame(App& app, WorkspaceTab& tab, TxGenerator& gen, std::string_view focus = {})
 {
     ImGui::NewFrame();
     if (!focus.empty())
@@ -68,13 +68,13 @@ void ui_frame(App& app, const WorkspaceTab& tab, TxGenerator& gen, std::string_v
     ImGui::EndFrame();
 }
 
-void type(App& app, const WorkspaceTab& tab, TxGenerator& gen, ImWchar c)
+void type(App& app, WorkspaceTab& tab, TxGenerator& gen, ImWchar c)
 {
     ImGui::GetIO().AddInputCharacter(c);
     ui_frame(app, tab, gen);
 }
 
-void press(App& app, const WorkspaceTab& tab, TxGenerator& gen, ImGuiKey key)
+void press(App& app, WorkspaceTab& tab, TxGenerator& gen, ImGuiKey key)
 {
     ImGui::GetIO().AddKeyEvent(key, true);
     ui_frame(app, tab, gen);
@@ -427,7 +427,7 @@ TEST_CASE("vim keys in Active Cyclic Transmissions: j/k select, Space runs/stops
     const UiTest ui({1600, 900});
     App app;
     app.measuring = true;
-    const WorkspaceTab tab{.uid = 5};
+    WorkspaceTab tab{.uid = 5};
     TxGenerator gen; // after app: its sender thread is joined first
     // OnReceive rows: the sender thread leaves them alone until a frame arms them.
     for (const uint32_t id : {0x300u, 0x301u, 0x302u})
@@ -486,7 +486,7 @@ TEST_CASE("vim keys in Available Messages: j selects, Enter adds the DBC message
     net.interfaces.push_back({.driver = "Fake", .name = "fake0"});
     net.can_dbs.push_back(db);
     app.setup.networks.push_back(std::move(net));
-    const WorkspaceTab tab{.uid = 6};
+    WorkspaceTab tab{.uid = 6};
     TxGenerator gen;
     ui_frame(app, tab, gen);
     ui_frame(app, tab, gen, "/##available_");
@@ -513,7 +513,7 @@ TEST_CASE("Available Messages lists every DBC when no network uses the interface
     SetupNetwork net;
     net.can_dbs.push_back(db);
     app.setup.networks.push_back(std::move(net));
-    const WorkspaceTab tab{.uid = 8};
+    WorkspaceTab tab{.uid = 8};
     TxGenerator gen;
     ui_frame(app, tab, gen);
     ui_frame(app, tab, gen, "/##available_");
@@ -543,7 +543,7 @@ TEST_CASE("Available Messages lists and finds extended ids without the DBC's bit
     net.interfaces.push_back({.driver = "Fake", .name = "fake0"});
     net.can_dbs.push_back(db);
     app.setup.networks.push_back(std::move(net));
-    const WorkspaceTab tab{.uid = 7};
+    WorkspaceTab tab{.uid = 7};
     TxGenerator gen;
     std::snprintf(gen.search, sizeof gen.search, "18feee");
     ui_frame(app, tab, gen);
@@ -560,7 +560,7 @@ TEST_CASE("starting a selection leaves its Manual rows stopped")
     const UiTest ui({1600, 900});
     App app;
     app.measuring = true;
-    const WorkspaceTab tab{.uid = 8};
+    WorkspaceTab tab{.uid = 8};
     TxGenerator gen;
     gen.rows.push_back({.msg = BusMessage{.id = 0x300}, .name = "r", .selected = true, .trigger = TxTrigger::OnReceive, .rx_id = 0x7FF});
     gen.rows.push_back({.msg = BusMessage{.id = 0x301}, .name = "m", .selected = true, .trigger = TxTrigger::Manual});
@@ -591,7 +591,7 @@ TEST_CASE("expanded row details span the table width, not the Name column")
 {
     const UiTest ui({1600, 900});
     App app;
-    const WorkspaceTab tab{.uid = 6};
+    WorkspaceTab tab{.uid = 6};
     TxGenerator gen;
     gen.rows.push_back({.msg = BusMessage{.id = 0x300}, .name = "r", .trigger = TxTrigger::OnReceive, .rx_id = 0x7FF, .expanded = true});
     ui_frame(app, tab, gen);
@@ -677,7 +677,7 @@ TEST_CASE("mouse click on an active row selects it and sets the Message View row
 {
     const UiTest ui({1600, 900});
     App app;
-    const WorkspaceTab tab{.uid = 5};
+    WorkspaceTab tab{.uid = 5};
     TxGenerator gen;
     gen.rows.push_back({.msg = BusMessage{.id = 0x100}, .name = "KrakenStatus"});
     gen.rows.push_back({.msg = BusMessage{.id = 0x111}, .name = "Tentacle1"});

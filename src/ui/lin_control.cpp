@@ -244,7 +244,7 @@ void draw_lin_control(App& app, const WorkspaceTab& tab, LinControl& lc)
     }
     const float px = ImGui::GetFontSize() / 15.0f;
     ImGui::SetNextWindowSize(ImVec2(480.0f * px, 360.0f * px), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin(workspace_window_name(tab, "LIN Control").c_str(), &lc.open))
+    if (workspace_begin(tab, "LIN Control", &lc.open))
     {
         const float rows_h = ImGui::GetContentRegionAvail().y * 0.4f;
         if (ImGui::BeginChild("##rows", ImVec2(0.0f, rows_h), ImGuiChildFlags_None))
@@ -254,8 +254,8 @@ void draw_lin_control(App& app, const WorkspaceTab& tab, LinControl& lc)
         ImGui::EndChild();
         ImGui::Separator();
         draw_requests(app, lc);
+        ImGui::End();
     }
-    ImGui::End();
 }
 
 void lin_control_save_xml(const LinControl& lc, const std::deque<Iface>& ifaces, pugi::xml_node el)

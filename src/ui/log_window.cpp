@@ -158,11 +158,10 @@ void log_window_update(LogWindowState& s, const LogState& log)
     s.done = log.total;
 }
 
-void draw_log_window(LogWindowState& s, const WorkspaceTab& tab)
+void draw_log_window(LogWindowState& s, WorkspaceTab& tab)
 {
-    if (!ImGui::Begin(workspace_window_name(tab, "Log").c_str()))
+    if (!workspace_begin(tab, "Log"))
     {
-        ImGui::End();
         return;
     }
     LogState& log = log_state();

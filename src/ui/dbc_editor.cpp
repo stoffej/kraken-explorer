@@ -691,9 +691,8 @@ void draw_dbc_editor(App& app, DbcEditorState& s, const WorkspaceTab& tab)
         return;
     }
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 60.0f, ImGui::GetFontSize() * 40.0f}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(workspace_window_name(tab, "DBC Editor").c_str(), &s.open))
+    if (!workspace_begin(tab, "DBC Editor", &s.open))
     {
-        ImGui::End();
         return;
     }
     const float fs = ImGui::GetFontSize();

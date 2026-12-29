@@ -999,7 +999,7 @@ void tx_generator_stop_all(TxGenerator& gen)
     gen.wake.notify_one();
 }
 
-void draw_tx_generator(App& app, const WorkspaceTab& tab, TxGenerator& gen)
+void draw_tx_generator(App& app, WorkspaceTab& tab, TxGenerator& gen)
 {
     tx_generator_start(gen, app.ifaces);
     // ponytail: the rows stay locked while both windows are drawn, which can delay a due
@@ -1027,7 +1027,7 @@ void draw_tx_generator(App& app, const WorkspaceTab& tab, TxGenerator& gen)
         }
     }
 
-    if (ImGui::Begin(workspace_window_name(tab, "Generator View").c_str()))
+    if (workspace_begin(tab, "Generator View"))
     {
         const float px = ImGui::GetFontSize() / 15.0f;
         const bool root_focused = ImGui::IsWindowFocused(); // the window itself, none of its children
@@ -1062,11 +1062,11 @@ void draw_tx_generator(App& app, const WorkspaceTab& tab, TxGenerator& gen)
             draw_active(app, gen, root_focused);
         }
         ImGui::EndChild();
+        ImGui::End();
     }
-    ImGui::End();
 
     // Message View: the RawTx editor on the generator's current row, edited live.
-    if (ImGui::Begin(workspace_window_name(tab, "Message View").c_str()))
+    if (workspace_begin(tab, "Message View"))
     {
         const bool valid = gen.current >= 0 && gen.current < static_cast<int>(gen.rows.size());
         BusMessage none;
@@ -1081,8 +1081,8 @@ void draw_tx_generator(App& app, const WorkspaceTab& tab, TxGenerator& gen)
             draw_raw_tx(app, none, nullptr);
         }
         ImGui::EndDisabled();
+        ImGui::End();
     }
-    ImGui::End();
 
     if (gen.changed)
     {

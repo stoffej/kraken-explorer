@@ -25,6 +25,7 @@ struct Settings
     ThemeMode theme = ThemeMode::System; // ui/theme; applied by settings_apply_theme()
     int font_scale_pct = 110;            // ui/font_scale, 100..175; style.FontScaleMain
     bool os_dark = false;                // desktop preference, queried once at start
+    bool first_run = false;              // no ini file at start (not saved): main.cpp opens Meet the Kraken
     bool update_check = true;            // ui/updater: look for a new release at start and daily
     bool uds_addr_ext = false;           // uds/addr_ext: the bus uses extended (address-byte) ISO-TP
     bool n2k = false;                    // n2k/enabled: NMEA 2000 tab in the trace window

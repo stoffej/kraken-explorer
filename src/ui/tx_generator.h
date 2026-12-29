@@ -123,7 +123,7 @@ void tx_generator_on_rx(TxGenerator& gen, std::span<const BusMessage> msgs,
                             std::chrono::system_clock::now().time_since_epoch()).count());
 
 // Draws the tab's "Generator View" and "Message View" windows.
-void draw_tx_generator(App& app, const WorkspaceTab& tab, TxGenerator& gen);
+void draw_tx_generator(App& app, WorkspaceTab& tab, TxGenerator& gen);
 
 // Workspace persistence, same <frame> attributes as the Qt TxGeneratorWindow (plus
 // "driver", and trigger / rx_id / rx_extended / rx_interface / rx_driver / delay, which

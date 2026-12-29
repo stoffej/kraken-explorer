@@ -62,7 +62,7 @@ void fill(App& app)
                            row(IfaceState::BusOff, 20, 9, 0, 1), row(IfaceState::Warning, 5, 3, 40, 2)};
 }
 
-void frame(App& app, const WorkspaceTab& tab)
+void frame(App& app, WorkspaceTab& tab)
 {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0, 0});
@@ -90,7 +90,7 @@ TEST_CASE("rows render with a Bitrate column: setup bitrate, FD data bitrate, da
     Context ctx;
     App app;
     fill(app);
-    const WorkspaceTab tab{.uid = 3};
+    WorkspaceTab tab{.uid = 3};
     frame(app, tab);
     ImGuiTable* t = table(tab);
     REQUIRE(t != nullptr);
@@ -109,7 +109,7 @@ TEST_CASE("the driver's actual bitrate overrides the setup's; vcan and unknown s
     app.can_status.rows[1].stats.bitrate = 500000; // vcan never has one; ignored anyway
     app.can_status.rows[3].stats.bitrate = 1000000; // not in the setup
     app.can_status.rows[3].stats.data_bitrate = 5000000;
-    const WorkspaceTab tab{.uid = 3};
+    WorkspaceTab tab{.uid = 3};
     frame(app, tab);
     const std::vector<std::string> expected = {"250k", "\u2014", "83.333k", "1M / 5M"};
     CHECK(app.can_status.bitrate == expected);
@@ -147,18 +147,24 @@ TEST_CASE("sort by interface, state, rx/tx frames and errors, both directions")
     CHECK(sorted(CanStatusSort::RxFrames, false) == V{2, 3, 0, 1}); // 0 0 10 300
 }
 
-TEST_CASE("clicking the Rx Frames header sorts ascending, again descending")
+TEST_CASE("clicking the Rx Errors header sorts ascending, again descending")
 {
     Context ctx;
     App app;
     fill(app);
-    const WorkspaceTab tab{.uid = 4};
+    WorkspaceTab tab{.uid = 4};
     frame(app, tab);
     CHECK(order(app.can_status) == std::vector<uint16_t>{0, 2, 3, 1}); // default: Interface ascending
     ImGuiTable* t = table(tab);
     REQUIRE(t != nullptr);
-    const ImGuiTableColumn& col = t->Columns[5];
-    REQUIRE(std::string(ImGui::TableGetColumnName(t, 5)) == "Rx Frames");
+    // Rx Frames, Tx Frames and Bits are off until ticked in the header menu; Interface cannot be hidden.
+    for (const int hidden : {5, 9, 13})
+    {
+        CHECK_FALSE(t->Columns[hidden].IsEnabled);
+    }
+    CHECK((t->Columns[1].Flags & ImGuiTableColumnFlags_NoHide) != 0);
+    const ImGuiTableColumn& col = t->Columns[6];
+    REQUIRE(std::string(ImGui::TableGetColumnName(t, 6)) == "Rx Errors");
     const ImVec2 at{(col.MinX + col.MaxX) * 0.5f, t->OuterRect.Min.y + ImGui::GetFrameHeight() * 0.5f};
     ImGuiIO& io = ImGui::GetIO();
     const auto click = [&]
@@ -172,11 +178,11 @@ TEST_CASE("clicking the Rx Frames header sorts ascending, again descending")
         frame(app, tab);
     };
     click();
-    CHECK(app.can_status.sort_key == CanStatusSort::RxFrames);
-    CHECK(order(app.can_status) == std::vector<uint16_t>{3, 0, 2, 1});
+    CHECK(app.can_status.sort_key == CanStatusSort::RxErrors);
+    CHECK(order(app.can_status) == std::vector<uint16_t>{1, 0, 3, 2});
     click();
     CHECK(app.can_status.sort_desc);
-    CHECK(order(app.can_status) == std::vector<uint16_t>{1, 2, 0, 3});
+    CHECK(order(app.can_status) == std::vector<uint16_t>{2, 3, 0, 1});
 }
 
 TEST_CASE("j / k / G / gg move the selection along the display order")
@@ -184,7 +190,7 @@ TEST_CASE("j / k / G / gg move the selection along the display order")
     Context ctx;
     App app;
     fill(app);
-    const WorkspaceTab tab{.uid = 5};
+    WorkspaceTab tab{.uid = 5};
     frame(app, tab); // the new window takes focus; order can0 can1 can2 vcan0 = 0 2 3 1
     CHECK(app.can_status.selected == -1);
     const auto type = [&](ImWchar c)
@@ -212,7 +218,7 @@ TEST_CASE("error frames are counted per interface from the trace, only the rows 
     Context ctx;
     App app;
     fill(app);
-    const WorkspaceTab tab{.uid = 3};
+    WorkspaceTab tab{.uid = 3};
     const auto add = [&](BusMessage m) { trace_append(app.trace, std::span(&m, 1)); };
     add(BusMessage{.id = 1, .errors = bus_error::generic, .iface = 0});
     add(BusMessage{.id = 2, .iface = 0});
@@ -240,7 +246,7 @@ TEST_CASE("an interface whose listener lost the link shows stopped with counters
     app.ifaces[1].failed = true;
     app.measuring = true;
     app.can_status.was_measuring = true; // mid-measurement: no re-base of the rows
-    const WorkspaceTab tab{.uid = 3};
+    WorkspaceTab tab{.uid = 3};
     frame(app, tab);
     CHECK(app.can_status.rows[1].stats.state == IfaceState::Stopped);
     CHECK(app.can_status.rows[1].stats.rx_frames == 0); // reset: they count from zero once it is back

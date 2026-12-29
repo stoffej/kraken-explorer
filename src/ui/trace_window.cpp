@@ -1388,6 +1388,7 @@ void signal_context_menu(Ctx& c, const BusMessage& m, const CanDbMessage& d, con
                 const bool has = graph_has_signal(g, setup, e);
                 if (ImGui::MenuItem(title.c_str(), nullptr, has, !has))
                 {
+                    workspace_minimize(*tab, g.id == 0 ? "Graph" : std::format("Graph {}", g.id), false); // not into a hidden window
                     graph_add_signal(g, setup, e);
                 }
             }
@@ -2299,13 +2300,11 @@ void trace_append_signal_value(std::string& out, const CanDbSignal& sig, uint64_
     }
 }
 
-void draw_trace_window(App& app, TraceWindowState& s, const WorkspaceTab& tab)
+void draw_trace_window(App& app, TraceWindowState& s, WorkspaceTab& tab)
 {
     trace_window_update(s, app);
-    const std::string title = workspace_window_name(tab, "Trace");
-    if (!ImGui::Begin(title.c_str()))
+    if (!workspace_begin(tab, "Trace"))
     {
-        ImGui::End();
         return;
     }
     const float px = ImGui::GetFontSize() / 15.0f;

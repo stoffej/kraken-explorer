@@ -48,6 +48,85 @@ void build_default_layout(WorkspaceTab& tab, ImVec2 size)
     tab.graph_node = graph;
 }
 
+// "-" at the right end of every dock tab bar of the tab: minimizes the panel (all its tabs) to the
+// shelf in the workspace bar. ImGui only collapses floating windows, so this is drawn into the
+// node's host window, which owns the tab bar (as Graph's "+" is).
+// ponytail: a node with a hidden tab bar (Trace) has no button, the Window menu minimizes it.
+void draw_minimize_buttons(WorkspaceTab& tab)
+{
+    const std::string suffix = std::format("@{}", tab.uid);
+    const auto title_of = [&](const ImGuiWindow* w) // "" for a window that is not one of the tab's
+    {
+        const std::string_view name = w->Name;
+        const std::size_t sep = name.find("###");
+        return sep != std::string_view::npos && name.ends_with(suffix) ? std::string(name.substr(0, sep)) : std::string();
+    };
+    // A copy: the button's tooltip is a new window, and adding it reallocates the context's list.
+    const std::vector<ImGuiWindow*> windows(ImGui::GetCurrentContext()->Windows.begin(), ImGui::GetCurrentContext()->Windows.end());
+    for (const ImGuiWindow* w : windows)
+    {
+        const ImGuiDockNode* node = w->WasActive ? w->DockNode : nullptr;
+        const std::string front = title_of(w);
+        if (front.empty() || node == nullptr || node->TabBar == nullptr || node->IsHiddenTabBar()
+            || node->TabBar->VisibleTabId != w->TabId || node->HostWindow == nullptr || !node->HostWindow->WasActive)
+        {
+            continue;
+        }
+        const ImRect bar = node->TabBar->BarRect;
+        const float h = bar.GetHeight();
+        ImGui::Begin(node->HostWindow->Name);
+        ImGui::PushClipRect(bar.Min, bar.Max, false);
+        ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - h, bar.Min.y));
+        ImGui::PushID(static_cast<int>(node->ID)); // the host windows of one dockspace share an id stack
+        const bool clicked = ImGui::Button("##minimize", ImVec2(h, h));
+        ImGui::PopID();
+        ImGui::SetItemTooltip("Minimize this panel");
+        const ImVec2 lo = ImGui::GetItemRectMin();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(lo.x + h * 0.3f, lo.y + h * 0.68f), ImVec2(lo.x + h * 0.7f, lo.y + h * 0.68f),
+                                            ImGui::GetColorU32(ImGuiCol_Text), std::max(1.0f, h / 14.0f));
+        ImGui::PopClipRect();
+        ImGui::End();
+        if (clicked)
+        {
+            std::vector<std::string> panel{front};
+            for (const ImGuiWindow* other : node->Windows)
+            {
+                if (const std::string title = title_of(other); other != w && !title.empty())
+                {
+                    panel.push_back(title);
+                }
+            }
+            workspace_minimize_panel(tab, std::move(panel));
+            break; // one click a frame
+        }
+    }
+}
+
+// ImGui always shows the central node, also an empty one: with Graph minimized that leaves a hole
+// where the other windows should grow. So the emptied central node gives up the role, and the
+// node Graph returns to takes it again (Graph then follows window size changes as before).
+void update_central_node(const WorkspaceTab& tab)
+{
+    const ImGuiDockNode* root = ImGui::DockBuilderGetNode(tab.dockspace);
+    if (root == nullptr || !root->IsSplitNode())
+    {
+        return;
+    }
+    if (ImGuiDockNode* central = root->CentralNode)
+    {
+        if (workspace_hidden(tab, "Graph") && central->IsLeafNode() && central->Windows.Size == 0)
+        {
+            central->SetLocalFlags(central->LocalFlags & ~ImGuiDockNodeFlags_CentralNode);
+        }
+        return;
+    }
+    const ImGuiWindow* graph = ImGui::FindWindowByName(workspace_window_name(tab, "Graph").c_str());
+    if (graph != nullptr && graph->WasActive && graph->DockNode != nullptr && ImGui::DockNodeGetRootNode(graph->DockNode) == root)
+    {
+        graph->DockNode->SetLocalFlags(graph->DockNode->LocalFlags | ImGuiDockNodeFlags_CentralNode);
+    }
+}
+
 } // namespace
 
 WorkspaceTab& workspace_add_tab(WorkspaceTabs& ws, std::string title, unsigned uid)
@@ -111,6 +190,101 @@ void workspace_close_tab(App& app, unsigned uid)
 std::string workspace_window_name(const WorkspaceTab& tab, const char* title)
 {
     return std::format("{0}###{0}@{1}", title, tab.uid);
+}
+
+bool workspace_minimized(const WorkspaceTab& tab, std::string_view title)
+{
+    return std::ranges::any_of(tab.minimized, [&](const auto& panel) { return std::ranges::find(panel, title) != panel.end(); });
+}
+
+bool workspace_hidden(const WorkspaceTab& tab, std::string_view title)
+{
+    return std::ranges::find(tab.closed, title) != tab.closed.end() || workspace_minimized(tab, title);
+}
+
+void workspace_close(WorkspaceTab& tab, std::string_view title)
+{
+    if (!workspace_hidden(tab, title))
+    {
+        tab.closed.emplace_back(title);
+        if (ImGui::GetCurrentContext() != nullptr)
+        {
+            ImGui::MarkIniSettingsDirty();
+        }
+    }
+}
+
+void workspace_minimize_panel(WorkspaceTab& tab, std::vector<std::string> titles)
+{
+    std::erase_if(titles, [&](const std::string& t) { return workspace_hidden(tab, t); });
+    if (titles.empty())
+    {
+        return;
+    }
+    tab.minimized.push_back(std::move(titles));
+    if (ImGui::GetCurrentContext() != nullptr)
+    {
+        ImGui::MarkIniSettingsDirty(); // the shelf is saved with the layout
+    }
+}
+
+void workspace_minimize(WorkspaceTab& tab, std::string_view title, bool on)
+{
+    if (on)
+    {
+        workspace_minimize_panel(tab, {std::string(title)});
+        return;
+    }
+    if (std::erase(tab.closed, title) != 0 && ImGui::GetCurrentContext() != nullptr)
+    {
+        ImGui::MarkIniSettingsDirty();
+    }
+    const auto panel = std::ranges::find_if(tab.minimized, [&](const auto& p) { return std::ranges::find(p, title) != p.end(); });
+    if (panel == tab.minimized.end())
+    {
+        return;
+    }
+    // Every window of the panel appears in the same frame and the last one drawn would end up in
+    // front: put the one that was in front (or the one asked for) there once the tab bar exists.
+    tab.raise = panel->size() > 1 ? std::string(title) : std::string();
+    tab.raise_frames = tab.raise.empty() ? 0 : 4;
+    tab.minimized.erase(panel);
+    if (ImGui::GetCurrentContext() != nullptr)
+    {
+        ImGui::MarkIniSettingsDirty();
+    }
+}
+
+bool workspace_begin(WorkspaceTab& tab, const char* title)
+{
+    bool shown = true;
+    const bool visible = workspace_begin(tab, title, &shown);
+    if (!shown)
+    {
+        workspace_close(tab, title);
+    }
+    return visible;
+}
+
+bool workspace_begin(const WorkspaceTab& tab, const char* title, bool* open)
+{
+    if (workspace_hidden(tab, title))
+    {
+        ImGui::GetCurrentContext()->NextWindowData.ClearFlags(); // a SetNextWindow* meant for it must not hit the next Begin
+        return false;
+    }
+    const bool visible = ImGui::Begin(workspace_window_name(tab, title).c_str(), open);
+    if (!visible)
+    {
+        ImGui::End();
+    }
+    return visible;
+}
+
+void workspace_focus(WorkspaceTab& tab, const char* title)
+{
+    workspace_minimize(tab, title, false);
+    ImGui::SetWindowFocus(workspace_window_name(tab, title).c_str());
 }
 
 unsigned workspace_dock_target(const WorkspaceTab& tab)
@@ -238,6 +412,45 @@ WorkspaceTab* draw_workspace(App& app)
             ImGui::EndTabBar();
         }
         ws.select_current = false;
+        // The shelf: the current tab's minimized panels, right-aligned in the bar. A click restores one.
+        if (WorkspaceTab* cur = workspace_current(ws); cur != nullptr && !cur->minimized.empty())
+        {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            std::vector<std::string> labels;
+            float width = pad.x;
+            for (const auto& panel : cur->minimized)
+            {
+                labels.push_back(panel.size() > 1 ? std::format("{} +{}", panel.front(), panel.size() - 1) : panel.front());
+                width += ImGui::CalcTextSize(labels.back().c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+            }
+            ImGui::SetCursorPos(ImVec2(std::max(0.0f, ImGui::GetWindowWidth() - width), pad.y));
+            ImGui::PushID("shelf");
+            std::string restore;
+            for (std::size_t i = 0; i < labels.size(); ++i)
+            {
+                const auto& panel = cur->minimized[i];
+                if (ImGui::Button(labels[i].c_str()))
+                {
+                    restore = panel.front();
+                }
+                // ponytail: a window that went away while minimized (an extra graph after a restart) leaves its button; a click removes it
+                if (ImGui::BeginItemTooltip())
+                {
+                    ImGui::TextUnformatted("Minimized: click to show again");
+                    for (const std::string& title : panel)
+                    {
+                        ImGui::BulletText("%s", title.c_str());
+                    }
+                    ImGui::EndTooltip();
+                }
+                ImGui::SameLine();
+            }
+            ImGui::PopID();
+            if (!restore.empty())
+            {
+                workspace_focus(*cur, restore.c_str());
+            }
+        }
         if (add_tab)
         {
             ws.hold_close = true;
@@ -301,6 +514,8 @@ WorkspaceTab* draw_workspace(App& app)
     if (menu_take(app.menu, Command::ResetLayout))
     {
         build_default_layout(*tab, vp->WorkSize); // extra windows (Replay, Watch, ...) float until docked again
+        tab->minimized.clear();
+        tab->closed.clear();
     }
     // Floating windows (a Replay dragged out, a window opened as its own OS window) are awkward to
     // drag back into the dock: this puts every floating window of the tab into the tabbed node.
@@ -323,6 +538,13 @@ WorkspaceTab* draw_workspace(App& app)
         }
     }
     ImGui::DockSpaceOverViewport(tab->dockspace, vp);
+    update_central_node(*tab);
+    draw_minimize_buttons(*tab);
+    if (tab->raise_frames > 0 && --tab->raise_frames == 0)
+    {
+        // Focus, not only the tab: a window that grabs the keyboard when it appears (UDS Diagnostics) would take the front back.
+        ImGui::SetWindowFocus(workspace_window_name(*tab, tab->raise.c_str()).c_str());
+    }
     // Size to fit: once CAN Status knows the width of all its columns, the left column of a fresh
     // default layout takes that width (at most 70 % of the viewport), Graph the rest.
     if (tab->column_node != 0 && app.can_status.fit_width > 0.0f)

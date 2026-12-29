@@ -325,6 +325,7 @@ TEST_CASE("routes refuse garbage without touching the app")
     (void)rest_api_handle(app, "DELETE", "/status", "", status);
     CHECK(status == 404);
     // The command is found by its key even when another value spells "name".
+    add_fake(app); // Start is enabled only with an interface to listen on
     const std::string label = command_label(Command::MeasurementStart);
     const std::string out =
         rest_api_handle(app, "POST", "/command", std::format(R"({{"comment":"name","name":{}}})", json_string(label)), status);

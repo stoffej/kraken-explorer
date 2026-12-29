@@ -640,9 +640,8 @@ void draw_value_search(App& app, ValueSearch& v, WorkspaceTab& tab)
                 ImGui::DockBuilderDockWindow(name.c_str(), py->DockId);
         }
     }
-    if (!ImGui::Begin(name.c_str()))
+    if (!workspace_begin(tab, "Value Search"))
     {
-        ImGui::End();
         return;
     }
     if (v.setup_generation != app.setup.generation)

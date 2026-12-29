@@ -38,14 +38,20 @@ static ImVec4 rgb(unsigned hex, float alpha = 1.0f)
 
 // A font source with one glyph, U+1F991 (squid), drawn from kraken.svg's alpha so it takes the text
 // colour: no colour-emoji font here, and stb_truetype could not render one anyway.
-static bool squid_contains(ImFontAtlas*, ImFontConfig*, ImWchar c)
+// ImGui 1.93 loaders work on glyph indices (0 = none): the squid is glyph 1 of its source.
+static int squid_index(ImFontAtlas*, ImFontConfig*, ImWchar c)
 {
-    return c == theme_squid_codepoint;
+    return c == theme_squid_codepoint ? 1 : 0;
 }
 
-static bool squid_load(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void*, ImWchar c, ImFontGlyph* out_glyph, float* out_advance_x)
+static bool squid_contains(ImFontAtlas*, ImFontConfig*, int glyph)
 {
-    if (c != theme_squid_codepoint)
+    return glyph == 1;
+}
+
+static bool squid_load(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked, void*, int glyph, ImFontGlyph* out_glyph, float* out_advance_x)
+{
+    if (glyph != 1)
     {
         return false;
     }
@@ -70,7 +76,7 @@ static bool squid_load(ImFontAtlas* atlas, ImFontConfig* src, ImFontBaked* baked
     }
     const float top = static_cast<float>(IM_ROUND(baked->Ascent)) - size * 0.85f; // sits on the baseline like a capital
     *out_glyph = {};
-    out_glyph->Codepoint = c;
+    out_glyph->Codepoint = theme_squid_codepoint;
     out_glyph->AdvanceX = size;
     out_glyph->X0 = 0.0f;
     out_glyph->Y0 = top;
@@ -88,6 +94,7 @@ static const ImFontLoader* squid_loader()
     {
         ImFontLoader l;
         l.Name = "kraken squid";
+        l.FontSrcGetGlyphIndexFromCodepoint = squid_index;
         l.FontSrcContainsGlyph = squid_contains;
         l.FontBakedLoadGlyph = squid_load;
         return l;

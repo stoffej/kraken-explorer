@@ -96,11 +96,11 @@ std::string_view iface_label(const App& app, int index)
                                                                                : std::string_view{};
 }
 
-void focus(const WorkspaceTab& tab, const char* title)
+void focus(WorkspaceTab& tab, const char* title)
 {
     if (ImGui::GetCurrentContext() != nullptr)
     {
-        ImGui::SetWindowFocus(workspace_window_name(tab, title).c_str());
+        workspace_focus(tab, title); // also off the shelf when it was minimized
     }
 }
 

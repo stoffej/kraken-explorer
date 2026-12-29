@@ -1,6 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <cfloat> // FLT_MAX
 #include <string>
 
 #include <imgui.h>
@@ -22,6 +23,15 @@ TEST_CASE("open recent keeps 8 unique paths, newest first")
     CHECK(menu.recent_files[0] == "/w/5.kraken");
     CHECK(menu.recent_files[1] == "/w/9.kraken");
     CHECK(menu.recent_files.back() == "/w/2.kraken"); // 0 and 1 fell off
+}
+
+// A fake interface, ticked in the setup: Start has something to listen on.
+static void add_interface(App& app)
+{
+    Iface& i = app.ifaces.emplace_back();
+    i.ops = &fake_driver;
+    i.info.name = "fake0";
+    app.setup.networks.push_back({.name = "Net", .interfaces = {{.driver = "Fake", .name = "fake0"}}});
 }
 
 static void frame(App& app)
@@ -57,6 +67,10 @@ TEST_CASE("shortcuts of mainwindow.cpp trigger their commands")
         App app;
         frame(app);
 
+        press(app, ImGuiKey_F5);
+        CHECK_FALSE(menu_take(app.menu, Command::MeasurementStart)); // no interface yet: Start is greyed out
+        add_interface(app);
+        frame(app); // the shortcut's route is registered once Start is enabled, a frame before the key counts
         press(app, ImGuiKey_F5);
         CHECK(menu_take(app.menu, Command::MeasurementStart));
         CHECK_FALSE(menu_take(app.menu, Command::MeasurementStart)); // taken once
@@ -99,6 +113,8 @@ static bool click_control_bar(App& app, const char* id, const char* inner = null
     ImGuiWindow* bar = ImGui::FindWindowByName("##control_bar");
     REQUIRE(bar != nullptr);
     const ImGuiID target = inner == nullptr ? bar->GetID(id) : ImHashStr(inner, 0, bar->GetID(id));
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); // off the last target: the same one twice would click where the scan starts
+    frame(app);
     for (float y = bar->Pos.y + 2.0f; y < bar->Pos.y + bar->Size.y; y += 8.0f)
     {
         for (float x = bar->Pos.x + 2.0f; x < bar->Pos.x + bar->Size.x; x += 6.0f)
@@ -147,7 +163,13 @@ TEST_CASE("control bar buttons trigger their commands, also when it wraps")
         // The Start pill is taller than a normal frame, so the bar is too.
         CHECK(height > ImGui::GetFrameHeight() + 8.0f);
         REQUIRE(click_control_bar(app, "Release the Kraken", "##icon_text"));
+        CHECK_FALSE(menu_take(app.menu, Command::MeasurementStart)); // greyed out until an interface is there
+        add_interface(app);
+        REQUIRE(click_control_bar(app, "Release the Kraken", "##icon_text"));
         CHECK(menu_take(app.menu, Command::MeasurementStart));
+        app.setup.networks[0].interfaces[0].enabled = false; // there, but not ticked: nothing to start on either
+        REQUIRE(click_control_bar(app, "Release the Kraken", "##icon_text"));
+        CHECK_FALSE(menu_take(app.menu, Command::MeasurementStart));
 
         REQUIRE(click_control_bar(app, "Record", "##icon_text"));
         CHECK(app.menu.record_armed);

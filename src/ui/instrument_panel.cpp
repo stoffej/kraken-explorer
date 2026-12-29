@@ -932,9 +932,8 @@ void draw_instrument_panel(App& app, const WorkspaceTab& tab, InstrumentPanel& p
         return;
     }
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 40.0f, ImGui::GetFontSize() * 26.0f}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(workspace_window_name(tab, "Instrument Panel").c_str(), &p.open))
+    if (!workspace_begin(tab, "Instrument Panel", &p.open))
     {
-        ImGui::End();
         return;
     }
     const float fs = ImGui::GetFontSize();

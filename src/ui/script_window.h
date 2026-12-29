@@ -27,7 +27,7 @@ struct ScriptWindowState
     FileDialog file_dialog;                         // Load / Save
 };
 
-void draw_script_window(App& app, ScriptWindowState& s, const WorkspaceTab& tab);
+void draw_script_window(App& app, ScriptWindowState& s, WorkspaceTab& tab);
 
 // A read-only text box of `text` (the current font), so output can be selected and copied.
 // Scrolls to the bottom when `changed` (a frame late: the scroll clamps to last frame's height)

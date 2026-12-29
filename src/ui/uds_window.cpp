@@ -1303,9 +1303,8 @@ void draw_uds_window(App& app, UdsWindow& w, const WorkspaceTab& tab)
     }
     const float em = ImGui::GetFontSize();
     ImGui::SetNextWindowSize(ImVec2(em * 50.0f, em * 38.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(workspace_window_name(tab, "UDS Diagnostics").c_str(), &w.open))
+    if (!workspace_begin(tab, "UDS Diagnostics", &w.open))
     {
-        ImGui::End();
         return;
     }
 
