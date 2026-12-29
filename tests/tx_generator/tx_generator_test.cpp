@@ -573,13 +573,14 @@ TEST_CASE("starting a selection leaves its Manual rows stopped")
     CHECK_FALSE(gen.rows[1].enabled);
 }
 
-TEST_CASE("closing Generator View stops its cyclic rows; minimizing does not")
+TEST_CASE("closing Generator View stops its cyclic rows; minimizing, or rows started after, do not")
 {
     const UiTest ui({1600, 900});
     App app;
     WorkspaceTab tab{.uid = 9};
     TxGenerator gen;
-    gen.rows.push_back({.msg = BusMessage{.id = 0x300}, .name = "c", .interval_ms = 100});
+    // Manual: the sender leaves it alone (a due row without an open interface is stopped by it).
+    gen.rows.push_back({.msg = BusMessage{.id = 0x300}, .name = "c", .trigger = TxTrigger::Manual});
     enable(gen, 0);
     workspace_minimize(tab, "Generator View", true);
     ui_frame(app, tab, gen);
@@ -590,8 +591,14 @@ TEST_CASE("closing Generator View stops its cyclic rows; minimizing does not")
     workspace_minimize(tab, "Generator View", false);
     workspace_close(tab, "Generator View");
     ui_frame(app, tab, gen);
+    {
+        std::scoped_lock lock(gen.mutex);
+        CHECK_FALSE(gen.rows[0].enabled);
+    }
+    enable(gen, 0); // over REST, into the closed window: the close is past, it runs
+    ui_frame(app, tab, gen);
     std::scoped_lock lock(gen.mutex);
-    CHECK_FALSE(gen.rows[0].enabled);
+    CHECK(gen.rows[0].enabled);
 }
 
 // K58's IntelF vector from cantools 44.1 (tests/can_db_signal): 0|32@1 float32 = 3.14159 -> d00f4940.

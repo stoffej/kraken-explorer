@@ -13,6 +13,7 @@
 #include <imgui_internal.h> // BeginViewportSideBar, GetKeyChordName
 
 #include "app.h"
+#include "core/log.h"
 #include "ui/help_overlay.h"
 #include "ui/icons.h"
 #include "ui/theme.h"
@@ -620,6 +621,10 @@ void menu_run(App& app, Command cmd)
     if (enabled(app, cmd))
     {
         run(app, cmd);
+    }
+    else
+    {
+        log_warning(std::format("{}: disabled now, skipped", command_label(cmd))); // a macro step must not vanish
     }
 }
 

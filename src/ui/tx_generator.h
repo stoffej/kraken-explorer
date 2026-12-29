@@ -66,6 +66,7 @@ struct TxGenerator
     bool rx_dirty = true;
 
     // UI (main thread only)
+    bool was_closed = true;  // Generator View closed last frame: stop the rows on the close only
     uint16_t iface = UINT16_MAX; // interface for new rows and the DBC list
     // J1939: source address last seen on the bus per PGN, learned from RX frames in
     // tx_generator_on_rx. New rows from a J1939 DBC take the real node's SA instead of

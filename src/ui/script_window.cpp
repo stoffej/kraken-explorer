@@ -150,10 +150,15 @@ void draw_script_window(App& app, ScriptWindowState& s, WorkspaceTab& tab)
         }
     }
 
-    if (py.running && workspace_closed(tab, "Python Script"))
+    // Closed (its X, the Window menu) while running: a script that sends must not go on unseen, as a
+    // closed Replay. Only on the close: a script started over REST, or in another tab, runs on.
+    const bool closed = workspace_closed(tab, "Python Script");
+    if (closed && !s.was_closed && s.was_tab == tab.uid && py.running)
     {
-        python_stop(py); // closed: a script that sends must not go on unseen (as a closed Replay)
+        python_stop(py);
     }
+    s.was_closed = closed;
+    s.was_tab = tab.uid;
     if (!workspace_begin(tab, "Python Script"))
     {
         return;

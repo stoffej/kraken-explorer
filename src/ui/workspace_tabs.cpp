@@ -2,8 +2,9 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
-#include <imgui_internal.h> // DockBuilder*, BeginViewportSideBar, ImHashStr
+#include <imgui_internal.h> // DockBuilder*, BeginViewportSideBar, ImHashStr, DockNodeWindowMenuHandler
 #include <misc/cpp/imgui_stdlib.h>
 
 #include "app.h"
@@ -48,12 +49,27 @@ void build_default_layout(WorkspaceTab& tab, ImVec2 size)
     tab.graph_node = graph;
 }
 
+ImGuiID g_menu_minimize = 0; // the node whose window menu (its tab bar's arrow) said "Minimize panel"
+
+void window_menu(ImGuiContext* ctx, ImGuiDockNode* node, ImGuiTabBar* tab_bar)
+{
+    ImGui::DockNodeWindowMenuHandler_Default(ctx, node, tab_bar);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Minimize panel"))
+    {
+        g_menu_minimize = node->ID;
+    }
+}
+
 // "-" at the right end of every dock tab bar of the tab: minimizes the panel (all its tabs) to the
 // shelf in the workspace bar. ImGui only collapses floating windows, so this is drawn into the
-// node's host window, which owns the tab bar (as Graph's "+" is).
-// ponytail: a node with a hidden tab bar (Trace) has no button, the Window menu minimizes it.
+// node's host window, which owns the tab bar (as Graph's "+" is). ImGui reserves no room for it in
+// the bar, so it is left out when the tabs fill the bar; the window menu has "Minimize panel" too.
+// ponytail: a node with a hidden tab bar (Trace) has neither, the Window menu hides it.
 void draw_minimize_buttons(WorkspaceTab& tab)
 {
+    ImGui::GetCurrentContext()->DockNodeWindowMenuHandler = &window_menu;
+    const ImGuiID menu_minimize = std::exchange(g_menu_minimize, 0);
     const std::string suffix = std::format("@{}", tab.uid);
     const auto title_of = [&](const ImGuiWindow* w) // "" for a window that is not one of the tab's
     {
@@ -74,18 +90,22 @@ void draw_minimize_buttons(WorkspaceTab& tab)
         }
         const ImRect bar = node->TabBar->BarRect;
         const float h = bar.GetHeight();
-        ImGui::Begin(node->HostWindow->Name);
-        ImGui::PushClipRect(bar.Min, bar.Max, false);
-        ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - h, bar.Min.y));
-        ImGui::PushID(static_cast<int>(node->ID)); // the host windows of one dockspace share an id stack
-        const bool clicked = ImGui::Button("##minimize", ImVec2(h, h));
-        ImGui::PopID();
-        ImGui::SetItemTooltip("Minimize this panel");
-        const ImVec2 lo = ImGui::GetItemRectMin();
-        ImGui::GetWindowDrawList()->AddLine(ImVec2(lo.x + h * 0.3f, lo.y + h * 0.68f), ImVec2(lo.x + h * 0.7f, lo.y + h * 0.68f),
-                                            ImGui::GetColorU32(ImGuiCol_Text), std::max(1.0f, h / 14.0f));
-        ImGui::PopClipRect();
-        ImGui::End();
+        bool clicked = node->ID == menu_minimize;
+        if (node->TabBar->WidthAllTabs + 2.0f * h <= bar.GetWidth()) // room after the tabs (and Graph's "+")
+        {
+            ImGui::Begin(node->HostWindow->Name);
+            ImGui::PushClipRect(bar.Min, bar.Max, false);
+            ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - h, bar.Min.y));
+            ImGui::PushID(static_cast<int>(node->ID)); // the host windows of one dockspace share an id stack
+            clicked |= ImGui::Button("##minimize", ImVec2(h, h));
+            ImGui::PopID();
+            ImGui::SetItemTooltip("Minimize this panel");
+            const ImVec2 lo = ImGui::GetItemRectMin();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(lo.x + h * 0.3f, lo.y + h * 0.68f), ImVec2(lo.x + h * 0.7f, lo.y + h * 0.68f),
+                                                ImGui::GetColorU32(ImGuiCol_Text), std::max(1.0f, h / 14.0f));
+            ImGui::PopClipRect();
+            ImGui::End();
+        }
         if (clicked)
         {
             std::vector<std::string> panel{front};
@@ -340,7 +360,25 @@ WorkspaceTab* draw_workspace(App& app)
         unsigned close_uid = 0;
         bool open_rename = false;
         bool add_tab = false;
-        if (ImGui::BeginTabBar("##workspaces", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
+        // The shelf: the current tab's minimized panels, right-aligned in the bar. The tab bar ends
+        // where it starts (it would cover the shelf, and the "+" with it, once the tabs fill the bar).
+        const WorkspaceTab* shelf_tab = workspace_current(ws);
+        const unsigned shelf_uid = shelf_tab != nullptr ? shelf_tab->uid : 0; // reordering tabs below moves them
+        std::vector<std::string> labels;
+        float shelf_width = 0.0f;
+        for (const auto& panel : shelf_tab != nullptr ? shelf_tab->minimized : std::vector<std::vector<std::string>>{})
+        {
+            labels.push_back(panel.size() > 1 ? std::format("{} +{}", panel.front(), panel.size() - 1) : panel.front());
+            shelf_width += ImGui::CalcTextSize(labels.back().c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f
+                + ImGui::GetStyle().ItemSpacing.x;
+        }
+        shelf_width += labels.empty() ? 0.0f : pad.x;
+        ImGuiWindow* bar_window = ImGui::GetCurrentWindow();
+        const float work_max_x = bar_window->WorkRect.Max.x;
+        bar_window->WorkRect.Max.x = std::max(bar_window->WorkRect.Min.x, work_max_x - shelf_width); // BeginTabBar's width
+        const bool tab_bar = ImGui::BeginTabBar("##workspaces", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll);
+        bar_window->WorkRect.Max.x = work_max_x;
+        if (tab_bar)
         {
             // The last tab stays. After "+" the first tab's close X lands where "+" was: no X until
             // the mouse has left the bar, so a double click on "+" can't close a tab.
@@ -399,16 +437,21 @@ WorkspaceTab* draw_workspace(App& app)
                 if (moved)
                 {
                     const unsigned current_uid = ws.tabs[static_cast<std::size_t>(ws.current)].uid;
-                    std::vector<WorkspaceTab> order;
+                    std::vector<std::size_t> index;
                     for (const ImGuiTabItem& t : bar->Tabs)
                     {
                         if (const auto k = std::ranges::find(ids, t.ID); k != ids.end())
                         {
-                            order.push_back(std::move(ws.tabs[static_cast<std::size_t>(k - ids.begin())]));
+                            index.push_back(static_cast<std::size_t>(k - ids.begin()));
                         }
                     }
-                    if (order.size() == ws.tabs.size()) // every tab submitted this frame
+                    if (index.size() == ws.tabs.size()) // every tab submitted this frame (moved only then)
                     {
+                        std::vector<WorkspaceTab> order;
+                        for (const std::size_t i : index)
+                        {
+                            order.push_back(std::move(ws.tabs[i]));
+                        }
                         ws.tabs = std::move(order);
                         ws.current = static_cast<int>(std::ranges::find(ws.tabs, current_uid, &WorkspaceTab::uid) - ws.tabs.begin());
                     }
@@ -417,18 +460,12 @@ WorkspaceTab* draw_workspace(App& app)
             ImGui::EndTabBar();
         }
         ws.select_current = false;
-        // The shelf: the current tab's minimized panels, right-aligned in the bar. A click restores one.
-        if (WorkspaceTab* cur = workspace_current(ws); cur != nullptr && !cur->minimized.empty())
+        // A click restores one. Labels from before the tab bar: a tab switch in it shows the old tab's shelf this frame.
+        const auto shelf = std::ranges::find(ws.tabs, shelf_uid, &WorkspaceTab::uid);
+        if (WorkspaceTab* cur = shelf != ws.tabs.end() ? &*shelf : nullptr; cur != nullptr && !labels.empty()
+            && labels.size() == cur->minimized.size())
         {
-            const ImGuiStyle& style = ImGui::GetStyle();
-            std::vector<std::string> labels;
-            float width = pad.x;
-            for (const auto& panel : cur->minimized)
-            {
-                labels.push_back(panel.size() > 1 ? std::format("{} +{}", panel.front(), panel.size() - 1) : panel.front());
-                width += ImGui::CalcTextSize(labels.back().c_str()).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
-            }
-            ImGui::SetCursorPos(ImVec2(std::max(0.0f, ImGui::GetWindowWidth() - width), pad.y));
+            ImGui::SetCursorPos(ImVec2(std::max(0.0f, ImGui::GetWindowWidth() - shelf_width), pad.y));
             ImGui::PushID("shelf");
             std::string restore;
             for (std::size_t i = 0; i < labels.size(); ++i)

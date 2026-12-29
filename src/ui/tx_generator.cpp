@@ -1005,8 +1005,11 @@ void draw_tx_generator(App& app, WorkspaceTab& tab, TxGenerator& gen)
     // ponytail: the rows stay locked while both windows are drawn, which can delay a due
     // frame by one table draw (well under a millisecond); copy the rows out if that shows.
     std::scoped_lock lock(gen.mutex);
-    // Closed: nothing may keep sending unseen (as a closed Replay, T87b a3 F4). Minimized it waits on the shelf.
-    if (workspace_closed(tab, "Generator View") && std::ranges::any_of(gen.rows, &TxCyclic::enabled))
+    // Closed (its X, the Window menu): nothing may keep sending unseen, as a closed Replay (T87b a3 F4).
+    // Only on the close: rows enabled over REST in a closed window run on. Minimized it waits on the shelf.
+    const bool closed = workspace_closed(tab, "Generator View");
+    const bool was_closed = std::exchange(gen.was_closed, closed);
+    if (closed && !was_closed && std::ranges::any_of(gen.rows, &TxCyclic::enabled))
     {
         for (TxCyclic& row : gen.rows)
         {

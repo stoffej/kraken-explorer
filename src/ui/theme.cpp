@@ -338,6 +338,7 @@ void theme_apply(bool dark)
     style.ItemSpacing = ImVec2(8.0f, 6.0f);
     style.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
     style.DockingSeparatorSize = 4.0f;
+    style.DockingNodeHasCloseButton = false; // it closes every window of the panel (and stops what they send)
     style.ScrollbarSize = 16.0f; // wide enough to see and grab in long trace tables
     apply_palette(style.Colors, dark, dark ? abyss : shallows);
     apply_plot_colormap(dark);

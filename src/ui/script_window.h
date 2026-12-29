@@ -19,6 +19,8 @@ struct ScriptWindowState
     std::filesystem::file_time_type loaded_time{};  // Run reloads the file when it changed since
     bool autorun = false;                           // start the script with the measurement
     bool was_measuring = false;                     // to see the measurement start/stop edges
+    bool was_closed = true;                         // Python Script closed in was_tab last frame: the close edge
+    unsigned was_tab = ~0u;
     std::string input;                              // the stdin line being typed
     uint64_t console_seen = 0;                      // PyState::console_total last drawn: auto-scroll
     std::string console_text;                       // PyState::console joined, for the read-only text box

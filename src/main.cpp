@@ -348,7 +348,7 @@ int main(int argc, char** argv)
 #else
     const float layout_scale = dpi_scale;
 #endif
-    if (layout_scale > 1.0f)
+    if (layout_scale > 1.0f && glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) // Wayland sizes are in logical units
     {
         // HiDPI: the 1280 x 800 above is in pixels, half a window at 2x (the control bar wraps, the
         // first-start checklist does not fit inside). Same size in layout units, within the work area.
@@ -368,7 +368,7 @@ int main(int argc, char** argv)
             h = std::min(h, area_h);
         }
         glfwSetWindowSize(window, w, h);
-        if (area_w > 0 && area_h > 0 && glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) // Wayland places windows itself
+        if (area_w > 0 && area_h > 0)
         {
             int x = 0;
             int y = 0;

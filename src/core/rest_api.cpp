@@ -1010,7 +1010,7 @@ std::string rest_api_handle(App& app, std::string_view method, std::string_view 
         if (!menu_enabled(app, cmd))
         {
             status = 409;
-            return std::format("{{\"error\":{}}}", json_string(label + " is disabled now (measurement running / not running)"));
+            return std::format("{{\"error\":{}}}", json_string(label + " is disabled now (as its greyed menu item; Start needs an enabled interface)"));
         }
         // The menu item's action, pending until the frame's handler takes it (the same frame).
         menu_run(app, cmd);
