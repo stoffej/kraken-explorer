@@ -44,7 +44,7 @@ up to 20 times and uploads the Linux and Windows packages to a draft release fir
 the DMG and publishes the release only after the macOS build succeeds; if macOS exhausts its
 retries, the draft remains available with the other packages attached. Apple-silicon runners are scarce: when the
 macOS job never gets one (GitHub cancels it after 15 minutes, "not acquired by Runner"),
-`retry-unassigned.yml` re-runs it, up to 5 times; any other failure is left alone.
+`retry-unassigned.yml` re-runs it, up to 6 attempts in all; any other failure is left alone.
 
 The app is not notarized: on first start macOS refuses it, **System Settings › Privacy & Security
 › Open Anyway** allows it once. PEAK adapters need MacCAN's

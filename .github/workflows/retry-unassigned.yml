@@ -1,9 +1,8 @@
 # GitHub's Apple-silicon runners are scarce: the macOS job can sit unassigned until GitHub cancels it
 # ("The job was not acquired by Runner of type hosted even after multiple attempts", no step ran),
 # while a re-run usually gets one. When that is the only failure of a run, re-run its failed jobs
-# (dependents too: Attach macOS DMG on a tag) until one gets a runner, at most 5 times. A real
-# failure is left alone. One job loops: an attempt re-run with the workflow token starts no new
-# workflow_run event, so this workflow would not be triggered again.
+# (dependents too: Attach macOS DMG on a tag). Each finished attempt triggers this again, so it
+# retries until a runner comes, up to 6 attempts in all. A real failure is left alone.
 name: Retry jobs that got no runner
 
 on:
@@ -17,32 +16,21 @@ permissions:
 
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion == 'failure'
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 6
     runs-on: ubuntu-latest
-    timeout-minutes: 300
     steps:
-    - name: Re-run while every failed job never got a runner
+    - name: Re-run when every failed job never got a runner
       env:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         RUN: ${{ github.event.workflow_run.id }}
       run: |
-        unassigned_only() {
-          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')
-          [ -n "$failed" ] || return 1
-          for job in $failed; do
-            gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
-              | grep -q "was not acquired by Runner" || { echo "job $job failed for another reason"; return 1; }
-          done
-        }
-        for retry in 1 2 3 4 5; do
-          unassigned_only || exit 0
-          echo "re-run $retry: only jobs that got no runner failed"
-          gh run rerun "$RUN" --repo "$REPO" --failed
-          sleep 60
-          until [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 60; done
-          [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .conclusion)" = success ] && exit 0
+        failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+          --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')
+        [ -n "$failed" ] || { echo "no failed job"; exit 0; }
+        for job in $failed; do
+          gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+            | grep -q "was not acquired by Runner" || { echo "job $job failed for another reason: no re-run"; exit 0; }
         done
-        echo "still no runner after 5 re-runs" >&2
-        exit 1
+        echo "only jobs that got no runner failed: re-running them"
+        gh run rerun "$RUN" --repo "$REPO" --failed
