@@ -42,9 +42,11 @@ of anything bundled: Homebrew builds libusb for its macOS runner, so CI builds l
 for the deployment target; `LIBUSB_DYLIB=<path>` bundles another one. CI retries the macOS build
 up to 20 times and uploads the Linux and Windows packages to a draft release first. It attaches
 the DMG and publishes the release only after the macOS build succeeds; if macOS exhausts its
-retries, the draft remains available with the other packages attached. Apple-silicon runners are scarce: when the
-macOS job never gets one (GitHub cancels it after 15 minutes, "not acquired by Runner"),
-`retry-unassigned.yml` re-runs it, up to 6 attempts in all; any other failure is left alone.
+retries, the draft remains available with the other packages attached. Apple-silicon runners are scarce (the job
+often got none before GitHub cancelled it after 15 minutes), so the job runs on `macos-15-intel`:
+the tests as an x86_64 build, the app cross-built for arm64 (`MACOS_ARCH=arm64`, an arm64 libusb
+from source; the font embedder runs during the build, so it is built for the host). If a job still
+gets no runner, `retry-unassigned.yml` re-runs it, up to 6 attempts in all.
 
 The app is not notarized: on first start macOS refuses it, **System Settings › Privacy & Security
 › Open Anyway** allows it once. PEAK adapters need MacCAN's

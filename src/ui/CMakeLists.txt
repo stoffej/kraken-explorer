@@ -10,6 +10,9 @@ target_link_libraries(kraken_ui PUBLIC kraken_drivers) # ui/setup_dialog.cpp: if
 
 # Fonts are embedded with imgui's binary_to_compressed_c (stb-compressed, u32 arrays).
 add_executable(binary_to_compressed_c ${imgui_SOURCE_DIR}/misc/fonts/binary_to_compressed_c.cpp)
+if(APPLE) # it runs during the build: for the Mac building, also when the app is cross-built (arm64 on Intel CI)
+    set_target_properties(binary_to_compressed_c PROPERTIES OSX_ARCHITECTURES ${CMAKE_HOST_SYSTEM_PROCESSOR})
+endif()
 set(font_dir ${CMAKE_SOURCE_DIR}/src/assets/fonts)
 set(font_out ${CMAKE_CURRENT_BINARY_DIR}/fonts)
 foreach(font NotoSans NotoSansMono)

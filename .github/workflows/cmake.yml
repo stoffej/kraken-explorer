@@ -304,7 +304,10 @@ jobs:
 
   macos:
     name: macOS (doctest, ASan + UBSan; .app + DMG)
-    runs-on: macos-15
+    # Intel: GitHub's Apple-silicon runners often stay unassigned until the job is cancelled (15 min).
+    # The tests run here as an x86_64 build (same Apple clang and libc++); the app is cross-built for
+    # arm64 below, against an arm64 libusb.
+    runs-on: macos-15-intel
 
     env:
       # python.org framework build: embedded by the app and bundled into the .app by
@@ -350,11 +353,12 @@ jobs:
         tar -xjf libusb.tar.bz2 -C libusb-src --strip-components 1
         cd libusb-src
         export MACOSX_DEPLOYMENT_TARGET=13.3
-        ./configure --prefix="$PWD/out" --disable-static >/dev/null
+        ./configure --host=aarch64-apple-darwin --prefix="$PWD/out" --disable-static CC="clang -arch arm64" >/dev/null
         make -j3 install >/dev/null
         cd ..
         export LIBUSB_DYLIB="$PWD/libusb-src/out/lib/libusb-1.0.0.dylib"
-        scripts/build_macos_app.sh build/macos
+        export PKG_CONFIG_PATH="$PWD/libusb-src/out/lib/pkgconfig:$PKG_CONFIG_PATH" # linked too, not Homebrew's x86_64 one
+        MACOS_ARCH=arm64 scripts/build_macos_app.sh build/macos
         ccache -s
         ATTEMPT
           then

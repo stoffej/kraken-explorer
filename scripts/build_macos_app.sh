@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build "Kraken Explorer.app" and a .dmg for THIS Mac (as the CI macos job does).
+# Build "Kraken Explorer.app" and a .dmg for THIS Mac's architecture, or MACOS_ARCH (CI builds arm64
+# on an Intel runner; then pkg-config has to find an arm64 libusb, see .github/workflows/cmake.yml).
 # Usage: scripts/build_macos_app.sh [build-dir]   (default: build/macos)
 # Needs the Xcode command line tools, Homebrew `cmake ninja pkg-config libusb pybind11` and the
 # python.org Python framework (PYTHON_VERSION, default 3.14), which is bundled with the app.
@@ -13,14 +14,15 @@ BUILD=${1:-build/macos}
 PYVER=${PYTHON_VERSION:-3.14}
 PYFW=/Library/Frameworks/Python.framework/Versions/$PYVER
 MIN_MACOS=${MACOSX_DEPLOYMENT_TARGET:-13.3}
-ARCH=$(uname -m)
+ARCH=${MACOS_ARCH:-$(uname -m)}
 test -f "$PYFW/Python" || { echo "python.org Python $PYVER not found in $PYFW" >&2; exit 1; }
 
 # shellcheck disable=SC2086 # CMAKE_ARGS is a list
 PKG_CONFIG_PATH="$PYFW/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DKRAKEN_SANITIZE=OFF -DKRAKEN_TESTS=OFF \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" -DPython_ROOT_DIR="$PYFW" ${CMAKE_ARGS:-}
+  -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DPython_ROOT_DIR="$PYFW" ${CMAKE_ARGS:-}
 cmake --build "$BUILD" --target kraken-explorer
+test "$(lipo -archs "$BUILD/src/kraken-explorer")" = "$ARCH" || { echo "kraken-explorer is not $ARCH" >&2; exit 1; }
 # From the git tag, see the top-level CMakeLists.txt.
 VERSION=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$BUILD/CMakeCache.txt")
 test -n "$VERSION"
